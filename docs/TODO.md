@@ -65,6 +65,8 @@ TASKS / BUGS
     Error: bootstrap of /Users/ericsoco/Library/LaunchAgents/com.transmote.ev-charge-coordinator.daemon.plist failed: Bootstrap failed: 5: Input/output error Try re-running the command as root for richer errors.
 [X] Deconflict EVCC session management with manual+scheduled charging starts
 
+[ ] Create config.json early in usage lifecycle -- it's currently only the first time `charge-from-battery` is run, but it should probably be the first time the CLI is run, and possibly even the first time the web app is run. Think about and identify the earliest moment this can/must be done from an end-user perspective.
+    [ ] Update TODO > Configuration accordingly
 [ ] Refine ntfy messaging
     [ ] More human-readable and helpful
     [ ] Remove noisy logs
@@ -72,8 +74,8 @@ TASKS / BUGS
 [ ] Add convenience npm script to open config / daemon-config json files in an editor
 [ ] Consider removing `get-ev-bsoc` in favor of `get-charging-state`
 [ ] Clean up README (remove slop; make dev setup steps clear and contiguous; same for end-user steps; ensure unified docs across CLI + REPL, as there is some divergence)
-    [ ] So far, have cleaned up up to "## CLI Reference". Continue from there.
-         [ ] ...but skipped over Tesla and Franklin setup in ## Configuration
+    [ ] Clone the repo to family laptop and run thru ### 5. Setup + first run
+    [ ] grep for other TODOs in README.md
 [ ] Codebase audit (legibility, organization)
     [ ] Move daemonConfig.ts from utils into src/daemon
     [ ] Move various .md files into /docs: utils/REPLThemes.md, design.md, requirements.md, README.md

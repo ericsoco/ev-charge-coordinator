@@ -4,28 +4,44 @@
 
 Coordinate electric vehicle (EV) charging with home solar battery storage. This application allows you to charge your EV using the energy stored in your home battery system, to charge your car with sunlight 🌞 instead of from the grid 💸
 
-- **Modular**: Designed to support any EV and home battery system; see below for currently supported vehicles + battery storage
-- **Multimodal**: One-shot and interactive CLI. Coming soon: desktop and mobile UX.
-- **Inspect + command**: Get vehicle and battery state of charge, set charge limit, start/stop charging
-- **Smart charging**: Automatically set EV charge limit based on available solar battery energy, with a configurable battery reserve buffer
+## Feature set
+- **Modular**: Supports multiple EV and home battery vendors; see below for currently supported manufacturers
+- **Functionality**: Watch vehicle and home battery levels, historical patterns, and weather to maximize EV charging from your home battery system, while optionally saving a buffer for home energy use
+- **Monitoring software**: Lightweight mobile-friendly system monitor backed by a background / Terminal-based app
+- **Configurable**: Full-featured CLI and config to control and tune the system
 - **Secure credentials**: Credentials stored securely using system keychain or encrypted file storage
 
-## Supported Systems
+The application, as currently designed, runs:
+- **An application on your local machine**, either as a background daemon or a process running in a Terminal window, that monitors system state:
+  - Home battery state-of-charge (BSoC)
+  - Electric vehicle BSoC and plug-in + unplug events
+  - Active charging sessions
+  - Local weather forecasts
+- **A Web/Mobile app** that displays the current and historical system state and offers limited system controls
+- **An API server** to handle calls from the mobile / web app to the backend application and data storage
+- **A SQLite database** that stores historical data on BSoC, charging sessions, weather, and related information
 
-### Electric Vehicles
+## Supported vendors
+
+### Electric vehicles
 - **Tesla** (Model S, 3, X, Y) via Tesla Fleet API (using [Vehicle Command Proxy](https://developer.tesla.com/docs/fleet-api/endpoints/vehicle-commands))
 
-### Home Battery Systems
+### Home battery systems
 - **FranklinWH aPower** via [Python proxy](https://github.com/richo/franklinwh-python/) to FranklinWH API (thanks @richo!)
+
+# Installation + setup
+
+_Note: EV Charge Coordinator is currently in active development and is oriented toward more technical users. As it develops further, the intent is to make installation and usage simpler._
 
 ## Prerequisites
 
 - **Node.js** 24 or higher
 - **Python** 3.10 or higher (for FranklinWH API proxy)
-- **Tesla Developer Account** with a registered application (for Tesla integration)
-- **FranklinWH Account** with access to your gateway (for FranklinWH integration)
+- **Vehicle API account** Varies by vehicle manufacturer; see Configuration below
+- **Key server** For a Tesla vehicle, a domain from which you can host a static Tesla virtual key file
+- **Home battery account** Varies by battery system manufacturer; see Configuration below
 
-## Installation
+## Local install
 
 ### 1. Clone the repository
 
@@ -54,13 +70,25 @@ pip install -r python/requirements.txt
 npm run build
 ```
 
-## Configuration
+### 5. Setup + first run 
 
-### Energy config (`config.json`)
+To get things up and running, follow these steps:
+_**TODO: how to do a numbered list in markdown?**_
+1. Ensure the above steps completed successfully
+2. Follow the vehicle and home battery account setup steps below, for your system.
+   Note the vehicle setup may be a significant additional effort, especially for Tesla.
+2. `npm run start` to start the interactive CLI
+  * Watch for and address any error messages in the CLI startup before continuing
+3. `help` to take a look around and get oriented
+4. `get-ev-bsoc` and `get-battery-soc` to read the battery state-of-charge (BSoC) of your vehicle and home battery
+5. `charge-from-battery --dry-run` to see the application's plans to automatically set a charge limit and begin to charge your vehicle
+6. `charge-from-battery` when you're ready to roll!
 
-`charge-from-battery` reads every energy setting from a single hand-editable
-JSON file, `~/.ev-charge-coordinator/config.json` (its path is shown by
-`config`):
+### Application config (`config.json`)
+
+Generally-speaking, the application will prompt you for necessary configuration the first time you run it. However, you can also modify configuration manually (before or after the first run), via editable json configs and via CLI commands.
+
+There are a number of config files, stored by default within `~/.ev-charge-coordinator`. The EV Charge Coordinator application manages energy transfer from your home battery to your vehicle, and this core behavior is configured in the `config.json` in this folder. Default values are:
 
 ```json
 {
@@ -71,194 +99,71 @@ JSON file, `~/.ev-charge-coordinator/config.json` (its path is shown by
 }
 ```
 
-- **First run:** when fields are missing, `charge-from-battery` prompts for
-  them (only on a TTY) and writes the file; without a TTY it fails with the
-  list of missing fields and how to set them.
-- **Hand-editing:** the file is validated on every read; bad values are echoed
-  with the file path and the command fails instead of guessing a correction.
-- **Setters write here too:** `config --set-battery-kwh` / `--set-ev-kwh` /
-  `--set-buffer` / `--set-efficiency` all update the same file, so it
-  stays the single source of truth.
-- **`chargeEfficiency` is a fallback:** once there are at least 5 clean
-  sessions (closed, efficiency ≤ 1, ≥ 0.5 kWh), the math uses the measured
-  ratio — EV kWh added ÷ house kWh discharged, energy-weighted over the last
-  20 clean sessions — instead of this file's value; `charge-from-battery`
-  prints which one it used.
+This file is created and written with default or user-specified values the first time the backend app attempts to charge the vehicle.
+* `batteryCapacityKwh`: Home battery capacity, in kWh
+* `evBatteryKwh`: Vehicle battery capacity, in kWh
+* `bufferPercent`: Amount of home battery to leave in reserve, in kWh; vehicle charging stops when home battery drops to this value
+* `chargeEfficiency`: Home battery -> vehicle energy transfer efficiency, default value; the application will calculate an observed efficiency over time and use that instead
 
-### Tesla Fleet API Setup
+## Vehicle account setup
 
-> **Registration is a separate step from signing in.** Authorizing the app in the
-> browser, and setting an Allowed Origin, neither of them registers your application
-> with Tesla. Until `POST /api/1/partner_accounts` has been called, Tesla answers
-> *every* `/api/1` call with `HTTP 412`, so sign-in appears to succeed and then
-> nothing works. `pair-tesla-key` (step 8) performs it.
+Supported vehicle manufacturers:
+* Tesla
+
+### Tesla Developer Account (Fleet API) Setup
 
 1. Create a Tesla Developer account at https://developer.tesla.com (accounts in
    China register on the separate https://developer.tesla.cn portal)
 2. Create a new application and note the Client ID and Client Secret
-3. Register the origin URL `http://localhost:8089/`, and redirect URI `http://localhost:8089/callback`
-   (must match exactly, or the token exchange fails with `invalid_redirect_url`).
-   **Also add your key's domain** (e.g. `https://your-domain.com`) as an origin —
+3. Register the origin URL `http://localhost:8089/`, and redirect URI `http://localhost:8089/callback`.
+   **Also add your key's domain** (e.g. `https://your-domain.com` -- see keygen steps below) as an origin —
    Tesla requires the registered domain to match the root domain of your app's
    `allowed_origins`, and pairing fails without it.
-4. Select the vehicle scopes on developer.tesla.com:
+4. Select the following vehicle scopes:
      * Vehicle Information (`vehicle_device_data`)
-     * Vehicle Location (`vehicle_location`) — used to detect vehicle at home
-     * Vehicle Commands (`vehicle_cmds`)
-     * Vehicle Charging Management (`vehicle_charging_cmds`)
-5. Generate a public/private key pair for command signing. `pair-tesla-key` does this
-   for you on first run; to do it by hand instead, the equivalent of what it produces
-   is:
-   ```bash
-   openssl ecparam -name prime256v1 -genkey -noout -out private-key.pem
-   openssl ec -in private-key.pem -pubout -out public-key.pem
-   ```
-6. Host the public key at `https://your-domain.com/.well-known/appspecific/com.tesla.3p.public-key.pem`
-   (the domain is registered as the application's allowed origin; the file must be
-   reachable over HTTPS with no redirect)
-7. Run `node dist/index.js config --tesla-region <na|eu|cn>` if your account is not
+     * Vehicle Location (`vehicle_location`) — used to determine if the vehicle is at home
+     * Vehicle Commands (`vehicle_cmds`) - used to send vehicle commands, e.g. to get current BSoC and to start charging
+     * Vehicle Charging Management (`vehicle_charging_cmds`) - used to set the charging limit and avoid conflicts with the charging schedule
+5. Run `node dist/index.js config --tesla-region <na|eu|cn>` if your account is not
    served by the North America deployment. Asia-Pacific accounts use `na`.
-8. Run `node dist/index.js pair-tesla-key --domain your-domain.com` to generate the
+
+### Tesla virtual key setup and authentication
+
+Tesla requires a "virtual key" for each vehicle to grant an application access. This is a public/private key pair that is hosted on a web server, stored on the vehicle itself, and used to authenticate calls to the vehicle. More information can be found on [Tesla's developer site](TODO: link to Tesla docs on this).
+
+1. Generate a public/private key pair for command signing.
+   Run `npm start -- pair-tesla-key --domain your-domain.com` to generate the
    key pair, verify the published key, register the domain, and print the pairing
    link (see [Virtual key pairing](#virtual-key-pairing)).
-9. Sign in so the app is granted access to your account:
-   ```bash
-   node dist/index.js authenticate
-   ```
-   This is a **separate requirement** from step 8 — Tesla's pairing flow only adds a
-   key if you have already authorized the app. `pair-tesla-key` checks for it and
-   tells you if it is missing, rather than letting you discover it as an error in
-   the Tesla app.
-10. Re-run `node dist/index.js pair-tesla-key --domain your-domain.com` and open the
-    pairing link on your phone.
+2. Host the public key at `https://your-domain.com/.well-known/appspecific/com.tesla.3p.public-key.pem`
+   (the domain is registered as the application's allowed origin; the file must be
+   reachable over HTTPS with no redirect)
+3. Sign in so the app is granted access to your account: `npm start authenticate`
+4. Re-run `npm start pair-tesla-key` and open the pairing link
+   (`https://tesla.com/_ak/your-domain.com?vin=<your-vin>`) on a device
+   signed in to the Tesla app on an account that owns the car, and approve
+   the key when the app prompts. Re-running the command is safe:
+   it does not regenerate the key.
 
-### Authorize host vs. token host
-
-Tesla uses two different OAuth hosts, and sending a token exchange to the wrong
-one fails in a way the docs make easy to miss:
-
-- **Authorize** (browser consent): `https://auth.tesla.com/oauth2/v3/authorize`
-- **Token exchange** (`authorization_code` and `client_credentials` grants):
-  `https://fleet-auth.prd.vn.cloud.tesla.com/oauth2/v3/token`
-
-The OIDC metadata document advertises `auth.tesla.com/oauth2/v3/token`, but
-Tesla's Partner Tokens and Third-Party Tokens pages carry an explicit "Important"
-note -- and curl examples -- requiring `fleet-auth.prd.vn.cloud.tesla.com`. The
-CLI follows the explicit note. If Tesla changes this, override with
-`ECC_TESLA_TOKEN_URL` (see Troubleshooting).
-
-### Tesla Virtual Key pairing
-
-Vehicles that use the Vehicle Command Protocol verify a signature on every command,
-made with an application key pair that a trusted human must add to the car. Tesla's
-docs are explicit that this step cannot be automated away.
-
-`pair-tesla-key` does everything up to that tap, in three steps:
-
-```bash
-npm start -- pair-tesla-key --domain your-domain.com
-```
-
-1. **Host the public key.** The command generates (or reuses) a P-256 key pair in
-   your config directory and prints the exact URL to serve the public key from. The
-   private key is written `0600` and is reused on every run — replacing it
-   invalidates the pairing on every already-paired vehicle.
-2. **Verify the published key.** It fetches the well-known URL and compares what
-   comes back against the local key, so a 200 that serves an HTML error page or a
-   stale key from another machine is caught before you tap Approve in the Tesla
-   app. Registering can be repeated, but a mismatched key makes pairing appear to
-   succeed and every later command fail.
-3. **Register the domain with Tesla**, then re-read the key back to confirm Tesla
-   holds the same one. A mismatch is reported rather than waved through, because it
-   pairs successfully and then fails every command.
-
-   This step mints a *partner* token from your Client ID/Secret using the
-   `client_credentials` grant, which is separate from signing in. Tesla documents no
-   `refresh_token` and no `offline_access` scope for that grant — it is re-minted from
-   client credentials rather than refreshed.
-
-Finally it prints the pairing deep link:
-
-```
-https://tesla.com/_ak/your-domain.com?vin=<your-vin>
-```
-
-Open it on a device signed in to the Tesla app that owns the car, and approve the
-key when the app prompts. Re-running the command is safe: it does not regenerate
-the key.
-
-**Three separate gates, in this order.** Each is checked by Tesla independently, and
-the second and third are easy to mistake for the first:
-
-1. **Registration** — `POST /api/1/partner_accounts` enrolls your *key*. This command.
-2. **Consent** — you must have authorized the app for your *account*. Tesla's developer
-   guide states the pairing flow requires the user to have already granted
-   `vehicle_device_data`, `vehicle_cmds` or `vehicle_location`. Signing in
-   (`authenticate`) does this; registering does not.
-3. **Pairing** — the `_ak/` tap in the app, which only works once 1 and 2 are done.
-
-If you tap the link before consenting, the Tesla app displays an error dialog:
-
+If you tap the pairing link before authorizing, the Tesla app displays an error dialog:
 ```
 Unable to Grant Third-Party Access
 Adding a virtual key for "<domain>" is forbidden because you have not granted
 "<domain>" access to your account
 ```
 
-`pair-tesla-key` checks gate 2 before printing the link, and `--check-only` reports the
-state of all three at once.
-
-Options:
-
-| Option | Effect |
-| --- | --- |
-| `--domain <domain>` | Domain to use (defaults to the stored one) |
-| `--vin <vin>` | Vehicle to pair (defaults to the stored VIN) |
-| `--check-only` | Report key/registration state; change nothing |
-| `--skip-registration` | Verify the hosted key and print the link, without calling Tesla |
-| `--rotate-key` | Generate a fresh key pair (every already-paired vehicle must re-approve) |
-
-**Pairing cannot be verified from the command line.** Tesla documents no endpoint
-that reports whether a given VIN holds an application key — the only documented
-signal is `key_paired` in a fleet-telemetry response, which requires a signed
-request and a configured telemetry server. To confirm afterwards, run a command; a
-vehicle that rejects the key answers
-`your public key has not been paired with the vehicle`.
-
-### Recreated your Tesla application?
-
-Deleting and recreating the app on developer.tesla.com invalidates the client
-ID/secret but **not** your application key pair (`private-key.pem` never left
-this machine). To get back to a working state:
-
-1. `node dist/index.js authenticate --reauth` — the CLI detects the dead client
-   ID at the token endpoint and prompts for the new ID/secret (or pass
-   `--client-id` / `--client-secret`).
-2. On developer.tesla.com, set the new app's **Allowed Origins** to include
-   `https://<your-domain>` — domain registration fails with HTTP 422 without it.
-3. `node dist/index.js pair-tesla-key --domain <your-domain>` — re-registers the
-   domain under the new app and prints the pairing link.
-   - **`Public key hash has already been taken`?** The recreated app cannot claim
-     the old key (confirmed live 2026-10-24): re-run with `--rotate-key`, upload
-     the printed public key to the hosting path, re-run **without** the flag,
-     then re-approve on every vehicle.
-4. Open the printed `https://tesla.com/_ak/<domain>` link and approve in the
-   Tesla app; confirm with `pair-tesla-key --check-only`.
-
-Rotation is required exactly when Tesla reports the hash conflict above — the
-common case after recreating an app — and is otherwise unnecessary (the private
-key never left this machine). Whenever it runs, `--rotate-key` re-uploads the
-new public key to the hosting path and re-pairs every vehicle, and the flag must
-be dropped from the re-run so the key is not rotated twice.
-
 ### Signed commands (Vehicle Command Proxy)
 
-Vehicles built from 2021 reject plain-REST commands with HTTP 403
-("Vehicle Command Protocol required"): every command must be signed with the
-enrolled virtual key. The CLI drives Tesla's official
-[`tesla-http-proxy`](https://github.com/teslamotors/vehicle-command) to do the
-signing — it exposes the identical Fleet API REST paths on a local TLS port and
+Modern (post-2021) Tesla models accept read calls (e.g. `get-ev-bsoc`),
+but reject plain-REST commands (e.g. `start-ev-charging`)
+with HTTP 403 ("Vehicle Command Protocol required") errors.
+Every command must be forwarded through Tesla's official
+[`tesla-http-proxy`](https://github.com/teslamotors/vehicle-command)
+to sign the call with the enrolled virtual key; the proxy
+exposes the identical Fleet API REST paths on a local TLS port and
 forwards signed requests upstream with your OAuth token.
+Once installed, the proxy is managed automatically by the
+application as needed.
 
 **Install the proxy** (needs [Go](https://go.dev/dl/)):
 
@@ -267,28 +172,24 @@ git clone https://github.com/teslamotors/vehicle-command
 (cd vehicle-command && go build -o ~/go/bin/tesla-http-proxy ./cmd/tesla-http-proxy)
 ```
 
-Or set `ECC_TESLA_PROXY_BIN` to the binary's location. Then:
+## Home battery system account 
 
-- `start` launches the proxy (status line: `✓ Tesla command proxy: pid …, port 4443`),
-  and `exit` stops it. A one-shot `charge-from-battery` starts it on demand.
-- TLS material is generated once into the config directory (`tesla-proxy/`,
-  owner-only) — the proxy refuses to run without TLS, and its TLS key must differ
-  from the command key.
-- The command key is your existing `private-key.pem` from `pair-tesla-key`. That
-  pairing tap is what enrolls the key **in the vehicle**; without it, a command
-  fails with `your public key has not been paired with the vehicle`. Re-running
-  `pair-tesla-key` only re-prints the link — the tap is the enrollment. If the
-  app says the key already exists, remove it from the vehicle's key list first,
-  then re-tap the link. (Verified end-to-end 2026-10-16: an idempotent
-  `set_charge_limit` was signed by the proxy and accepted by the physical
-  vehicle.)
+Supported home battery system manufacturers:
+* FranklinWH
 
-### FranklinWH Setup
+#### FranklinWH Setup
 
-1. You need your FranklinWH account credentials (email/password)
+1. Collect your FranklinWH account credentials (email/password), used to access the FranklinWH mobile app
 2. Find your Gateway ID in the FranklinWH app under **More → Site Address** (shown as SN)
 
-## Usage
+# Usage
+
+The usage guide below covers:
+* Configuration
+* Backend application + background daemon
+* CLI
+* Web / Mobile app
+
 
 ### Interactive Mode
 
@@ -770,7 +671,7 @@ One-shot and interactive CLI commands. Commands marked with ➡️ are one-shot 
 | Command | Description |
 |---------|-------------|
 | `authenticate [--client-id <id>] [--client-secret <secret>] [--reauth]` | Sign in to Tesla and store credentials (no other side effects); `--reauth` re-authorizes, detecting a rejected (recreated) app and prompting for the new pair |
-| `pair-tesla-key [--domain <d>] [--vin <vin>] [--check-only] [--skip-registration] [--rotate-key]` | Register the virtual key with Tesla and print the vehicle pairing link; `--help` prints the flag list |
+| `pair-tesla-key [--domain <d>] [--vin <vin>] [--check-only] [--skip-registration] [--rotate-key]` | Register the virtual key with Tesla and print the vehicle pairing link; `--help` prints the flag list. See Troubleshooting below for more details on the command flags. |
 | `set-home-location [<latitude> <longitude>]` | Set the home location (a secret — stored in the keychain, never config.json or the store). With arguments: manual (negative coordinates accepted, e.g. `-33.9 151.2`). With none: wakes the vehicle and reads its current position. Both forms confirm with current → new before writing; requires the `vehicle_location` scope. `--help` prints the command help |
 | `notify set <ntfy\|slack> [--topic <t>] [--webhook-url <u>]` | Store a notifier secret in the credential store (masked prompt when the flag is omitted) |
 | `notify clear` | Remove the stored ntfy topic and Slack webhook URL |
@@ -1112,7 +1013,7 @@ npm run check:franklin -- --email you@example.com
   | Message | Fix |
   |---------|-----|
   | `client_not_found` | wrong Client ID; copy it from developer.tesla.com > your app |
-  | `invalid_redirect_url` | registered redirect URI differs from the one sent |
+  | `invalid_redirect_url` | redirect URI registered in your Tesla Developer Account application differs from the one sent |
   | `invalid_auth_code` | the code was already used or expired; sign in again (`authenticate`) |
   | `login_required` | password reset or the refresh token was already consumed; re-authenticate |
   | HTTP 412 | app not registered with Tesla in this region; run `pair-tesla-key` |
@@ -1129,6 +1030,21 @@ npm run check:franklin -- --email you@example.com
   the token endpoint and `ECC_TESLA_PKCE=0` drops the PKCE parameters from the
   authorize request (Tesla does not document PKCE, so this restores the strictly
   documented request shape)
+
+### Authorize host vs. token host
+
+Tesla uses two different OAuth hosts, and sending a token exchange to the wrong
+one fails in a way the docs make easy to miss:
+
+- **Authorize** (browser consent): `https://auth.tesla.com/oauth2/v3/authorize`
+- **Token exchange** (`authorization_code` and `client_credentials` grants):
+  `https://fleet-auth.prd.vn.cloud.tesla.com/oauth2/v3/token`
+
+The OIDC metadata document advertises `auth.tesla.com/oauth2/v3/token`, but
+Tesla's Partner Tokens and Third-Party Tokens pages carry an explicit "Important"
+note -- and curl examples -- requiring `fleet-auth.prd.vn.cloud.tesla.com`. The
+CLI follows the explicit note. If Tesla changes this, override with
+`ECC_TESLA_TOKEN_URL` (see Troubleshooting).
 
 ### `set-home-location`: "Location is not in the vehicle response"
 
