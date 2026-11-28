@@ -427,10 +427,6 @@ ntfy defaults to `https://ntfy.sh`; set `"server"` for a self-hosted instance.
 A configured client without its secret is skipped at boot with a loud log line
 naming the command that fixes it. 
 
-****
-TODO: CONTINUE HERE
-****
-
 ## Web app (`web/`)
 
 The daemon also serves an API for a mobile + desktop Web app. Instructions for development
@@ -502,8 +498,8 @@ and Funnel share the port — whichever command ran last wins.
 
 # Development
 
-_Note:_ the section below is agent-generated and may be less legible.
-Expect future refinement to improve clarity and concision.
+_Note:_ This section is agent-generated and may be less legible.
+Watch for future refinement to improve clarity and concision.
 
 ## How It Works
 
