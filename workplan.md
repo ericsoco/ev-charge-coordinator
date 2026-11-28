@@ -267,6 +267,43 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-11-27 — proxy: compact one-liner for network-failure tracebacks (branch `fix/proxy-network-traceback-summary`)
+
+**Cause (user report: long error in daemon logs):** `~/.ev-charge-coordinator/logs/daemon.log`
+held ~1,148 full Python tracebacks — each ~40 frames of httpx/httpcore/franklinwh
+forwarded line-by-line as `[proxy] ...` — nearly all ending
+`httpx.ConnectError: [Errno 8] nodename nor servname provided, or not known`.
+A Wi-Fi/DNS outage makes every Franklin call fail at connect; the proxy's
+`handle_franklin_errors` catch-all suppressed flaky TypeErrors and httpx
+*timeouts* via `_is_retried_transient`, but `ConnectError` is a `NetworkError`,
+not a `TimeoutException`, so it fell through to `traceback.print_exc()` — and
+Node forwards every stderr line into the daemon log. No local remedy exists
+(run_read already retried reads — 2,164 `attempt N/3` lines in the same log;
+`/auth` has nothing to fix; Node already logs its own compact
+`ev-poll: getaddrinfo ENOTFOUND ...`).
+
+**Change:** follow the existing `_is_retried_transient` precedent (one compact
+line, traceback suppressed) —
+- `python/franklin_proxy.py`: new `_is_network_failure()` →
+  `isinstance(error, httpx.NetworkError)` (Connect/Read/Write/CloseError);
+  `handle_franklin_errors` branches on
+  `_is_retried_transient(e) or _is_network_failure(e)` with a 3-way reason,
+  adding `network failure, no local action`. Output:
+  `franklinwh gave up: ConnectError: [Errno 8] ... (network failure, no local action - traceback suppressed)`.
+  Non-network errors keep their full traceback; the HTTP 500 body (`details`)
+  is unchanged.
+- `tests/proxy-smoke.test.ts`: predicate pins (`ConnectError`/`ReadError` →
+  True; `ReadTimeout`/`ValueError` → False) + behavioral pin — a fake route
+  raising `ConnectError` under `app_context` + `redirect_stderr` must yield
+  status 500 with `franklinwh gave up` and **no** `Traceback` (and
+  `ValueError` must still produce one). Direct call returns the
+  `(response, status)` tuple Flask's route dispatch would unwrap — test
+  handles both shapes.
+
+**Gate:** `python3 -m py_compile` ✅; `npm run check` green — **1143 passed /
+2 skipped** (root, incl. 11/11 proxy-smoke) + web **150/150**, svelte-check
+0 errors / 0 warnings.
+
 ### 2026-11-17 — hand-over: restore at episode conclusion + idle release (branch `fix/handover-episode-conclusion-restore`)
 
 **Incident (user report, evidence-backed):** the 2026-11-16 afternoon session
