@@ -5,7 +5,7 @@
 Coordinate electric vehicle (EV) charging with home solar battery storage. This application allows you to charge your EV using the energy stored in your home battery system, to charge your car with sunlight 🌞 instead of from the grid 💸
 
 ## Feature set
-- **Modular**: Supports multiple EV and home battery vendors; see below for currently supported manufacturers
+- **Modular**: Supports multiple EV and home battery vendors; [see below](#Supported-vendors) for currently supported manufacturers
 - **Functionality**: Watch vehicle and home battery levels, historical patterns, and weather to maximize EV charging from your home battery system, while optionally saving a buffer for home energy use
 - **Monitoring software**: Lightweight mobile-friendly system monitor backed by a background / Terminal-based app
 - **Configurable**: Full-featured CLI and config to control and tune the system
@@ -37,9 +37,9 @@ _Note: EV Charge Coordinator is currently in active development and is oriented 
 
 - **Node.js** 24 or higher
 - **Python** 3.10 or higher (for FranklinWH API proxy)
-- **Vehicle API account** Varies by vehicle manufacturer; see Configuration below
+- **Vehicle API account** Varies by vehicle manufacturer; [see Vehicle account setup below](#Vehicle-account-setup)
 - **Key server** For a Tesla vehicle, a domain from which you can host a static Tesla virtual key file
-- **Home battery account** Varies by battery system manufacturer; see Configuration below
+- **Home battery account** Varies by battery system manufacturer; [see Home battery system account below](#Home-battery-system-account)
 
 ## Local install
 
@@ -73,16 +73,15 @@ npm run build
 ### 5. Setup + first run 
 
 To get things up and running, follow these steps:
-_**TODO: how to do a numbered list in markdown?**_
 1. Ensure the above steps completed successfully
-2. Follow the vehicle and home battery account setup steps below, for your system.
+1. Follow the vehicle and home battery account setup steps below, for your system.
    Note the vehicle setup may be a significant additional effort, especially for Tesla.
-2. `npm run start` to start the interactive CLI
+1. `npm run start` to start the interactive CLI
   * Watch for and address any error messages in the CLI startup before continuing
-3. `help` to take a look around and get oriented
-4. `get-ev-bsoc` and `get-battery-soc` to read the battery state-of-charge (BSoC) of your vehicle and home battery
-5. `charge-from-battery --dry-run` to see the application's plans to automatically set a charge limit and begin to charge your vehicle
-6. `charge-from-battery` when you're ready to roll!
+1. `help` to take a look around and get oriented
+1. `get-ev-bsoc` and `get-battery-soc` to read the battery state-of-charge (BSoC) of your vehicle and home battery
+1. `charge-from-battery --dry-run` to see the application's plans to automatically set a charge limit and begin to charge your vehicle
+1. `charge-from-battery` when you're ready to roll!
 
 ### Application config (`config.json`)
 
@@ -114,17 +113,17 @@ Supported vehicle manufacturers:
 
 1. Create a Tesla Developer account at https://developer.tesla.com (accounts in
    China register on the separate https://developer.tesla.cn portal)
-2. Create a new application and note the Client ID and Client Secret
-3. Register the origin URL `http://localhost:8089/`, and redirect URI `http://localhost:8089/callback`.
+1. Create a new application and note the Client ID and Client Secret
+1. Register the origin URL `http://localhost:8089/`, and redirect URI `http://localhost:8089/callback`.
    **Also add your key's domain** (e.g. `https://your-domain.com` -- see keygen steps below) as an origin —
    Tesla requires the registered domain to match the root domain of your app's
    `allowed_origins`, and pairing fails without it.
-4. Select the following vehicle scopes:
+1. Select the following vehicle scopes:
      * Vehicle Information (`vehicle_device_data`)
      * Vehicle Location (`vehicle_location`) — used to determine if the vehicle is at home
      * Vehicle Commands (`vehicle_cmds`) - used to send vehicle commands, e.g. to get current BSoC and to start charging
      * Vehicle Charging Management (`vehicle_charging_cmds`) - used to set the charging limit and avoid conflicts with the charging schedule
-5. Run `node dist/index.js config --tesla-region <na|eu|cn>` if your account is not
+1. Run `node dist/index.js config --tesla-region <na|eu|cn>` if your account is not
    served by the North America deployment. Asia-Pacific accounts use `na`.
 
 ### Tesla virtual key setup and authentication
@@ -135,11 +134,11 @@ Tesla requires a "virtual key" for each vehicle to grant an application access. 
    Run `npm start -- pair-tesla-key --domain your-domain.com` to generate the
    key pair, verify the published key, register the domain, and print the pairing
    link (see [Virtual key pairing](#virtual-key-pairing)).
-2. Host the public key at `https://your-domain.com/.well-known/appspecific/com.tesla.3p.public-key.pem`
+1. Host the public key at `https://your-domain.com/.well-known/appspecific/com.tesla.3p.public-key.pem`
    (the domain is registered as the application's allowed origin; the file must be
    reachable over HTTPS with no redirect)
-3. Sign in so the app is granted access to your account: `npm start authenticate`
-4. Re-run `npm start pair-tesla-key` and open the pairing link
+1. Sign in so the app is granted access to your account: `npm start authenticate`
+1. Re-run `npm start pair-tesla-key` and open the pairing link
    (`https://tesla.com/_ak/your-domain.com?vin=<your-vin>`) on a device
    signed in to the Tesla app on an account that owns the car, and approve
    the key when the app prompts. Re-running the command is safe:
@@ -172,7 +171,7 @@ git clone https://github.com/teslamotors/vehicle-command
 (cd vehicle-command && go build -o ~/go/bin/tesla-http-proxy ./cmd/tesla-http-proxy)
 ```
 
-## Home battery system account 
+## Home battery system account
 
 Supported home battery system manufacturers:
 * FranklinWH
@@ -271,7 +270,7 @@ One-shot and interactive CLI commands. Commands marked with ➡️ are one-shot 
 | Command | Description |
 |---------|-------------|
 | `authenticate [--client-id <id>] [--client-secret <secret>] [--reauth]` | Sign in to Tesla and store credentials (no other side effects); `--reauth` re-authorizes, detecting a rejected (recreated) app and prompting for the new pair |
-| `pair-tesla-key [--domain <d>] [--vin <vin>] [--check-only] [--skip-registration] [--rotate-key]` | Register the virtual key with Tesla and print the vehicle pairing link; `--help` prints the flag list. See Troubleshooting below for more details on the command flags. |
+| `pair-tesla-key [--domain <d>] [--vin <vin>] [--check-only] [--skip-registration] [--rotate-key]` | Register the virtual key with Tesla and print the vehicle pairing link; `--help` prints the flag list. See [Troubleshooting](#Troubleshooting) below for more details on the command flags. |
 | `set-home-location [<latitude> <longitude>]` | Set the home location (a secret — stored in the keychain, never config.json or the store). With arguments: manual (negative coordinates accepted, e.g. `-33.9 151.2`). With none: wakes the vehicle and reads its current position. Both forms confirm with current → new before writing; requires the `vehicle_location` scope. `--help` prints the command help |
 | `notify set <ntfy\|slack> [--topic <t>] [--webhook-url <u>]` | Store a notifier secret in the credential store (masked prompt when the flag is omitted) |
 | `notify clear` | Remove the stored ntfy topic and Slack webhook URL |
@@ -421,7 +420,7 @@ in the `notifiers` array in `daemon-config.json`:
 
 ntfy topic and Slack webhook URLs are considered secrets, stored in the credential store.
 
-See the CLI reference above for more details on notification setup and testing.
+See the [CLI reference](#CLI-Reference) above for more details on notification setup and testing.
 Restart the daemon after config changes (`daemon restart` re-reads the file).
 
 ntfy defaults to `https://ntfy.sh`; set `"server"` for a self-hosted instance.
@@ -435,8 +434,8 @@ TODO: CONTINUE HERE
 ## Web app (`web/`)
 
 The daemon also serves an API for a mobile + desktop Web app. Instructions for development
-and running locally are in the Development section; to view the application outside of
-the home wifi network, you can leverage Tailscale (see below).
+and running locally are in the [Development](#Development) section; to view the application outside of
+the home wifi network, you can leverage Tailscale (see [below](#Remote-access-Tailscale)).
 
 To start the Vite dev webserver so devices other than the daemon host machine can
 display the Web app, run:
@@ -502,6 +501,9 @@ requires the bearer token** (display-only API, no control endpoints). Serve
 and Funnel share the port — whichever command ran last wins.
 
 # Development
+
+_Note:_ the section below is agent-generated and may be less legible.
+Expect future refinement to improve clarity and concision.
 
 ## How It Works
 
@@ -626,7 +628,7 @@ interface + repositories + pin lists to move together — any omission fails
   token lives in the credential store (keychain/encrypted file — never
   config.json) and is shown by `ev-charge-coordinator api-token` or the
   daemon's boot log line; it is bound to loopback and never leaves the machine
-  without a tunnel — see **Remote access (Tailscale)** above.
+  without a tunnel — see [Remote access (Tailscale)](#Remote-access-Tailscale) above.
 
 ## Development
 
@@ -696,7 +698,8 @@ CI (`.github/workflows/ci.yml`) runs the same checks on Node 24 and 26 and
 verifies that the Python proxy compiles.
 `tests/store/schema-pin.test.ts` also pins the database schema, the TypeScript
 row interfaces, and the repositories' SELECT aliases together (see
-**Data Storage & Schema** above).
+[Data Storage & Schema](#data-storage--schema) above).
+
 
 ### Running in Development
 
@@ -725,8 +728,7 @@ npm run check:web     # web build + svelte-check + web unit tests (vitest)
 - Tests live in `web/tests/` with `fetch` mocked (no network); the root
   `npm run check` gate runs them via `check:web`. Root `npm run test` covers
   `tests/` (CLI/daemon) only — run `check:web` when touching `web/`.
-- To reach the built app from another network, see **Remote access
-  (Tailscale)** above.
+- To reach the built app from another network, see [Remote access(Tailscale)](#Remote-access-Tailscale) above.
 
 ## Adding Support for Other Systems
 
@@ -838,7 +840,8 @@ The OIDC metadata document advertises `auth.tesla.com/oauth2/v3/token`, but
 Tesla's Partner Tokens and Third-Party Tokens pages carry an explicit "Important"
 note -- and curl examples -- requiring `fleet-auth.prd.vn.cloud.tesla.com`. The
 CLI follows the explicit note. If Tesla changes this, override with
-`ECC_TESLA_TOKEN_URL` (see Troubleshooting).
+`ECC_TESLA_TOKEN_URL` (see [Troubleshooting](#Troubleshooting)).
+
 
 ### `set-home-location`: "Location is not in the vehicle response"
 
