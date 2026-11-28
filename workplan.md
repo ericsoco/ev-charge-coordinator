@@ -278,7 +278,9 @@ the 8 numeric tunables with defaults + integer ranges (from `FIELD_CHECKS` in
 called out in TODO), and an 8-line intro covering file location, first-start
 creation, reconcile-preserves-edits, hand-edit-only + `daemon restart`,
 fail-loud validation, unknown-key tolerance, and the no-secrets rule. Docs
-only; gate green.
+only; gate green. **Landed** on `main` 2026-11-28 via manual rebase +
+fast-forward push (`git push origin docs/daemon-config-readme:main`) after
+GitHub's rebase-and-merge failed with a server error; PR #95 closed.
 
 ### 2026-11-27 — proxy: compact one-liner for network-failure tracebacks (branch `fix/proxy-network-traceback-summary`)
 
