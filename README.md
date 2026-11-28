@@ -185,28 +185,27 @@ Supported home battery system manufacturers:
 # Usage
 
 The usage guide below covers:
-* Configuration
+* CLI and configuration
 * Backend application + background daemon
-* CLI
 * Web / Mobile app
 
+## CLI
+EV Charge Coordinator offers a command-line interface that can be used either
+via an interactive CLI (sometimes referred to in the docs/code as a REPL), or
+as one-shot commands directly from a Terminal prompt or run within a script.
 
-### Interactive Mode
-
+**Interactive CLI**
 Start the interactive CLI:
 
 ```bash
 npm start start
-# ...which aliases...
-node dist/index.js start
 ```
 
-This launches an interactive session where you can run commands.
-Type `help` to list available commands, and `<command> --help` to list available flags for a given command.
+Type `help` to list available commands, and `<command> --help` to list
+available flags for a given command.
 
-### Individual Commands
-
-You can also run commands directly:
+**One-shot commands**
+One-shot commands are prefixed with `npm start`. For example:
 
 ```bash
 # Get EV battery state of charge
@@ -214,9 +213,6 @@ npm start get-ev-bsoc
 
 # Get solar battery state of charge
 npm start get-battery-soc
-
-# Set EV charge limit to 80%
-npm start set-ev-charge-limit 80
 
 # Start EV charging
 npm start start-ev-charging
@@ -235,153 +231,142 @@ npm start charge-from-battery --start
 # ... preview the computed limit without sending anything to the vehicle
 npm start charge-from-battery --dry-run
 
-# Set the battery buffer reserve to 20%
-# See CLI Reference below for full config functionality
-npm start config --set-buffer 20
-
 # View configuration
 npm start config
-
-# Clear stored third-party credentials
-npm start config --clear-credentials
 ```
 
-## Collect Daemon
+### CLI Reference
 
-`evcc daemon` is the long-running background process: it samples the home
-battery (every 2 min), polls EV state (a non-waking status probe every minute;
-rich reads only while the car is awake), fetches a daily weather forecast,
-aggregates charging sessions, and prunes old rows — all into the local SQLite
-store. It also evaluates an auto-start decision on every vehicle plug-in (see
-below): always recorded, actuated only once you enable it. Observe it with
-`status`, `sessions`, and `npm run store` (see
-[Data Storage & Schema](#data-storage--schema)).
+One-shot and interactive CLI commands. Commands marked with ➡️ are one-shot only (`node dist/index.js <command>` or `npm start <command>`); those marked with 🔁 work only in the interactive CLI (inside `start`).
 
-`daemon` here is the background collector and decision engine; `start --daemon`
-(see CLI Reference) is the separate "stay resident" mode that keeps the
-interactive services running.
+#### Managing and observing processes
+| Command | Description |
+|---------|-------------|
+| `start [--daemon] [--debug]` ➡️ | Start the Python API proxy and enter interactive mode; `--daemon` starts and stays resident without a prompt, for running in the background; `--debug` prints full stack traces for service startup failures |
+| `exit` (REPL alias `quit`) | Terminate all services; in the REPL, also ends the interactive session |
+| `help [<command>]` | List the available commands, or one command's flags (`help config`) |
+| `status [--json]` | Show daemon, store, proxy, and config status — reads only, starts nothing (service lines reflect this process; proxies are probed on localhost) |
+| `sessions [--limit <n>] [--open]` | Show recent charging sessions from the store (default 10; `--open` lists only sessions still open) |
+| `api-token` ➡️ | Print the read API's shared bearer token — mints it on first use and prints the token alone on stdout (so it can be piped or copied). Used to authenticate `curl` calls against the daemon's HTTP API and to authorize the web app (paste it into the app's token panel on first load); the daemon's boot log prints the same token at startup. See [docs/api.md](./docs/api.md) for the API itself |
+| `daemon [--once] [--dry-run] [--debug]` ➡️ | Run the collect daemon in the foreground (battery/EV/weather samplers, session tracking, history); `--once` runs a single collection cycle and exits non-zero if any task failed; `--dry-run` evaluates and records auto-start decisions without actuating; `--debug` prints full stack traces for startup failures |
+| `daemon logs [--lines <n>] [--err] [--follow]` ➡️ | Show recent `daemon.log` lines and exit (default 50; `--err` also shows `daemon.err.log`; `--follow` streams with `tail -F`, Ctrl-C stops) |
+| `daemon stop` ➡️ | Stop the launchd daemon (bootout; the agent stays installed) |
+| `daemon restart` ➡️ | Restart the launchd daemon (stop + bootstrap the installed plist; no file changes) |
+| `daemon install [--dry-run]` ➡️ | Install (or upgrade) the LaunchAgent and Login Item launcher; `--dry-run` prints the actions and changes nothing |
+| `daemon uninstall [--dry-run]` ➡️ | Remove the LaunchAgent and Login Item launcher (keeps store, logs, credentials); `--dry-run` prints the actions and changes nothing |
 
-On start, the daemon checks the vehicle state once: a car that is **plugged
-in but not charging** — the `daemon not running → plug-in → daemon running`
-sequence — is treated as a vehicle plug-in and the auto-start decision runs.
-When live auto-start is enabled, a sleeping car is woken once for this check
-(collect-only and `--dry-run` never wake it); a car that is charging or
-disconnected is left to the normal poll loop.
+#### Read + write commands
+| Command | Description |
+|---------|-------------|
+| `get-ev-bsoc` | Get the current battery state of charge from the EV |
+| `get-battery-soc` | Get the current battery state of charge from the solar battery |
+| `get-charging-state` | Get the EV's charging state, battery level, and charge limit (`charge_state`; does not wake the vehicle — a sleeping car returns HTTP 408 with asleep/offline advice) |
+| `charge-from-battery [--start] [--dry-run]` | Set EV charge limit from the energy the solar battery can spare (kWh math). With no flags, a terminal is shown the computed plan and prompted `Set the EV charge limit to N% and start charging? (y/n)`; declining sends nothing, and a non-TTY run is a no-op that points at the flags; `--start` sets the limit and starts charging without prompting; `--dry-run` calculates and prints BSoC and the computed charge target, without issuing any commands; the output names the charge efficiency in effect and, on a low-solar outlook, the weather reserve |
+| `set-ev-charge-limit <percent>` | Set the EV's charge limit (50-100%); in the REPL the percent may be given inline (`set-ev-charge-limit 80`) or omitted to be prompted for, and `--help` prints the command help |
+| `start-ev-charging` | Start charging the EV (a human start: EVCC records the episode as `manual` and stays out of it) |
+| `stop-ev-charging` | Stop charging the EV (a raw stop — EVCC keeps managing the plug-in; for a full hand-over use `release-charging`) |
+| `release-charging [--limit <percent>] [--keep-charging]` | Release EVCC's control of the current plug-in: stop charging (default; `--keep-charging` hands over seamlessly), restore the user-set charge limit (`--limit`, else the value recorded before EVCC changed it, else prompt), and mark the plug-in released so the daemon never stops, resumes, or re-targets it again. The car's own scheduled charging keeps running exactly as configured in the OEM app |
 
+#### Configuring
+| Command | Description |
+|---------|-------------|
+| `authenticate [--client-id <id>] [--client-secret <secret>] [--reauth]` | Sign in to Tesla and store credentials (no other side effects); `--reauth` re-authorizes, detecting a rejected (recreated) app and prompting for the new pair |
+| `pair-tesla-key [--domain <d>] [--vin <vin>] [--check-only] [--skip-registration] [--rotate-key]` | Register the virtual key with Tesla and print the vehicle pairing link; `--help` prints the flag list. See Troubleshooting below for more details on the command flags. |
+| `set-home-location [<latitude> <longitude>]` | Set the home location (a secret — stored in the keychain, never config.json or the store). With arguments: manual (negative coordinates accepted, e.g. `-33.9 151.2`). With none: wakes the vehicle and reads its current position. Both forms confirm with current → new before writing; requires the `vehicle_location` scope. `--help` prints the command help |
+| `notify set <ntfy\|slack> [--topic <t>] [--webhook-url <u>]` | Store a notifier secret in the credential store (masked prompt when the flag is omitted) |
+| `notify clear` | Remove the stored ntfy topic and Slack webhook URL |
+| `notify test` | Send a labeled test event through every configured notifier (non-zero exit when nothing could be sent) |
+| `config` | Show current credentials and the energy config (with its file path); `--help` prints the flag list |
+| `config --clear-franklin` | Clear FranklinWH credentials |
+| `config --clear-tesla` | Clear Tesla credentials |
+| `config --clear-credentials` | Clear all stored credentials |
+| `config --tesla-region <na\|eu\|cn>` | Choose the Tesla Fleet API deployment |
+| `config --tesla-domain <domain>` | Set the domain that hosts the virtual key public key |
+| `config --show-public-key` | Print the virtual key public key Tesla reads |
+| `config --set-battery-kwh <n>` | Set house battery capacity in `config.json` |
+| `config --set-ev-kwh <n>` | Set EV battery capacity in `config.json` |
+| `config --set-efficiency <0-1>` | Set charge efficiency in `config.json` |
+| `config --set-buffer <percent>` | Set the battery buffer reserve, 0-100%, in `config.json` |
+
+#### Interactive mode notes
+
+All commands not marked above as one-shot only (➡️) work inside `start` with the same flags the one-shot
+accepts, with the following differences:
+
+- `set-ev-charge-limit` takes the percent inline (`set-ev-charge-limit 80`);
+  with no value it prompts for one.
+- `exit` (alias `quit`) ends the session, tearing down the services this
+  session started.
+- `help <command>` prints that command's help, matching the one-shot
+  `node dist/index.js help <command>`; `notify help <sub>` prints a `notify`
+  subcommand's help.
+- Tab completion covers command names, the flags of the typed command (e.g.
+  `config --se` → `--set-`, double-Tab lists the matches), the accepted values
+  of `config --tesla-region` and `notify set`, and `help` topics.
+- Stray positional arguments are rejected, so a typo like `sessions 5` is an
+  error rather than a silently different command.
+
+➡️ commands (`start`, `daemon …`, `api-token`) cannot be run from inside the
+REPL — they are the one-shot surface the REPL is launched from.
+
+## Long-running daemon
+
+EV Charge Coordinator exposes some limited functionality via the CLI, but its
+primary purpose -- to automatically charge your EV with stored solar energy --
+is served via a long-running daemon.
+
+The daemon evaluates an auto-start decision on every vehicle plug-in, and also
+samples the home battery (every 2 min), polls EV state (a non-waking status
+probe every minute, and deeper "rich reads" only while the car is awake),
+fetches a daily weather forecast, aggregates previous charging sessions,
+and prunes old rows — all into the local SQLite store. 
+
+### Installing and running the daemon
+
+The daemon process can also be run in the foreground in a Terminal window to
+observe logs in real-time, in the background (with a separate command to tail the
+logs), and automatically as a Login Item.
+
+Install the daemon:
 ```bash
-node dist/index.js daemon        # foreground
-node dist/index.js daemon --once # one cycle, then exit (non-zero if any task failed)
+npm start daemon install
 ```
 
-### Run at login (macOS launchd)
-
-To keep it running without an open terminal, install it as a per-user
-**LaunchAgent**:
-
-```bash
-node dist/index.js daemon install           # build + render launcher & plist + bootstrap into your gui domain
-node dist/index.js daemon install --dry-run # show exactly what it would do; changes nothing
-node dist/index.js daemon stop              # bootout only — the agent stays installed
-node dist/index.js daemon restart           # stop (if loaded) + bootstrap the installed plist; no file changes
-node dist/index.js daemon uninstall         # bootout + remove the plist (keeps store, logs, credentials)
-```
-
-These wrap `scripts/install-daemon.sh` / `scripts/uninstall-daemon.sh` — the
-same actions, runnable without leaving the program.
-
-Why an agent and not a LaunchDaemon: agents run inside your login session,
-which login-keychain access (`@napi-rs/keyring`) requires — a LaunchDaemon
-starts as root before login, where the keychain session does not exist.
-
-### Keeping the Mac awake
-
-A daemon that watches for vehicle plug-ins must itself be awake: when macOS
-suspends the agent, every poll freezes, and a car that wakes on plug-in
-(then re-sleeps if charging does not begin) is invisible in that window.
-
-- The launcher wraps the daemon in `caffeinate -s` (PreventSystemSleep). The
-  assertion is honored **only on AC power** — on battery macOS ignores it and
-  the machine sleeps normally. Unlike `sleep 0`, it also covers the
-  lid-closed (clamshell) case.
-- **Waking is self-healing (state-based, not delta-based).** The first rich
-  read after sleep re-evaluates the session monitor against *current* state —
-  EV SoC from that read, home SoC once the sampler's first fresh sample lands
-  (samples older than ~5× `batterySampleSec` are treated as missing, so stale
-  pre-sleep data never stops or fails to stop a charge); missed plug-ins,
-  sessions, and charge targets are reconstructed from the store; and the
-  planned solar re-targeting recomputes from current SoCs on wake (with resume)
-  instead of replaying missed updates. What sleep still costs, accepted:
-  **nothing software-side can stop charging while the Mac sleeps** — the
-  sub-minimum case stays capped by the car's own limit floor (50% on Tesla), the house buffer's only
-  backstop is Franklin's hardware, and a session that both starts and ends
-  entirely during sleep is never observed.
-- Alternative / belt-and-suspenders: `sudo pmset -a sleep 0` — system-wide,
-  unlike the launcher's scoped assertion.
-- The log tells you what happened either way: `[ev-poll] vehicle asleep —
-  waiting…` heartbeats prove the daemon is alive while the car sleeps;
-  `[ev-poll] vehicle asleep at init — waking once…` marks the one-time wake
-  live auto-start performs to check plug-in state at boot;
-  `[daemon] <task> ran Nm late` warns when timers were suspended anyway; and
-  `[ev-poll] charging …` lines track progress every rich read during a
-  charging session. All daemon log lines start with a local timestamp.
-
-Verify and operate (label `com.transmote.ev-charge-coordinator.daemon`):
-
-```bash
-launchctl print gui/$(id -u)/com.transmote.ev-charge-coordinator.daemon | grep -E $'^\t(state|pid) ='
-node dist/index.js daemon logs     # print recent daemon.log lines (--follow to stream, --err for daemon.err.log)
-launchctl kickstart -k gui/$(id -u)/com.transmote.ev-charge-coordinator.daemon  # restart in place
-launchctl bootout gui/$(id -u)/com.transmote.ev-charge-coordinator.daemon       # stop (until reinstall/login)
-node dist/index.js status                                                       # daemon + store summary
-```
-
-The tab-anchored grep selects only the job-level lines: `launchctl print`
-also reports the job's `resource coalition` and `jetsam coalition` entries,
-each with its own deeper-indented `state = active`.
-
-First run: choose **Always Allow** if macOS asks whether `node` may access the
+On first run, choose **Always Allow** if macOS asks whether `node` may access the
 `ev-charge-coordinator` keychain item. If you have not re-authenticated since
-the `vehicle_location` scope was added, run `node dist/index.js authenticate`.
+the `vehicle_location` scope was added, run `npm start authenticate`.
 
-Caveats:
+The `daemon install` command builds the launcher, writes a plist, and bootstraps
+the daemon with `launchctl` as a per-user LaunchAgent to run on login.
+The launcher wraps the in with `caffeinate -s` to keep it running
+while the Mac is asleep and on AC power. When the Mac enters deep sleep,
+launchd suspends the agent; the first poll after wake self-heals.
 
-- **Node upgrades:** the agent runs a launcher shim
-  (`~/.ev-charge-coordinator/EV Charge Coordinator`) that resolves `node`
-  (via nvm or PATH) at each launch — a node upgrade needs no reinstall.
-  Re-run `scripts/install-daemon.sh` if the repo directory moves.
-- **Login Items title:** macOS names the login item after the launcher shim,
-  so it appears as **"EV Charge Coordinator"** (previously "Node.js
-  Foundation" — the node binary's signer identity). The old entry may linger
-  in System Settings → Login Items until logout/restart.
-- **Sleep:** launchd suspends the agent while the Mac sleeps; the first poll
-  after wake catches up (a car is usually awake then).
-- **Logs:** launchd does not rotate them; the daemon logs sparsely — truncate
-  with `: > ~/.ev-charge-coordinator/logs/daemon.log`.
-- **`exit` interplay:** `node dist/index.js exit` stops the Franklin proxy the
-  daemon owns; the next battery tick re-attaches (respawning it if needed) and
-  re-authenticates, so sampling self-heals. The daemon itself keeps running.
-- **Weather** collects only after `set-home-location` has stored the home
-  location; **EV rows** accumulate only while the car is awake (by design).
+After install, you can start the daemon with `npm start daemon`.
+Observe the daemon with `daemon logs [--follow]`, and review live and stored state
+with `status`, `sessions`, and `npm run store`
+(see [Data Storage & Schema](#data-storage--schema)).
 
-### Auto-start decisions
+More daemon controls are in the CLI reference above.
 
-On every vehicle plug-in the daemon runs the decision engine
-(docs/design.md §3.3): the safety interlocks first — auto-start enabled,
-vehicle plugged in and not already charging, home battery SoC above your
-`bufferPercent`, one decision per session — then the configured filter chain,
-then the shared kWh charge-limit math (`src/utils/energy.ts`). The outcome,
-with every filter's result, lands in the `decisions` audit table; only an
-accepted decision then sets the charge limit and starts charging.
+### Auto-start decisions on vehicle plug-in
 
-**Ships dark:** `autoStart.enabled` defaults to `false`, so decisions are
-evaluated and recorded from your real plug-ins while nothing actuates. Flip
-the flag when the recorded history looks right. `daemon --dry-run` forces
-non-actuation even when enabled (the decision is still recorded).
+On every vehicle plug-in the daemon runs the decision engine, detailed in
+./docs/design.md §3.3. If the home battery is above the configured buffer,
+and vehicle can draw power from the home battery, the application sets a
+charging target stop and begins charging. If the home battery SoC increases
+during the charging session, the daemon will increase the target stop
+accordingly (with an additional buffer to prevent noisy stop/start charging
+decisions), and repeat as necessary. This process is referred to as a single
+charging session in logs, notifications, and data stores.
 
-Configure in `daemon-config.json` (defaults are reconciled into the file on
-daemon start; an invalid value is reported as a problem and blocks the daemon —
-never clamped or guessed at):
+As the daemon runs over time, it collects information about previous charging
+sessions, home battery SoC, and weather forecasts; it uses these data to
+intelligently set a home battery buffer instead of a fixed value. These data
+are written to the SQLite store, and plug-in decisions specifically are
+written to the `decisions` audit table.
 
+Autostart behavior is configured in `daemon-config.json`:
 ```json
 "autoStart": {
   "enabled": false,
@@ -389,134 +374,24 @@ never clamped or guessed at):
 }
 ```
 
-- **Filters** are AND-composed; an empty list means all plug-in events.
-  Shipped types: `always` (every plug-in) and `geofence` (the vehicle within
-  `radiusM` of home). The geofence needs the optional `vehicle_location` OAuth
-  scope and a stored home location (`set-home-location`); a missing scope,
-  missing home secret, or failed location read **declines loudly** — the
-  geofence never silently passes.
-- **Weather reserve (low solar):** when the newest forecast's next-24h daylight
-  integral (shortwave radiation, Wh/m²) falls below `weatherSolarThresholdWhM2`,
-  decisions keep more reserve — the effective buffer becomes `bufferPercent +
-  weatherBufferAdjPercent`, spelled out in the decision's reason line. Both
-  knobs live in `daemon-config.json`; `weatherBufferAdjPercent` defaults to `0`
-  (off — opt in by hand-editing). One-sided: a bright outlook never lowers the
-  base plan; stale (>36h), missing, or thin forecasts are ignored.
-  `charge-from-battery` prints a `Reserve: …` line when it applies.
-- **"Why didn't it charge?"** — `npm run store` prints the recent decisions
-  with their reason (`below_buffer`, `filter_declined`, `already_charging`,
-  `duplicate_session`, `insufficient_energy`, `service_error`, …), the full
-  detail line, and the per-filter audit JSON. `status` shows the current mode
-  and filter chain (`auto-start: disabled (dark) …`).
-- Every decision also fires a notifier event (below).
+Note that `autoStart.enabled` defaults to `false`, so decisions are
+evaluated and recorded from real plug-ins while nothing actuates. Flip
+the flag when the recorded history looks right. `daemon --dry-run` forces
+non-actuation even when enabled (the decision is still recorded).
 
-### Session monitor
+Auto-start only succeeds if all (`AND` logic) configured filters pass.
+Available filter types:
+* `always`: every plug-in (same as an empty list of filters)
+* `geofence`: evaluate charging when the vehicle is within `radiusM` meters of home
 
-While a session charges, the daemon re-evaluates two stops on every EV rich read
-(60 s plugged cadence — no extra vehicle API calls):
+The geofence needs the optional `vehicle_location` OAuth scope, and a stored
+home location (`set-home-location`). Note that home location is treated as a secret
+and not exposed in config nor logs.
 
-- **Target stop** — EV SoC reaches the session's computed stop target
-  (`sessions.target_percent`, armed by the auto-start decision before it
-  actuates). This is the sub-minimum case the car's own limit cannot express:
-  the kWh math may say 42%, but the vehicle's limit floor (50% on Tesla)
-  refuses it, so only an API stop can honor the real target.
-- **Battery-buffer stop** — home-battery SoC hits `bufferPercent`, regardless of
-  who started charging (the buffer protects the house).
-
-Both stops are **live-only** (`autoStart.enabled` and not `--dry-run`); in
-shadow mode the monitor logs `would stop (…)` once per episode and actuates
-nothing. The stop reason (`target_reached` / `battery_buffer`) is stored on the
-session (`sessions` shows `target 45% · stopped: target_reached`) and rides the
-`charging-stopped` notification (`🛑 charging stopped (SoC 43%) — target
-reached`); a resumed charging start clears it. The session also keeps its
-**initial armed target** (write-once) beside the current one: after a
-mid-session re-target, `sessions` shows e.g. `target 55% (from 45%) — home
-battery gained 3.2 kWh … increasing the session target from an initial value of
-45% to 55%`, the reason phrased initial → new value (supplied by the
-re-targeting step; no per-change log — initial + current + last reason only).
-A failed stop is logged and
-retried next tick, with one `failure` push per episode. Missing or stale data
-(no battery sample, a sample older than ~5× `batterySampleSec`, no energy
-config) skips the buffer check with a warning — it never stops charging.
-Stop latency is cadence-bound: up to ~2–3 min after the battery
-crosses the buffer (battery samples every `batterySampleSec`, EV reads every
-`evSamplePluggedSec`).
-
-### Solar-surplus re-targeting
-
-While a session charges, every EV rich read also recomputes the charge limit
-from the latest home-battery SoC + current EV SoC — the same kWh math, with
-the observed-efficiency and weather-reserve overlays folded in — and moves the
-session's target when the plan has genuinely moved:
-
-- **Symmetric raise/lower** behind a **1 EV-point deadband** evaluated against
-  the raw target, so a rounding boundary can never flap. A *raise* sends the
-  signed `setChargeLimit` first, then records `sessions.target_percent`, then
-  notifies; a *lower* records the target only — the session monitor enforces it
-  on its next tick. The margin is derived from real history: at the daylight
-  p90 drift (6.21% battery per 20 min × 0.162 = 1.01 EV points) this is exactly
-  ≤1 change per 20 min; 2-min meter noise sits 8× below it.
-- **Resume after a monitor stop** — only when `stop_reason` is set (a manual
-  or car stop is never overridden), the battery is more than **2% above the
-  buffer** (clears the 2-min noise p99 of 1.58%, so stop ↔ resume cannot
-  flap), and the EV is still below the target. A raise that creates the room
-  runs limit → target → start in one tick.
-- **The tick that runs while the car sleeps** — the EV-rich-read path above
-  stops entirely when the car goes offline after a stop, so the same verdict
-  is *also* evaluated **after every battery sample**, from the latest stored
-  EV observation. This is what resumes charging when the home battery
-  recovers with solar while the car sleeps; the start command performs the
-  one wake (reads still never wake). At most one start is issued per stored
-  observation — a fresh rich read re-enables evaluation — and the resumed
-  log line names its path: `[re-target] resumed charging (battery 38.1%)
-  [battery-sample]`.
-- Same live gating as the monitor (shadow logs `would raise/lower/resume` once
-  per episode). Every applied change logs and pushes
-  `📈 re-target 45% → 55% (solar surplus, battery 68%)` — the same
-  initial → new string stored in `target_change_reason`, so `sessions` and the
-  notification can never disagree. Stale battery samples skip the tick: never
-  re-target from old data.
-
-### Charging ownership (who started it)
-
-Every charging episode of a plug-in is attributed to one of three owners —
-**`evcc`**, **`manual`** (a human: app, touchscreen, `start-ev-charging`), or
-**`scheduled`** (an OEM charging schedule) — recorded in the store as an
-append-only timeline (`session_owners`) and exposed on `GET /api/sessions`
-(`owners`) and the session displays. The core rule (2026-11-14):
-
-> **If someone other than EVCC started a charging episode, EVCC does not
-> manage it.**
-
-- Unmanaged episodes are **never** stopped (including the battery-buffer
-  interlock), never re-targeted, never auto-resumed. EVCC keeps observing and
-  storing them like any session. The house-battery backstop for foreign
-  episodes is Franklin's hardware reserve — the same posture already accepted
-  while the Mac sleeps.
-- EVCC's own episodes (auto-start, `charge-from-battery --start`, resume) work
-  exactly as before; their claims are recorded at command time.
-- When a foreign episode starts, EVCC **restores the user-set charge limit**
-  (the value recorded before EVCC's first limit write), so an OEM-scheduled
-  charge completes to *your* limit — not EVCC's energy-budget target.
-- When EVCC's **own** episode concludes (the car stops charging — target
-  reached, buffer stop, or a manual stop), EVCC restores the user-set limit
-  on the next read, while the car is still awake: any idle gap before the
-  next charge — e.g. an overnight scheduled charge — then holds *your*
-  limit, so a schedule whose SoC sits at EVCC's leftover target can still
-  start (the 2026-11-16 incident). A later EVCC resume re-asserts its own
-  limit first, so solar top-ups keep working.
-- Attribution: "did EVCC start it?" is deterministic (EVCC knows its own
-  commands); manual-vs-scheduled is a documented heuristic (a manual start
-  inside an active schedule window labels as `scheduled`) — management
-  behavior is identical either way. A charge-by/departure schedule maps to
-  `[departure − 12h, departure)` (`DEPARTURE_LOOKBACK_MIN`) — **our**
-  attribution heuristic, not a Tesla-documented lead time: the car computes
-  its own start (`end − time-needed`, per Tesla's docs) inside that span and
-  the API never exposes it. The window only labels owners; it never triggers
-  a hand-over.
-
-**Prioritize scheduled charging** (`daemon-config.json` → `scheduledCharging`,
-default **on**) makes EVCC actively yield:
+By default, before a plug-in decision, the application records the current
+(user-set) charging limit. When the session completes, it restores the previous
+limit, enabling any user-set charging schedule to proceed as intended. This
+behavior is configured in `daemon-config.json`:
 
 ```json
 "scheduledCharging": {
@@ -526,59 +401,56 @@ default **on**) makes EVCC actively yield:
 }
 ```
 
-- `prioritize` — plug-in auto-start declines (`scheduled_window`) when a
-  start-at schedule window is active or begins within `leadMinutes` ("don't
-  start a session about to be superseded"), and a managed session **hands
-  over** when a start-at window activates or `handOverAt` passes — charging
-  *or idle*: EVCC releases control without stopping the car and restores
-  your charge limit — the scheduled charge seamlessly continues (`⏭️ EVCC
-  released control` notification). Departure (charge-by) schedules don't
-  trigger this release; the episode-conclusion restore above is what hands
-  them back your limit.
-- `leadMinutes` — the plug-in decline lead (default 15).
-- `handOverAt` — optional daily `"HH:MM"` auto-release fallback for OEMs
-  whose schedules EVCC cannot introspect (unset = off).
+For a manual hand-over at any time, run `npm start release-charging`.
 
-`scheduled_window` declines and schedule reads **fail open**: a broken
-schedule read can never block EVCC entirely. EVCC never writes schedules —
-they are created and edited only in the OEM app.
-
-For a manual hand-over at any time (e.g. before bed), run `release-charging`.
+To debug auto-start decisions, run `npm run store`. The command prints
+recent auto-start decisions with their reason (`below_buffer`, `filter_declined`,
+`already_charging`, `duplicate_session`, `insufficient_energy`, `service_error`, …),
+the full detail line, and the per-filter audit JSON.
+`status` shows the current mode and filter chain.
 
 ### Notifications (ntfy, Slack)
 
-The daemon reports its typed events through pluggable notifiers (docs/design.md
-§3.7): a **log-only** client by default (lines in `daemon.log`), plus optional
-**ntfy** and **Slack** push clients. Config selects the list; every client is
-invoked and failures are isolated — a dead webhook never affects a decision or
-a sample.
-
-Events: vehicle plug-in detected, each decision (dry-run, accepted, or
-declined — including the battery-buffer interlock), charge start/stop, and
-service failures (throttled to one push per component per hour).
-
-```bash
-node dist/index.js notify set ntfy --topic my-topic        # secret → credential store (masked prompt without the flag)
-node dist/index.js notify set slack --webhook-url 'https://hooks.slack.com/…'
-node dist/index.js notify test                            # send a labeled test event to every configured client
-node dist/index.js notify clear                           # drop both secrets
-```
-
-Then enable the client in `daemon-config.json` — topics and webhook URLs never
-go here (they are secrets, stored in the credential store):
+The daemon reports logs events, and can also send these events as push notifications
+through via channels like **ntfy** and **Slack**. Push clients are configured
+in the `notifiers` array in `daemon-config.json`:
 
 ```json
 "notifiers": [{ "type": "log" }, { "type": "ntfy", "priority": "high" }]
 ```
 
+ntfy topic and Slack webhook URLs are considered secrets, stored in the credential store.
+
+See the CLI reference above for more details on notification setup and testing.
+Restart the daemon after config changes (`daemon restart` re-reads the file).
+
 ntfy defaults to `https://ntfy.sh`; set `"server"` for a self-hosted instance.
 A configured client without its secret is skipped at boot with a loud log line
-naming the command that fixes it. Restart the daemon after config changes
-(`evcc daemon restart` re-reads the file).
+naming the command that fixes it. 
 
-## Remote access (Tailscale)
+****
+TODO: CONTINUE HERE
+****
 
-The read API binds loopback only, so to view the web app from outside your
+## Web app (`web/`)
+
+The daemon also serves an API for a mobile + desktop Web app. Instructions for development
+and running locally are in the Development section; to view the application outside of
+the home wifi network, you can leverage Tailscale (see below).
+
+To start the Vite dev webserver so devices other than the daemon host machine can
+display the Web app, run:
+
+```bash
+npm run dev:webhost
+```
+
+The Web app will prompt for an API token on the first run on each device.
+Generate the token by running `npm start api-token`.
+
+### Remote access (Tailscale)
+
+The read API binds loopback/localhost only, so to view the web app from outside your
 LAN you reach it through [Tailscale Serve](https://tailscale.com/kb/1312/serve):
 the Mac and your devices join a tailnet, and one command forwards the port to
 an `https://…ts.net` hostname over an encrypted link. Nothing is exposed
@@ -629,85 +501,7 @@ With Funnel the static shell is public, but **every `/api` route still
 requires the bearer token** (display-only API, no control endpoints). Serve
 and Funnel share the port — whichever command ran last wins.
 
-Caveats: the Mac must be awake and Tailscale connected (the daemon's
-`caffeinate -is` covers idle sleep, not a closed lid), and tailnet mode
-requires the app on every viewer's device. This is transport only — the
-multi-user / cloud-hosting direction for later phases is unchanged
-(workplan.md, 2026-11-13).
-
-## CLI Reference
-
-One-shot and interactive CLI commands. Commands marked with ➡️ are one-shot only (`node dist/index.js <command>` or `npm start <command>`); those marked with 🔁 work only in the interactive CLI (inside `start`).
-
-### Managing and observing processes
-| Command | Description |
-|---------|-------------|
-| `start [--daemon] [--debug]` ➡️ | Start the Python API proxy and enter interactive mode; `--daemon` starts and stays resident without a prompt, for running in the background; `--debug` prints full stack traces for service startup failures |
-| `exit` (REPL alias `quit`) | Terminate all services; in the REPL, also ends the interactive session |
-| `help [<command>]` | List the available commands, or one command's flags (`help config`) |
-| `status [--json]` | Show daemon, store, proxy, and config status — reads only, starts nothing (service lines reflect this process; proxies are probed on localhost) |
-| `sessions [--limit <n>] [--open]` | Show recent charging sessions from the store (default 10; `--open` lists only sessions still open) |
-| `api-token` ➡️ | Print the read API's shared bearer token — mints it on first use and prints the token alone on stdout (so it can be piped or copied). Used to authenticate `curl` calls against the daemon's HTTP API and to authorize the web app (paste it into the app's token panel on first load); the daemon's boot log prints the same token at startup. See [docs/api.md](./docs/api.md) for the API itself |
-| `daemon [--once] [--dry-run] [--debug]` ➡️ | Run the collect daemon in the foreground (battery/EV/weather samplers, session tracking, history); `--once` runs a single collection cycle and exits non-zero if any task failed; `--dry-run` evaluates and records auto-start decisions without actuating; `--debug` prints full stack traces for startup failures |
-| `daemon logs [--lines <n>] [--err] [--follow]` ➡️ | Show recent `daemon.log` lines and exit (default 50; `--err` also shows `daemon.err.log`; `--follow` streams with `tail -F`, Ctrl-C stops) |
-| `daemon stop` ➡️ | Stop the launchd daemon (bootout; the agent stays installed) |
-| `daemon restart` ➡️ | Restart the launchd daemon (stop + bootstrap the installed plist; no file changes) |
-| `daemon install [--dry-run]` ➡️ | Install (or upgrade) the LaunchAgent and Login Item launcher; `--dry-run` prints the actions and changes nothing |
-| `daemon uninstall [--dry-run]` ➡️ | Remove the LaunchAgent and Login Item launcher (keeps store, logs, credentials); `--dry-run` prints the actions and changes nothing |
-
-### Read + write commands
-| Command | Description |
-|---------|-------------|
-| `get-ev-bsoc` | Get the current battery state of charge from the EV |
-| `get-battery-soc` | Get the current battery state of charge from the solar battery |
-| `get-charging-state` | Get the EV's charging state, battery level, and charge limit (`charge_state`; does not wake the vehicle — a sleeping car returns HTTP 408 with asleep/offline advice) |
-| `charge-from-battery [--start] [--dry-run]` | Set EV charge limit from the energy the solar battery can spare (kWh math). With no flags, a terminal is shown the computed plan and prompted `Set the EV charge limit to N% and start charging? (y/n)`; declining sends nothing, and a non-TTY run is a no-op that points at the flags; `--start` sets the limit and starts charging without prompting; `--dry-run` calculates and prints BSoC and the computed charge target, without issuing any commands; the output names the charge efficiency in effect and, on a low-solar outlook, the weather reserve |
-| `set-ev-charge-limit <percent>` | Set the EV's charge limit (50-100%); in the REPL the percent may be given inline (`set-ev-charge-limit 80`) or omitted to be prompted for, and `--help` prints the command help |
-| `start-ev-charging` | Start charging the EV (a human start: EVCC records the episode as `manual` and stays out of it) |
-| `stop-ev-charging` | Stop charging the EV (a raw stop — EVCC keeps managing the plug-in; for a full hand-over use `release-charging`) |
-| `release-charging [--limit <percent>] [--keep-charging]` | Release EVCC's control of the current plug-in: stop charging (default; `--keep-charging` hands over seamlessly), restore the user-set charge limit (`--limit`, else the value recorded before EVCC changed it, else prompt), and mark the plug-in released so the daemon never stops, resumes, or re-targets it again. The car's own scheduled charging keeps running exactly as configured in the OEM app |
-
-### Configuring
-| Command | Description |
-|---------|-------------|
-| `authenticate [--client-id <id>] [--client-secret <secret>] [--reauth]` | Sign in to Tesla and store credentials (no other side effects); `--reauth` re-authorizes, detecting a rejected (recreated) app and prompting for the new pair |
-| `pair-tesla-key [--domain <d>] [--vin <vin>] [--check-only] [--skip-registration] [--rotate-key]` | Register the virtual key with Tesla and print the vehicle pairing link; `--help` prints the flag list. See Troubleshooting below for more details on the command flags. |
-| `set-home-location [<latitude> <longitude>]` | Set the home location (a secret — stored in the keychain, never config.json or the store). With arguments: manual (negative coordinates accepted, e.g. `-33.9 151.2`). With none: wakes the vehicle and reads its current position. Both forms confirm with current → new before writing; requires the `vehicle_location` scope. `--help` prints the command help |
-| `notify set <ntfy\|slack> [--topic <t>] [--webhook-url <u>]` | Store a notifier secret in the credential store (masked prompt when the flag is omitted) |
-| `notify clear` | Remove the stored ntfy topic and Slack webhook URL |
-| `notify test` | Send a labeled test event through every configured notifier (non-zero exit when nothing could be sent) |
-| `config` | Show current credentials and the energy config (with its file path); `--help` prints the flag list |
-| `config --clear-franklin` | Clear FranklinWH credentials |
-| `config --clear-tesla` | Clear Tesla credentials |
-| `config --clear-credentials` | Clear all stored credentials |
-| `config --tesla-region <na\|eu\|cn>` | Choose the Tesla Fleet API deployment |
-| `config --tesla-domain <domain>` | Set the domain that hosts the virtual key public key |
-| `config --show-public-key` | Print the virtual key public key Tesla reads |
-| `config --set-battery-kwh <n>` | Set house battery capacity in `config.json` |
-| `config --set-ev-kwh <n>` | Set EV battery capacity in `config.json` |
-| `config --set-efficiency <0-1>` | Set charge efficiency in `config.json` |
-| `config --set-buffer <percent>` | Set the battery buffer reserve, 0-100%, in `config.json` |
-
-### Interactive mode notes
-
-All commands not marked above as one-shot only (➡️) work inside `start` with the same flags the one-shot
-accepts, with the following differences:
-
-- `set-ev-charge-limit` takes the percent inline (`set-ev-charge-limit 80`);
-  with no value it prompts for one.
-- `exit` (alias `quit`) ends the session, tearing down the services this
-  session started.
-- `help <command>` prints that command's help, matching the one-shot
-  `node dist/index.js help <command>`; `notify help <sub>` prints a `notify`
-  subcommand's help.
-- Tab completion covers command names, the flags of the typed command (e.g.
-  `config --se` → `--set-`, double-Tab lists the matches), the accepted values
-  of `config --tesla-region` and `notify set`, and `help` topics.
-- Stray positional arguments are rejected, so a typo like `sessions 5` is an
-  error rather than a silently different command.
-
-➡️ commands (`start`, `daemon …`, `api-token`) cannot be run from inside the
-REPL — they are the one-shot surface the REPL is launched from.
+# Development
 
 ## How It Works
 
