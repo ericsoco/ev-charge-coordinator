@@ -204,10 +204,11 @@ suite('proxy security smoke (Phase 3)', () => {
     expect(body.error).toContain('Not authenticated');
   }, 15_000);
 
-  it('suppresses retried upstream failures: flaky TypeErrors + timeouts', () => {
+  it('suppresses retried upstream failures and network failures', () => {
     // Both live NoneType signatures (subscriptable / container) are the same
     // upstream null-data condition; httpx timeouts were retried by run_read
-    // too. Anything else keeps its traceback.
+    // too; network failures (ConnectError/ReadError) have no local remedy.
+    // Anything else keeps its traceback.
     const result = spawnSync(
       VENV_PYTHON,
       [
@@ -224,9 +225,59 @@ suite('proxy security smoke (Phase 3)', () => {
           `assert m._is_retried_transient(m.httpx.PoolTimeout('pool'))`,
           `assert not m._is_retried_transient(ValueError('boom'))`,
           `assert not m._is_retried_transient(TypeError('some other problem'))`,
+          `assert m._is_network_failure(m.httpx.ConnectError('[Errno 8] nodename nor servname provided, or not known'))`,
+          `assert m._is_network_failure(m.httpx.ReadError('no message'))`,
+          `assert not m._is_network_failure(m.httpx.ReadTimeout('timed out'))`,
+          `assert not m._is_network_failure(ValueError('boom'))`,
           `print('ok')`,
         ].join('\n'),
       ],
+      { encoding: 'utf8', cwd: PROJECT_ROOT, env: { ...process.env, FRANKLIN_PROXY_TOKEN: 'import-only' } }
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('ok');
+  });
+
+  it('prints one compact line instead of a traceback for network failures', () => {
+    // Live incident: a Wi-Fi outage made every Franklin call raise
+    // httpx.ConnectError, and handle_franklin_errors answered each with a
+    // ~40-frame traceback forwarded into daemon.log ([proxy] ...). The
+    // handler must emit the compact "gave up" line for those — while
+    // unexpected errors keep their traceback.
+    const script = [
+      "import sys, io, contextlib; sys.path.insert(0, 'python')",
+      'import franklin_proxy as m',
+      '@m.handle_franklin_errors',
+      'def net():',
+      "    raise m.httpx.ConnectError('[Errno 8] nodename nor servname provided, or not known')",
+      'buf = io.StringIO()',
+      'with m.app.app_context():',
+      '    with contextlib.redirect_stderr(buf):',
+      '        out = net()',
+      // Direct call skips Flask's route dispatch, which is what unwraps the
+      // (response, status) tuple the handler returns.
+      '        resp, status = out if isinstance(out, tuple) else (out, out.status_code)',
+      'assert status == 500, status',
+      "assert resp.get_json()['details'].startswith('[Errno 8]'), resp.get_json()",
+      'err = buf.getvalue()',
+      "assert 'franklinwh gave up' in err, err",
+      "assert 'network failure, no local action' in err, err",
+      "assert 'Traceback' not in err, err",
+      '@m.handle_franklin_errors',
+      'def bug():',
+      "    raise ValueError('boom')",
+      'buf2 = io.StringIO()',
+      'with m.app.app_context():',
+      '    with contextlib.redirect_stderr(buf2):',
+      '        out2 = bug()',
+      '        resp2, status2 = out2 if isinstance(out2, tuple) else (out2, out2.status_code)',
+      'assert status2 == 500, status2',
+      "assert 'Traceback' in buf2.getvalue(), buf2.getvalue()",
+      "print('ok')",
+    ].join('\n');
+    const result = spawnSync(
+      VENV_PYTHON,
+      ['-c', script],
       { encoding: 'utf8', cwd: PROJECT_ROOT, env: { ...process.env, FRANKLIN_PROXY_TOKEN: 'import-only' } }
     );
     expect(result.status, result.stderr).toBe(0);

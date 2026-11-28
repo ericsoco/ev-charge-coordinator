@@ -159,6 +159,20 @@ def _is_retried_transient(error):
     return _known_flaky_upstream(error) or isinstance(error, httpx.TimeoutException)
 
 
+def _is_network_failure(error):
+    """True for connection-level failures with no local remedy.
+
+    DNS outages and dropped connections (httpx.NetworkError: ConnectError,
+    ReadError, WriteError, CloseError) arrive in bursts whenever the host
+    loses connectivity — seen live as ~40-frame httpx/httpcore tracebacks
+    flooding daemon.log during a Wi-Fi outage. run_read already retried the
+    reads (attempt lines above), /auth has nothing local to fix, and Node
+    logs its own compact `ev-poll: getaddrinfo ENOTFOUND ...` line, so the
+    handler prints one compact line instead of the traceback.
+    """
+    return isinstance(error, httpx.NetworkError)
+
+
 def require_client(f):
     """Decorator to ensure client is initialized before handling request."""
     @wraps(f)
@@ -211,15 +225,17 @@ def handle_franklin_errors(f):
             # reaches stderr and a 500 is undiagnosable after the fact. Node
             # forwards stderr live as [proxy] lines, so this is what makes the
             # failure visible from the CLI. `details` in the body only has str(e).
-            if _is_retried_transient(e):
-                # Already retried by run_read (attempt lines above): the
-                # traceback repeats what the attempt lines proved and wrecks
-                # the daemon log. One compact line instead.
-                reason = (
-                    "known flaky upstream"
-                    if _known_flaky_upstream(e)
-                    else "upstream timeout, already retried"
-                )
+            if _is_retried_transient(e) or _is_network_failure(e):
+                # Retried failures are explained by run_read's attempt lines
+                # and network failures have no local remedy — either way the
+                # traceback repeats what is already known and wrecks the
+                # daemon log. One compact line instead.
+                if _known_flaky_upstream(e):
+                    reason = "known flaky upstream"
+                elif isinstance(e, httpx.TimeoutException):
+                    reason = "upstream timeout, already retried"
+                else:
+                    reason = "network failure, no local action"
                 print(
                     f"franklinwh gave up: {type(e).__name__}: {str(e) or 'no message'} "
                     f"({reason} - traceback suppressed)",
