@@ -76,6 +76,15 @@ TASKS / BUGS
 [ ] Clean up README (remove slop; make dev setup steps clear and contiguous; same for end-user steps; ensure unified docs across CLI + REPL, as there is some divergence)
     [ ] Clone the repo to family laptop and run thru ### 5. Setup + first run
     [ ] grep for other TODOs in README.md
+    [ ] prompt to write documentation for daemon-config.md and insert into
+        `#### Daemon configuration`
+        Be sure to pick up deleted logic for `scheduledCharging`.
+    [ ] prompt to validate accuracy of updated README
+    [ ] diff README-agent.md against README.md; move any details omitted into:
+        api.md, design.md, or a new to-be-named markdown file as appropriate.
+        README.md should be reserved for high-level information about installing
+        and using the application only. Avoid duplicating content that already
+        exists in other docs.
 [ ] Codebase audit (legibility, organization)
     [ ] Move daemonConfig.ts from utils into src/daemon
     [ ] Move various .md files into /docs: utils/REPLThemes.md, design.md, requirements.md, README.md
