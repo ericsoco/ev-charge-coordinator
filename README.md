@@ -427,6 +427,36 @@ ntfy defaults to `https://ntfy.sh`; set `"server"` for a self-hosted instance.
 A configured client without its secret is skipped at boot with a loud log line
 naming the command that fixes it. 
 
+### Daemon configuration
+
+Daemon tunables live in `daemon-config.json`, in the config folder
+(`~/.ev-charge-coordinator`). The daemon creates the file with the defaults
+below on first start, and reconciles missing keys into an existing file on
+later starts (your edits are always preserved). Hand-edit to tune — there are
+no CLI setters — then `daemon restart` to apply. Numeric fields must be
+integers within the listed range; an invalid value is reported as a problem
+and blocks the daemon rather than being clamped. Unknown keys are ignored,
+and secrets (home location, notifier topics/webhook URLs) never live here.
+
+| Field | Default | Description |
+|-------|---------|-------------|
+| `batterySampleSec` | `120` | Home-battery sample cadence, seconds (integer 10–86400) |
+| `evStatusPollSec` | `60` | Cheap vehicle status probe (online/asleep) cadence, seconds (integer 10–86400) |
+| `evSamplePluggedSec` | `60` | `vehicle_data` cadence while plugged in (`charging_state` ≠ `Disconnected`), seconds (integer 10–86400) |
+| `evSampleIdleSec` | `300` | `vehicle_data` cadence while awake and unplugged, seconds (integer 10–86400) |
+| `weatherFetchSec` | `86400` | Weather forecast fetch cadence, seconds (integer 60–604800) |
+| `weatherBufferAdjPercent` | `0` | Extra house-battery reserve added to the charge-limit buffer on a low-solar outlook, percent (integer 0–30); `0` = off |
+| `weatherSolarThresholdWhM2` | `2000` | Next-24h daylight integral (Wh/m²) below which the outlook counts as low (integer 1–100000) |
+| `retentionDays` | `90` | Raw-sample retention window; the daemon prunes daily (integer 1–3650) |
+| `autoStart.enabled` | `false` | Master actuation switch: `false` evaluates and records decisions but charges nothing (see [Auto-start decisions](#auto-start-decisions-on-vehicle-plug-in)) |
+| `autoStart.filters` | `[{"type": "always"}]` | Ordered filter chain; all must pass (`AND`). Entries are `{"type": "always"}` or `{"type": "geofence", "radiusM": <meters>}`; an empty chain admits every plug-in |
+| `scheduledCharging.prioritize` | `true` | Yield to the car's OEM charging schedule: decline plug-ins inside schedule windows and hand managed sessions over when a window opens |
+| `scheduledCharging.leadMinutes` | `15` | Decline a plug-in when a start-at window begins within this many minutes (integer 0–720) |
+| `scheduledCharging.handOverAt` | `null` | Daily auto-release time `"HH:MM"` (local) for OEM schedules the daemon cannot introspect; `null` = off |
+| `notifiers` | `[{"type": "log"}]` | Clients invoked for every typed event — `log`, `ntfy`, and/or `slack`; all are called, failures isolated; `[]` disables notifications (see [Notifications](#notifications-ntfy-slack)) |
+| `notifiers[].priority` | `"default"` | ntfy only: push priority — `default` or `high` |
+| `notifiers[].server` | `"https://ntfy.sh"` | ntfy only: self-hosted server URL |
+
 ## Web app (`web/`)
 
 The daemon also serves an API for a mobile + desktop Web app. Instructions for development

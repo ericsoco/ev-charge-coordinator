@@ -267,6 +267,19 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-11-28 — README `### Daemon configuration` field reference (branch `docs/daemon-config-readme`)
+
+Documented every `daemon-config.json` field in a new README `### Daemon
+configuration` section immediately after `### Notifications`, in a
+`| Field | Default | Description |` table styled like the CLI reference:
+the 8 numeric tunables with defaults + integer ranges (from `FIELD_CHECKS` in
+`src/utils/daemonConfig.ts`), the nested `autoStart` / `scheduledCharging` /
+`notifiers` blocks (including the `scheduledCharging` yield/hand-over semantics
+called out in TODO), and an 8-line intro covering file location, first-start
+creation, reconcile-preserves-edits, hand-edit-only + `daemon restart`,
+fail-loud validation, unknown-key tolerance, and the no-secrets rule. Docs
+only; gate green.
+
 ### 2026-11-27 — proxy: compact one-liner for network-failure tracebacks (branch `fix/proxy-network-traceback-summary`)
 
 **Cause (user report: long error in daemon logs):** `~/.ev-charge-coordinator/logs/daemon.log`
