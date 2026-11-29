@@ -410,13 +410,37 @@ the full detail line, and the per-filter audit JSON.
 
 ### Notifications (ntfy, Slack)
 
-The daemon reports logs events, and can also send these events as push notifications
-through via channels like **ntfy** and **Slack**. Push clients are configured
-in the `notifiers` array in `daemon-config.json`:
+The daemon reports its typed events through pluggable notifiers: a **log-only**
+client by default (every event, as timestamped lines in `daemon.log`), plus
+optional **ntfy** and **Slack** push clients. Push clients are configured in
+the `notifiers` array in `daemon-config.json`:
 
 ```json
-"notifiers": [{ "type": "log" }, { "type": "ntfy", "priority": "high" }]
+"notifiers": [{ "type": "log" }, { "type": "ntfy", "minPriority": "high" }]
 ```
+
+Every event carries a priority (`high` / `default` / `low`). The log client
+records **all** events; push clients only send events at or above their
+`minPriority` (default `"high"` — the actionable stream). A typical charging
+session produces just two pushes:
+
+- **one combined plug-in + decision** push, covering the plug-in, the verdict,
+  and the actuated start in one line:
+  `🔌✅ plugged in (SoC 45%) — auto-start: set limit 55% → charging · …`
+  (declines and failures get their own voices: `🔌⛔ … not starting: home
+  battery below the buffer`, `🔌❌ … auto-start failed`);
+- **one completion** push, carrying the session's net target change instead of
+  per-change re-target pushes:
+  `🛑 charging stopped (SoC 55%) — target reached · target 45% → 55% this session`.
+
+Also pushed: scheduled-charging hand-overs (`⏭️ EVCC released control — handed
+over to the OEM scheduled charge …`), auto-start failures (`⚠️ decision failed:
+…`), and `ev-poll` failures (the daemon can't see the car). Logged but **not
+pushed** by default: plug-in/charge-start preamble events, mid-session
+re-targets (`📈`/`📉` — summarized in the completion push), dry-run verdicts,
+and transient failures (`battery-sample`, `session-monitor`, `re-target`, …).
+Set `"minPriority": "default"` (or `"low"`) on a push entry to see more —
+useful during `--dry-run` validation, where dry-run verdicts are log-only.
 
 ntfy topic and Slack webhook URLs are considered secrets, stored in the credential store.
 
@@ -424,6 +448,7 @@ See the [CLI reference](#CLI-Reference) above for more details on notification s
 Restart the daemon after config changes (`daemon restart` re-reads the file).
 
 ntfy defaults to `https://ntfy.sh`; set `"server"` for a self-hosted instance.
+Each push's ntfy `Priority` header reflects the event's own priority.
 A configured client without its secret is skipped at boot with a loud log line
 naming the command that fixes it. 
 
@@ -454,7 +479,7 @@ and secrets (home location, notifier topics/webhook URLs) never live here.
 | `scheduledCharging.leadMinutes` | `15` | Decline a plug-in when a start-at window begins within this many minutes (integer 0–720) |
 | `scheduledCharging.handOverAt` | `null` | Daily auto-release time `"HH:MM"` (local) for OEM schedules the daemon cannot introspect; `null` = off |
 | `notifiers` | `[{"type": "log"}]` | Clients invoked for every typed event — `log`, `ntfy`, and/or `slack`; all are called, failures isolated; `[]` disables notifications (see [Notifications](#notifications-ntfy-slack)) |
-| `notifiers[].priority` | `"default"` | ntfy only: push priority — `default` or `high` |
+| `notifiers[].minPriority` | `"high"` | ntfy + Slack: lowest event priority pushed (`low` / `default` / `high`) — the log client records every event regardless (see [Notifications](#notifications-ntfy-slack)) |
 | `notifiers[].server` | `"https://ntfy.sh"` | ntfy only: self-hosted server URL |
 
 ## Web app (`web/`)

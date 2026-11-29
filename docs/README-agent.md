@@ -650,14 +650,25 @@ For a manual hand-over at any time (e.g. before bed), run `release-charging`.
 ### Notifications (ntfy, Slack)
 
 The daemon reports its typed events through pluggable notifiers (docs/design.md
-§3.7): a **log-only** client by default (lines in `daemon.log`), plus optional
-**ntfy** and **Slack** push clients. Config selects the list; every client is
-invoked and failures are isolated — a dead webhook never affects a decision or
-a sample.
+§3.7): a **log-only** client by default (every event, as lines in
+`daemon.log`), plus optional **ntfy** and **Slack** push clients. Config
+selects the list; every client is invoked and failures are isolated — a dead
+webhook never affects a decision or a sample.
 
-Events: vehicle plug-in detected, each decision (dry-run, accepted, or
-declined — including the battery-buffer interlock), charge start/stop, and
-service failures (throttled to one push per component per hour).
+Every event carries a priority (`high` / `default` / `low`), mapped in
+`src/notifiers/priority.ts`. The log client records **all** events; push
+clients gate on the entry's `minPriority` (default `"high"`), so the phone
+stream is the actionable one. Pushed at `high`: the one combined plug-in +
+decision push per plug-in (accepted, declined, or failed — `🔌✅/⛔/❌/⏭️`,
+including the battery-buffer interlock), the `charging-stopped` completion
+push (carrying the session's net target change — where re-targeting surfaces;
+per-change `📈`/`📉` events are `low`, log-only), scheduled hand-overs (`⏭️`),
+and failures that mean a planned session failed (`⚠️` component `decision`)
+or unseen (`ev-poll`).
+`default`/`low` (logged, not pushed): plug-in/charge-start preamble events,
+dry-run verdicts, re-targets, and transient failures (`battery-sample`,
+`session-monitor`, `re-target`, … — failure pushes are additionally throttled
+to one per component per hour).
 
 ```bash
 node dist/index.js notify set ntfy --topic my-topic        # secret → credential store (masked prompt without the flag)
@@ -670,13 +681,16 @@ Then enable the client in `daemon-config.json` — topics and webhook URLs never
 go here (they are secrets, stored in the credential store):
 
 ```json
-"notifiers": [{ "type": "log" }, { "type": "ntfy", "priority": "high" }]
+"notifiers": [{ "type": "log" }, { "type": "ntfy", "minPriority": "high" }]
 ```
 
 ntfy defaults to `https://ntfy.sh`; set `"server"` for a self-hosted instance.
-A configured client without its secret is skipped at boot with a loud log line
-naming the command that fixes it. Restart the daemon after config changes
-(`evcc daemon restart` re-reads the file).
+Each push's ntfy `Priority` header reflects the event's own priority. The
+deprecated per-entry `"priority"` knob is accepted as a `minPriority` alias
+and rewritten by the daemon-start reconcile pass. A configured client without
+its secret is skipped at boot with a loud log line naming the command that
+fixes it. Restart the daemon after config changes (`evcc daemon restart`
+re-reads the file).
 
 ## Remote access (Tailscale)
 

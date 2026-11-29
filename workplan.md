@@ -267,6 +267,45 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-11-28 — push-notification noise reduction: priority model + merged pushes (branch `notify/signal-reduction`)
+
+**Goal (user request, approved plan):** reduce ntfy/Slack noise while keeping
+logging granular — one notification per decision after a plug-in (fold in
+plug-in + the decision-triggered charge start), no per-change re-target
+pushes (aggregate into a session-completion summary), combine the scheduled
+hand-over release with its expected charge start, and push only failures
+where a planned session failed. Where useful, differentiate by priority (log
+ships everything; push channels filter).
+
+**Model:** every `NotificationEvent` now has a priority (`low`/`default`/
+`high`) via the single `eventPriority` mapping (`src/notifiers/priority.ts`);
+push clients (ntfy, Slack) are wrapped in a shared gate keyed on a per-entry
+`minPriority` knob (default `"high"`); the log client is ungated. Pushed at
+high: real decisions (accepted/declined/failed — dry-run verdicts are
+`default`, log-only), `charging-stopped` completion (with `target a → b this
+session` when the target moved — the only place re-targeting surfaces to
+push), scheduled hand-overs (combined release + expected start), failures
+component `decision` (incl. a new push when the consumer itself crashes —
+previously silent) and `ev-poll` (a blind poller = sessions can't even
+happen; user-approved deviation from "auto-start failures only"). Log-only:
+`plug-in-detected` + `charging-started` (folded into the combined
+`🔌✅/⛔/❌/⏭️` decision line), `session-retargeted` 📈/📉 (`low`), transient
+failures (`battery-sample`, `session-monitor`, `re-target`, … — `low`; the
+1/hr throttle stays).
+
+**Config:** `notifiers[].priority` (static ntfy header) → `notifiers[].minPriority`
+(shared ntfy+Slack filter); the deprecated key is accepted as an alias and
+rewritten by the daemon-start reconcile pass (test pins byte-stable second
+run). The ntfy `Priority` header now carries the event's own priority and the
+`Title` header is humanized (`EVCC · plugged in`, …). README + README-agent
+notification sections rewritten (two-push session example). Message
+wording fixes: `scheduled_window` / `service_error` doubling removed;
+`reasonDetail` renders after ` · ` with sentence prefixes (`starting: `,
+`decision accepted — `) trimmed. D1 = completion rides `charging-stopped` (no
+unplug-time push). Gate green (`npm run check`). Known limitation (documented
+in format.ts/plan): the ✅ line reports the actuated start optimistically —
+no confirm push if the car silently fails to charge afterwards.
+
 ### 2026-11-28 — README `### Daemon configuration` field reference (branch `docs/daemon-config-readme`)
 
 Documented every `daemon-config.json` field in a new README `### Daemon
