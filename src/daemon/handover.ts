@@ -201,7 +201,7 @@ export function createHandoverStage(
         if (activated !== null || handOver) {
           const why =
             activated !== null
-              ? `scheduled window activated (${activated.startMinute} min)`
+              ? `window activated, ${activated.startMinute} min`
               : `handOverAt ${policy.handOverAt}`;
           if (live) {
             sessionStore.releaseSession(deps.db, session.id, nowMs);
@@ -214,12 +214,14 @@ export function createHandoverStage(
               await deps.setChargeLimit(userLimit);
             }
             log(`[hand-over] released EVCC control to the scheduled charge — ${why}`);
+            // The combined release + expected-start push: the scheduled start
+            // is observed later as a charging_start, which stays log-only.
             await emitNotify(deps, {
               type: 'session-released',
               tsMs: nowMs,
               sessionId: session.id,
               vehicleId: deps.vehicleId,
-              detail: `handed over to scheduled charging — ${why}`,
+              detail: `handed over to the OEM scheduled charge (${why}); charging continues as configured`,
             });
           } else if (!shadowReleased) {
             shadowReleased = true;

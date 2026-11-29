@@ -352,7 +352,15 @@ export function createDecisionConsumer(
         });
       }
     } catch (error) {
-      deps.log?.(`[decision] failed: ${error instanceof Error ? error.message : String(error)}`);
+      const message = error instanceof Error ? error.message : String(error);
+      deps.log?.(`[decision] failed: ${message}`);
+      // A crashed auto-start is a planned session that failed — push (once).
+      await emitNotify(deps, {
+        type: 'failure',
+        tsMs: ctx.tsMs,
+        component: 'decision',
+        message: `auto-start failed unexpectedly: ${message}`,
+      });
     }
   };
 }
