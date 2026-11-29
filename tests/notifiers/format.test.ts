@@ -4,7 +4,7 @@
  * push notification is enough.
  */
 import { describe, expect, it } from 'vitest';
-import { formatNotificationEvent } from '../../src/notifiers/format.js';
+import { formatNotificationEvent, notificationTitle } from '../../src/notifiers/format.js';
 import type { NotificationEvent } from '../../src/notifiers/types.js';
 
 describe('formatNotificationEvent', () => {
@@ -34,7 +34,25 @@ describe('formatNotificationEvent', () => {
         targetPercent: 80,
         evSocPercent: 45,
       })
-    ).toBe('✅ auto-start: set limit 80% → charging (SoC 45%)');
+    ).toBe('🔌✅ plugged in (SoC 45%) — auto-start: set limit 80% → charging');
+  });
+
+  it('appends the audit detail after · with sentence prefixes trimmed', () => {
+    expect(
+      formatNotificationEvent({
+        ...base,
+        type: 'decision-made',
+        sessionId: 7,
+        accepted: true,
+        dryRun: false,
+        reasonCode: 'started',
+        reasonDetail: 'starting: charge limit 55% (none) — 8.5 kWh above 20% buffer',
+        targetPercent: 55,
+        evSocPercent: 45,
+      })
+    ).toBe(
+      '🔌✅ plugged in (SoC 45%) — auto-start: set limit 55% → charging · charge limit 55% (none) — 8.5 kWh above 20% buffer'
+    );
   });
 
   it('formats dry-run distinctly', () => {
@@ -50,7 +68,7 @@ describe('formatNotificationEvent', () => {
         targetPercent: 80,
         evSocPercent: 45,
       })
-    ).toBe('🧪 dry-run: would set limit 80% and start charging (autoStart off or --dry-run)');
+    ).toBe('🔌🧪 plugged in (SoC 45%) — dry-run: would set limit 80% and start charging');
   });
 
   it('formats the battery-buffer interlock distinctly', () => {
@@ -66,7 +84,7 @@ describe('formatNotificationEvent', () => {
         targetPercent: null,
         evSocPercent: 45,
       })
-    ).toBe('⛔ interlock: home battery below the buffer — not starting — battery 45% < buffer 50%');
+    ).toBe('🔌⛔ plugged in (SoC 45%) — not starting: home battery below the buffer · battery 45% < buffer 50%');
   });
 
   it('formats an actuation failure distinctly', () => {
@@ -82,7 +100,7 @@ describe('formatNotificationEvent', () => {
         targetPercent: 80,
         evSocPercent: 45,
       })
-    ).toBe('❌ auto-start failed — decision accepted — actuation failed: proxy down');
+    ).toBe('🔌❌ plugged in (SoC 45%) — auto-start failed · actuation failed: proxy down');
   });
 
   it('formats other declines with the reason code', () => {
@@ -98,7 +116,7 @@ describe('formatNotificationEvent', () => {
         targetPercent: null,
         evSocPercent: null,
       })
-    ).toBe('⛔ not started: filter_declined — vehicle not at home');
+    ).toBe('🔌⛔ plugged in (SoC unknown) — not started: filter_declined · vehicle not at home');
   });
 
   it('formats charge transitions and an unknown SoC', () => {
@@ -118,7 +136,7 @@ describe('formatNotificationEvent', () => {
     ).toBe('🛑 charging stopped (SoC unknown)');
   });
 
-  it('names the monitor\u2019s stop reason; manual stops stay bare', () => {
+  it('names the monitor\u2019s stop reason and the net target change; manual stops stay bare', () => {
     expect(
       formatNotificationEvent({
         ...base,
@@ -126,10 +144,10 @@ describe('formatNotificationEvent', () => {
         sessionId: 7,
         evSocPercent: 43,
         reason: 'target_reached',
-        initialTargetPercent: null,
-        targetPercent: null,
+        initialTargetPercent: 45,
+        targetPercent: 55,
       })
-    ).toBe('🛑 charging stopped (SoC 43%) — target reached');
+    ).toBe('🛑 charging stopped (SoC 43%) — target reached · target 45% → 55% this session');
     expect(
       formatNotificationEvent({
         ...base,
@@ -137,8 +155,8 @@ describe('formatNotificationEvent', () => {
         sessionId: 7,
         evSocPercent: 20,
         reason: 'battery_buffer',
-        initialTargetPercent: null,
-        targetPercent: null,
+        initialTargetPercent: 20,
+        targetPercent: 20,
       })
     ).toBe('🛑 charging stopped (SoC 20%) — battery hit buffer');
   });
@@ -167,10 +185,11 @@ describe('formatNotificationEvent', () => {
         tsMs: 1_000,
         sessionId: 7,
         vehicleId: 'VIN',
-        detail: 'handed over to scheduled charging — scheduled window activated (1380 min)',
+        detail:
+          'handed over to the OEM scheduled charge (window activated, 1380 min); charging continues as configured',
       })
     ).toBe(
-      '⏭️ EVCC released control — handed over to scheduled charging — scheduled window activated (1380 min)'
+      '⏭️ EVCC released control — handed over to the OEM scheduled charge (window activated, 1380 min); charging continues as configured'
     );
   });
 
@@ -188,7 +207,7 @@ describe('formatNotificationEvent', () => {
         targetPercent: null,
         evSocPercent: 40,
       })
-    ).toContain('⏭️ prioritizing the OEM scheduled charge — not starting');
+    ).toContain('🔌⏭️ plugged in (SoC 40%) — not starting: the OEM scheduled charge has priority');
   });
 
   it('formats a session retarget with direction arrows', () => {
@@ -233,5 +252,42 @@ describe('formatNotificationEvent', () => {
       { type: 'failure', tsMs: 1, component: 'ev-poll', message: 'boom' },
     ];
     for (const event of events) expect(formatNotificationEvent(event)).not.toBe('');
+  });
+});
+
+describe('notificationTitle', () => {
+  const base = { tsMs: 1_000, vehicleId: 'VIN' } as const;
+
+  it('humanizes the push Title header per event type', () => {
+    const decision = {
+      ...base,
+      type: 'decision-made' as const,
+      sessionId: 1,
+      accepted: true,
+      dryRun: false,
+      reasonCode: 'started' as const,
+      reasonDetail: null,
+      targetPercent: 55,
+      evSocPercent: 45,
+    };
+    expect(
+      notificationTitle({ ...base, type: 'plug-in-detected', sessionId: 1, evSocPercent: 45 })
+    ).toBe('EVCC · plugged in');
+    expect(notificationTitle(decision)).toBe('EVCC · plugged in');
+    expect(
+      notificationTitle({
+        ...base,
+        type: 'charging-stopped',
+        sessionId: 1,
+        evSocPercent: 45,
+        reason: null,
+        initialTargetPercent: null,
+        targetPercent: null,
+      })
+    ).toBe('EVCC · charging stopped');
+    expect(notificationTitle({ type: 'failure', tsMs: 1, component: 'ev-poll', message: 'x' })).toBe(
+      'EVCC · ⚠️'
+    );
+    expect(notificationTitle({ type: 'test', tsMs: 1 })).toBe('EVCC · test');
   });
 });

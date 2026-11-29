@@ -150,6 +150,22 @@ describe('notifications (design §3.7)', () => {
     expect(decisionStore.decisionForSession(db, 7)).not.toBeNull();
     expect(logs.join('\n')).toContain('[decision] notify failed: webhook down');
   });
+
+  it('pushes a failure when the consumer itself crashes (a planned session lost)', async () => {
+    const { events, run } = recordingConsumer({
+      getEnergyConfig: () => {
+        throw new Error('config exploded');
+      },
+    });
+    await run(CTX);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      type: 'failure',
+      component: 'decision',
+      message: 'auto-start failed unexpectedly: config exploded',
+    });
+    expect(logs.join('\n')).toContain('[decision] failed: config exploded');
+  });
 });
 
 const CTX: VehiclePlugInContext = {

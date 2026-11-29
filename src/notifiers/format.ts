@@ -3,7 +3,7 @@
  * Deliberately timestamp-free — push services stamp delivery time, and
  * daemon.log already prefixes its own local timestamps.
  */
-import type { NotificationEvent } from './types.js';
+import type { ChargingStoppedEvent, NotificationEvent } from './types.js';
 import type { SessionStopReason } from '../store/types.js';
 
 type DecisionEvent = Extract<NotificationEvent, { type: 'decision-made' }>;
@@ -17,7 +17,7 @@ export function formatNotificationEvent(event: NotificationEvent): string {
     case 'charging-started':
       return `⚡️ charging started (${soc(event.evSocPercent)})`;
     case 'charging-stopped':
-      return `🛑 charging stopped (${soc(event.evSocPercent)})${stopReason(event.reason)}`;
+      return `🛑 charging stopped (${soc(event.evSocPercent)})${stopReason(event.reason)}${targetChange(event)}`;
     case 'session-retargeted':
       return `${event.direction === 'raise' ? '📈' : '📉'} ${event.detail}`;
     case 'session-released':
@@ -61,21 +61,47 @@ function stopReason(reason: SessionStopReason | null): string {
   return '';
 }
 
-/** Reason-shaped wording — the interlock and dry-run get their own voices. */
+/**
+ * The single plug-in push: plug-in + verdict + (when accepted) the actuated
+ * start in one line — push channels fold the plug-in-detected and
+ * charging-started events into this (priority.ts has the mapping).
+ * `reasonDetail` (the decisions-row audit string) appends after ` · ` with
+ * its sentence-style prefixes trimmed — the voice already says them.
+ */
 function formatDecision(event: DecisionEvent): string {
-  const detail = event.reasonDetail ? ` — ${event.reasonDetail}` : '';
+  const head = `plugged in (${soc(event.evSocPercent)})`;
+  const detail = event.reasonDetail ? ` · ${trimAuditPrefix(event.reasonDetail)}` : '';
   switch (event.reasonCode) {
     case 'started':
-      return `✅ auto-start: set limit ${event.targetPercent ?? '?'}% → charging (${soc(event.evSocPercent)})${detail}`;
+      return `🔌✅ ${head} — auto-start: set limit ${event.targetPercent ?? '?'}% → charging${detail}`;
     case 'dry_run':
-      return `🧪 dry-run: would set limit ${event.targetPercent ?? '?'}% and start charging (autoStart off or --dry-run)`;
+      return `🔌🧪 ${head} — dry-run: would set limit ${event.targetPercent ?? '?'}% and start charging`;
     case 'below_buffer':
-      return `⛔ interlock: home battery below the buffer — not starting${detail}`;
+      return `🔌⛔ ${head} — not starting: home battery below the buffer${detail}`;
     case 'scheduled_window':
-      return `⏭️ prioritizing the OEM scheduled charge — not starting${detail}`;
+      return `🔌⏭️ ${head} — not starting: the OEM scheduled charge has priority`;
     case 'service_error':
-      return `❌ auto-start failed${detail}`;
+      return `🔌❌ ${head} — auto-start failed${detail}`;
     default:
-      return `⛔ not started: ${event.reasonCode}${detail}`;
+      return `🔌⛔ ${head} — not started: ${event.reasonCode}${detail}`;
   }
+}
+
+/** Drop the engine's sentence-style prefixes — the voice already says them. */
+function trimAuditPrefix(detail: string): string {
+  return detail
+    .replace(/^starting: /, '')
+    .replace(/^would start \([^)]*\): /, '')
+    .replace(/^decision accepted — /, '');
+}
+
+/**
+ * The one place re-targeting surfaces to push: the session's net target
+ * change at completion (per-change re-targets stay log-only).
+ */
+function targetChange(event: ChargingStoppedEvent): string {
+  const { initialTargetPercent: initial, targetPercent: current } = event;
+  return initial !== null && current !== null && initial !== current
+    ? ` · target ${initial}% → ${current}% this session`
+    : '';
 }
