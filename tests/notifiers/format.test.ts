@@ -112,6 +112,8 @@ describe('formatNotificationEvent', () => {
         sessionId: 7,
         evSocPercent: null,
         reason: null,
+        initialTargetPercent: null,
+        targetPercent: null,
       })
     ).toBe('🛑 charging stopped (SoC unknown)');
   });
@@ -124,6 +126,8 @@ describe('formatNotificationEvent', () => {
         sessionId: 7,
         evSocPercent: 43,
         reason: 'target_reached',
+        initialTargetPercent: null,
+        targetPercent: null,
       })
     ).toBe('🛑 charging stopped (SoC 43%) — target reached');
     expect(
@@ -133,6 +137,8 @@ describe('formatNotificationEvent', () => {
         sessionId: 7,
         evSocPercent: 20,
         reason: 'battery_buffer',
+        initialTargetPercent: null,
+        targetPercent: null,
       })
     ).toBe('🛑 charging stopped (SoC 20%) — battery hit buffer');
   });
@@ -221,7 +227,7 @@ describe('formatNotificationEvent', () => {
         evSocPercent: null,
       },
       { ...base, type: 'charging-started', sessionId: 1, evSocPercent: null },
-      { ...base, type: 'charging-stopped', sessionId: 1, evSocPercent: null, reason: null },
+      { ...base, type: 'charging-stopped', sessionId: 1, evSocPercent: null, reason: null, initialTargetPercent: null, targetPercent: null },
       { ...base, type: 'session-retargeted', sessionId: 1, direction: 'raise', detail: 're-target 45% → 63%' },
       { ...base, type: 'session-released', sessionId: 1, vehicleId: 'VIN', detail: 'released' },
       { type: 'failure', tsMs: 1, component: 'ev-poll', message: 'boom' },

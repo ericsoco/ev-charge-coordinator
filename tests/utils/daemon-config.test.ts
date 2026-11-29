@@ -274,12 +274,22 @@ describe('notifiers block (P1b notifications, design §3.7)', () => {
   it('ntfy knobs resolve when present', () => {
     const resolved = resolveDaemonConfig(
       fixture(
-        '{"notifiers": [{"type": "ntfy", "priority": "high", "server": "https://ntfy.example.com"}]}'
+        '{"notifiers": [{"type": "ntfy", "minPriority": "high", "server": "https://ntfy.example.com"}]}'
       )
     );
     expect(resolved.problems).toEqual([]);
     expect(resolved.config?.notifiers).toEqual([
-      { type: 'ntfy', priority: 'high', server: 'https://ntfy.example.com' },
+      { type: 'ntfy', minPriority: 'high', server: 'https://ntfy.example.com' },
+    ]);
+  });
+
+  it('the deprecated ntfy `priority` knob resolves as a minPriority alias', () => {
+    const resolved = resolveDaemonConfig(
+      fixture('{"notifiers": [{"type": "ntfy", "priority": "high", "server": "https://ntfy.example.com"}]}')
+    );
+    expect(resolved.problems).toEqual([]);
+    expect(resolved.config?.notifiers).toEqual([
+      { type: 'ntfy', minPriority: 'high', server: 'https://ntfy.example.com' },
     ]);
   });
 
@@ -311,9 +321,9 @@ describe('notifiers block (P1b notifications, design §3.7)', () => {
     ['an unknown notifier type', '{"notifiers": [{"type": "pigeon"}]}', /unknown notifier type/],
     ['a non-object entry', '{"notifiers": ["ntfy"]}', /must be an object with a type/],
     [
-      'a bad ntfy priority',
-      '{"notifiers": [{"type": "ntfy", "priority": "urgent"}]}',
-      /expected "default" or "high"/,
+      'a bad minPriority',
+      '{"notifiers": [{"type": "ntfy", "minPriority": "urgent"}]}',
+      /expected "low" or "default" or "high"/,
     ],
     [
       'a non-URL ntfy server',
@@ -344,6 +354,25 @@ describe('notifiers block (P1b notifications, design §3.7)', () => {
     const parsed = JSON.parse(fs.readFileSync(target, 'utf8'));
     expect(parsed.notifiers).toEqual([{ type: 'log' }]);
     expect(parsed.evSampleIdleSec).toBe(60);
+  });
+
+  it('reconcile rewrites the deprecated notifiers `priority` knob to `minPriority`', () => {
+    const target = path.join(
+      fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-daemon-ensure-')),
+      'daemon-config.json'
+    );
+    dirs.push(path.dirname(target));
+    fs.writeFileSync(
+      target,
+      '{"notifiers": [{"type": "ntfy", "priority": "high", "server": "https://ntfy.example.com"}]}'
+    );
+
+    expect(ensureDaemonConfigFile(target)).toBe('updated');
+    const parsed = JSON.parse(fs.readFileSync(target, 'utf8'));
+    expect(parsed.notifiers).toEqual([
+      { type: 'ntfy', minPriority: 'high', server: 'https://ntfy.example.com' },
+    ]);
+    expect(ensureDaemonConfigFile(target)).toBe('exists'); // byte-stable after
   });
 });
 

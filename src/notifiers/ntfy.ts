@@ -1,22 +1,20 @@
 /**
  * ntfy client (design.md §3.7): POST the formatted line to `<server>/<topic>`
- * with a title + optional priority header. A non-2xx response rejects — the
- * fanout logs it; this client never swallows its own failures. ntfy's config
- * knobs are parsed here too — the daemon keeps no ntfy knowledge.
+ * with a human title + the event's own Priority header. A non-2xx response
+ * rejects — the fanout logs it; this client never swallows its own failures.
+ * ntfy's config knobs are parsed here too — the daemon keeps no ntfy knowledge.
  */
-import { formatNotificationEvent } from './format.js';
+import { formatNotificationEvent, notificationTitle } from './format.js';
+import { eventPriority } from './priority.js';
 import type { NotificationEvent, Notifier, NotifierConfigEntry } from './types.js';
 
 export const NTFY_DEFAULT_SERVER = 'https://ntfy.sh';
-export const NTFY_PRIORITIES = ['default', 'high'] as const;
-export type NtfyPriority = (typeof NTFY_PRIORITIES)[number];
 
 export interface NtfyOptions {
   /** Topic path segment; treated as a secret path, URL-encoded. */
   topic: string;
   /** Self-hosted ntfy server. Default https://ntfy.sh. */
   server?: string;
-  priority?: 'default' | 'high';
   /** Injectable for tests; defaults to global fetch. */
   fetchImpl?: typeof fetch;
 }
@@ -27,23 +25,6 @@ export function parseNtfyEntry(
   where: string
 ): { entry: NotifierConfigEntry | null; problems: string[] } {
   const entry: NotifierConfigEntry = { type: 'ntfy' };
-
-  const priority = record.priority;
-  if (priority !== undefined && priority !== null) {
-    if (
-      typeof priority !== 'string' ||
-      !(NTFY_PRIORITIES as readonly string[]).includes(priority)
-    ) {
-      return {
-        entry: null,
-        problems: [
-          `${where}.priority = ${JSON.stringify(priority)} (expected ` +
-            `${NTFY_PRIORITIES.map((value) => `"${value}"`).join(' or ')})`,
-        ],
-      };
-    }
-    entry.priority = priority as NtfyPriority;
-  }
 
   const server = record.server;
   if (server !== undefined && server !== null) {
@@ -67,8 +48,8 @@ export function createNtfyNotifier(options: NtfyOptions): Notifier {
       const response = await fetchImpl(`${server}/${encodeURIComponent(options.topic)}`, {
         method: 'POST',
         headers: {
-          Title: `evcc ${event.type}`,
-          ...(options.priority !== undefined ? { Priority: options.priority } : {}),
+          Title: notificationTitle(event),
+          Priority: eventPriority(event),
         },
         body: formatNotificationEvent(event),
       });

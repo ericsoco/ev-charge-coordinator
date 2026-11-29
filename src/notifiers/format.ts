@@ -33,6 +33,27 @@ function soc(value: number | null): string {
   return value === null ? 'SoC unknown' : `SoC ${value}%`;
 }
 
+/** Human push title (ntfy `Title` header) — the body carries the detail. */
+export function notificationTitle(event: NotificationEvent): string {
+  switch (event.type) {
+    case 'plug-in-detected':
+    case 'decision-made':
+      return 'EVCC · plugged in';
+    case 'charging-started':
+      return 'EVCC · charging started';
+    case 'charging-stopped':
+      return 'EVCC · charging stopped';
+    case 'session-retargeted':
+      return 'EVCC · re-target';
+    case 'session-released':
+      return 'EVCC · released control';
+    case 'failure':
+      return 'EVCC · ⚠️';
+    case 'test':
+      return 'EVCC · test';
+  }
+}
+
 /** Suffix for a monitor-initiated stop; empty for manual/car stops. */
 function stopReason(reason: SessionStopReason | null): string {
   if (reason === 'target_reached') return ' — target reached';

@@ -28,28 +28,36 @@ function headers(init?: RequestInit): Record<string, string> {
 }
 
 describe('createNtfyNotifier', () => {
-  it('POSTs the formatted line to <server>/<topic> with title + priority', async () => {
+  it('POSTs the formatted line to <server>/<topic> with title + the event priority', async () => {
     const { calls, fetchImpl } = fakeFetch();
     await createNtfyNotifier({
       topic: 'ev cc?',
       server: 'https://ntfy.example.com/',
-      priority: 'high',
       fetchImpl,
     }).notify(event);
 
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe('https://ntfy.example.com/ev%20cc%3F');
     expect(calls[0].init?.method).toBe('POST');
-    expect(headers(calls[0].init).Title).toBe('evcc failure');
+    expect(headers(calls[0].init).Title).toBe('EVCC · ⚠️');
+    // An ev-poll failure is actionable (the daemon is blind) → high.
     expect(headers(calls[0].init).Priority).toBe('high');
     expect(calls[0].init?.body).toBe('⚠️ ev-poll failed: boom');
   });
 
-  it('defaults to ntfy.sh and omits Priority when unset', async () => {
+  it('defaults to ntfy.sh and carries each event’s own priority', async () => {
     const { calls, fetchImpl } = fakeFetch();
-    await createNtfyNotifier({ topic: 'evcc', fetchImpl }).notify(event);
+    await createNtfyNotifier({ topic: 'evcc', fetchImpl }).notify({
+      type: 'session-retargeted',
+      tsMs: 1_000,
+      sessionId: 1,
+      vehicleId: 'VIN',
+      direction: 'raise',
+      detail: 're-target 45% → 63%',
+    });
     expect(calls[0].url).toBe(`${NTFY_DEFAULT_SERVER}/evcc`);
-    expect(headers(calls[0].init).Priority).toBeUndefined();
+    expect(headers(calls[0].init).Title).toBe('EVCC · re-target');
+    expect(headers(calls[0].init).Priority).toBe('low');
   });
 
   it('rejects on a non-2xx response (the fanout logs it)', async () => {
