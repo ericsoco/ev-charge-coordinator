@@ -464,6 +464,8 @@ export function createEvPoller(deps: EvPollerDeps): ScheduledTask {
               evSocPercent: battery.soc,
               // The monitor wrote it one tick earlier; null = manual/car stop.
               reason: open?.stopReason ?? null,
+              initialTargetPercent: open?.initialTargetPercent ?? null,
+              targetPercent: open?.targetPercent ?? null,
             });
           }
         } else if (event.kind === 'unplug') {

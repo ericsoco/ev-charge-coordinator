@@ -43,6 +43,10 @@ export interface ChargingStoppedEvent {
   evSocPercent: number | null;
   /** Why the session monitor stopped it; null = not monitor-stopped (manual/car). */
   reason: SessionStopReason | null;
+  /** Session target armed at plug-in (write-once) — feeds the completion summary. */
+  initialTargetPercent: number | null;
+  /** Session target at stop — rendered as `target initial → current this session` when they differ. */
+  targetPercent: number | null;
 }
 
 export interface SessionRetargetedEvent {
@@ -99,13 +103,24 @@ export const NOTIFIER_TYPES = ['log', 'ntfy', 'slack'] as const;
 export type NotifierType = (typeof NOTIFIER_TYPES)[number];
 
 /**
+ * Runtime list — the single source `NotificationPriority` is derived from.
+ * Every event carries one (see priority.ts for the mapping): the log client
+ * records all of them, push clients gate on `minPriority`.
+ */
+export const NOTIFICATION_PRIORITIES = ['low', 'default', 'high'] as const;
+export type NotificationPriority = (typeof NOTIFICATION_PRIORITIES)[number];
+
+/**
  * A configured notification client (design.md §3.7). Non-secret knobs only —
  * ntfy topics and Slack webhook URLs live in the credential store.
  */
 export interface NotifierConfigEntry {
   type: NotifierType;
-  /** ntfy only: push priority. Default 'default'. */
-  priority?: 'default' | 'high';
+  /**
+   * Push channels only (ntfy, Slack): the lowest event priority sent,
+   * default 'high'. The log client ignores this — it records every event.
+   */
+  minPriority?: NotificationPriority;
   /** ntfy only: self-hosted server URL. Default https://ntfy.sh. */
   server?: string;
 }

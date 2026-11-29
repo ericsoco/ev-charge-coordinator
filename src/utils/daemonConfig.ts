@@ -13,7 +13,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { getConfigDir } from './credentials.js';
-import { cloneNotifiers, DEFAULT_NOTIFIERS, validateNotifierEntries } from '../notifiers/config.js';
+import { cloneNotifiers, DEFAULT_NOTIFIERS, migrateLegacyNotifierKnobs, validateNotifierEntries } from '../notifiers/config.js';
 import type { NotifierConfigEntry } from '../notifiers/types.js';
 
 /** A filter the decision chain runs at every vehicle plug-in event. */
@@ -168,7 +168,10 @@ function reconcileDaemonConfigFile(targetPath: string): boolean {
     return false; // resolveDaemonConfig just accepted it; defensive only
   }
   if (!isPlainObject(parsed)) return false;
-  const merged = JSON.stringify(deepMergeDefaults({ ...DEFAULT_DAEMON_CONFIG }, parsed), null, 2) + '\n';
+  // Deprecated knob renames ride the reconcile pass (e.g. notifiers'
+  // `priority` → `minPriority`) — the parser accepts both, the file should not.
+  const migrated = migrateLegacyNotifierKnobs(parsed);
+  const merged = JSON.stringify(deepMergeDefaults({ ...DEFAULT_DAEMON_CONFIG }, migrated), null, 2) + '\n';
   if (merged === raw) return false;
   const temp = `${targetPath}.tmp`;
   fs.writeFileSync(temp, merged, { mode: 0o600 });

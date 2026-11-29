@@ -7,11 +7,33 @@ import type { NotifierConfigEntry } from './types.js';
 import { createLogLocalNotifier } from './logLocal.js';
 import { createNtfyNotifier } from './ntfy.js';
 import { createSlackNotifier } from './slack.js';
-import type { NamedNotifier } from './types.js';
+import { meetsMinPriority } from './priority.js';
+import type { NamedNotifier, NotificationEvent, NotificationPriority, Notifier } from './types.js';
 
 export interface NotifierSecrets {
   ntfyTopic?: string;
   slackWebhookUrl?: string;
+}
+
+/** Push floor when an entry omits `minPriority`: the actionable stream only. */
+export const DEFAULT_PUSH_MIN_PRIORITY: NotificationPriority = 'high';
+
+/**
+ * Push channels only ship events at or above `minPriority` — the log client
+ * records everything, the phone stream stays signal (priority.ts owns the
+ * mapping). A skipped event resolves silently; failures still isolate in the
+ * fanout.
+ */
+export function createPriorityGate(
+  minPriority: NotificationPriority,
+  notifier: Notifier
+): Notifier {
+  return {
+    notify: async (event: NotificationEvent): Promise<void> => {
+      if (!meetsMinPriority(event, minPriority)) return;
+      await notifier.notify(event);
+    },
+  };
 }
 
 /**
@@ -48,12 +70,14 @@ export function buildNotifiers(deps: BuildNotifiersDeps): NamedNotifier[] {
         }
         targets.push({
           name: 'ntfy',
-          notifier: createNtfyNotifier({
-            topic: deps.secrets.ntfyTopic,
-            server: entry.server,
-            priority: entry.priority,
-            fetchImpl: deps.fetchImpl,
-          }),
+          notifier: createPriorityGate(
+            entry.minPriority ?? DEFAULT_PUSH_MIN_PRIORITY,
+            createNtfyNotifier({
+              topic: deps.secrets.ntfyTopic,
+              server: entry.server,
+              fetchImpl: deps.fetchImpl,
+            })
+          ),
         });
         break;
       case 'slack':
@@ -65,10 +89,13 @@ export function buildNotifiers(deps: BuildNotifiersDeps): NamedNotifier[] {
         }
         targets.push({
           name: 'slack',
-          notifier: createSlackNotifier({
-            webhookUrl: deps.secrets.slackWebhookUrl,
-            fetchImpl: deps.fetchImpl,
-          }),
+          notifier: createPriorityGate(
+            entry.minPriority ?? DEFAULT_PUSH_MIN_PRIORITY,
+            createSlackNotifier({
+              webhookUrl: deps.secrets.slackWebhookUrl,
+              fetchImpl: deps.fetchImpl,
+            })
+          ),
         });
         break;
     }
