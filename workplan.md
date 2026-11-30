@@ -267,7 +267,50 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
-### 2026-11-30 — `config:open` / `daemon-config:open` npm scripts (branch `chore/config-open-scripts`, PR #98)
+### 2026-11-30 (3) — CLI invocations normalized to `npm run <command> -- <flags>`; `start --daemon` → `daemon --bkgd` (branch `feat/daemon-bkgd-npm-run-normalization`, PR #99)
+
+Two TODO.md items done (human-maintained file left untouched — user ticks):
+"Expose common commands in package.json to run via `npm run x`" and "Remove
+`start --daemon` and move it to `daemon --bkgd`" (user confirmed interpretation
+B: `--bkgd` runs the *collect daemon* detached; the vestigial stay-resident
+mode is deleted outright, not relocated).
+
+- **Scripts:** an npm script per CLI command, script name == command name;
+  `start` runs `node dist/index.js start`, so `npm run start` really launches
+  the interactive CLI (was `npm start start`). `npm start <command>` is gone.
+- **Normalization:** every documented/hinted invocation now reads
+  `npm run <command> -- <flags>` — ` -- ` is load-bearing (npm swallows dashed
+  flags before it; negative coordinates look like flags). README, docs/daemon.md,
+  docs/tesla.md, AGENTS.md, all `node dist/index.js …` hint strings in `src/`,
+  `scripts/*.sh` echoes, `store-report.mjs`, `franklin_proxy.py`.
+- **`daemon --bkgd`:** detached run of the daemon, stdio → `logs/daemon.log` +
+  `daemon.err.log` (so `daemon logs` observes it like the launchd job);
+  pre-checks `daemon.lock` (live holder / corrupt lock / `.ts` entry refused;
+  `--bkgd --once` refused), then spawns `node <entry> daemon [--dry-run]
+  [--debug]` detached + unref. **No new state** — the existing lockfile (already
+  read by `status`) is the handle; `status` shows a bkgd daemon as running.
+  **`daemon stop`** stops whatever runs: launchd bootout first (KeepAlive would
+  resurrect a signaled launchd daemon), then any lock-holding process via
+  `terminateProcess` (silent on nothing-to-stop / already-exiting).
+- **Removed:** `start --daemon` + `keepResident()` + exit guidance. Key
+  clarification recorded in the PR: the old stay-resident mode was
+  services-only residency (never the collect daemon); its proxy-warming role is
+  subsumed by the daemon's own Franklin-proxy ownership, and one-shots self-spawn.
+- **Tests:** option pins updated; `start --daemon` guidance suite deleted
+  (success-banner pin kept); +13 for `backgroundDaemonProblem` /
+  `spawnBackgroundDaemon` / `stopBackgroundDaemon` (spawn/terminate seams,
+  stale-lock via a real exited pid).
+- Rebased onto PR #98 (`config:open` scripts, landed in parallel) — only
+  AGENTS.md's Build Commands block and this Log conflicted; both intents kept,
+  same-day entries renumbered per the established convention.
+- Gate `npm run check` green post-rebase — root **1178 passed / 2 skipped**,
+  web 150/150, svelte-check 0/0. Live read-only: `start --help` / `daemon --help` renders,
+  `--bkgd --once` refusal, `--bkgd` already-running guard against the live
+  launchd daemon. **Left for user validation:** a real `--bkgd` spawn + `daemon
+  stop` background stop (would have touched the running daemon) — suggested
+  smoke in the PR body.
+
+### 2026-11-30 (2) — `config:open` / `daemon-config:open` npm scripts (branch `chore/config-open-scripts`, PR #98)
 
 Closes the TODO.md item "Add convenience npm script to open config /
 daemon-config json files in an editor" (TODO.md left untouched — user checks
