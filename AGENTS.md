@@ -86,6 +86,11 @@ Do not clutter inline comments with information about previous implementations;
 this historical information can be left in the workplan if valuable.
 
 ## Development
+- README.md scope: high-level information about installing, using, and developing the
+  application only. Detailed behavior, ops runbooks, and vendor reference belong in
+  `docs/` (`design.md`, `api.md`, `docs/daemon.md`, `docs/tesla.md`) — link from the
+  README, don't copy. The README's Development section is due a cleanup/trim pass in a
+  future changeset; don't re-bloat it in the meantime.
 - Write a timestamp (date + local time) at the top of every final response summary, whether Plan or Act mode.
 - Update workplan.md after every Act response to ensure other agents can pick up where you left off.
 - For the completed Phase 0–5 record, see docs/workplan-history.md (historical — reference only).

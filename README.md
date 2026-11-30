@@ -153,6 +153,10 @@ Adding a virtual key for "<domain>" is forbidden because you have not granted
 "<domain>" access to your account
 ```
 
+How `pair-tesla-key` works (host / verify / register, the three pairing gates,
+its options, key rotation, and recovery after recreating the Tesla app) is
+documented in [docs/tesla.md](./docs/tesla.md).
+
 ### Signed commands (Vehicle Command Proxy)
 
 Modern (post-2021) Tesla models accept read calls (e.g. `get-ev-bsoc`),
@@ -172,6 +176,10 @@ application as needed.
 git clone https://github.com/teslamotors/vehicle-command
 (cd vehicle-command && go build -o ~/go/bin/tesla-http-proxy ./cmd/tesla-http-proxy)
 ```
+
+Operational detail (proxy lifecycle, TLS material, and how the pairing tap
+enrolls the command key in the vehicle) is in
+[docs/tesla.md](./docs/tesla.md#vehicle-command-proxy-operation).
 
 ## Home battery system account
 
@@ -350,7 +358,9 @@ Observe the daemon with `daemon logs [--follow]`, and review live and stored sta
 with `status`, `sessions`, and `npm run store`
 (see [Data Storage & Schema](#data-storage--schema)).
 
-More daemon controls are in the CLI reference above.
+More daemon controls are in the CLI reference above. The operations runbook —
+verify/operate commands, keeping the Mac awake, and operational caveats — is
+in [docs/daemon.md](./docs/daemon.md).
 
 ### Auto-start decisions on vehicle plug-in
 
@@ -555,6 +565,9 @@ tailscale serve --bg 3002         # …and return to tailnet-only serve
 With Funnel the static shell is public, but **every `/api` route still
 requires the bearer token** (display-only API, no control endpoints). Serve
 and Funnel share the port — whichever command ran last wins.
+
+Remote access requires the Mac to be awake and Tailscale connected, with the
+Tailscale app on every viewer's device.
 
 # Development
 
