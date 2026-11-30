@@ -85,7 +85,7 @@ To get things up and running, follow these steps:
 
 ### Application config (`config.json`)
 
-Generally-speaking, the application will prompt you for necessary configuration the first time you run it. However, you can also modify configuration manually (before or after the first run), via editable json configs and via CLI commands.
+Generally-speaking, the application will prompt you for necessary configuration the first time you run it. However, you can also modify configuration manually (before or after the first run), via editable json configs and via CLI commands. Both hand-editable files open in your default editor via `npm run config:open` (energy config) and `npm run daemon-config:open` (daemon tunables).
 
 There are a number of config files, stored by default within `~/.ev-charge-coordinator`. The EV Charge Coordinator application manages energy transfer from your home battery to your vehicle, and this core behavior is configured in the `config.json` in this folder. Default values are:
 
@@ -471,8 +471,9 @@ naming the command that fixes it.
 Daemon tunables live in `daemon-config.json`, in the config folder
 (`~/.ev-charge-coordinator`). The daemon creates the file with the defaults
 below on first start, and reconciles missing keys into an existing file on
-later starts (your edits are always preserved). Hand-edit to tune — there are
-no CLI setters — then `daemon restart` to apply. Numeric fields must be
+later starts (your edits are always preserved). Hand-edit to tune
+(`npm run daemon-config:open` opens the file in your default editor) — there
+are no CLI setters — then `daemon restart` to apply. Numeric fields must be
 integers within the listed range; an invalid value is reported as a problem
 and blocks the daemon rather than being clamped. Unknown keys are ignored
 (except on `notifiers` entries, where every knob is validated — typos fail

@@ -31,6 +31,8 @@ npm run typecheck     # tsc --noEmit over src + tests
 npm run dev           # Run with tsx (dev mode)
 npm run dev:web       # Vite dev server for web/ (proxies /api → 127.0.0.1:3002)
 npm run check:web     # web/ workspace: vite build + svelte-check + its unit tests
+npm run config:open   # open ~/.ev-charge-coordinator/config.json in the default editor
+npm run daemon-config:open  # open ~/.ev-charge-coordinator/daemon-config.json
 npm start             # Run compiled version
 python3 -m venv .venv && .venv/bin/pip install -r python/requirements.txt  # Python deps
 ```

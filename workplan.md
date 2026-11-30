@@ -267,6 +267,29 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-11-30 — `config:open` / `daemon-config:open` npm scripts (branch `chore/config-open-scripts`)
+
+Closes the TODO.md item "Add convenience npm script to open config /
+daemon-config json files in an editor" (TODO.md left untouched — user checks
+it off). New `scripts/open-config.mjs` opens either hand-editable JSON in the
+default editor — `$VISUAL` / `$EDITOR` first (shell-interpreted, like git;
+the path is single-quoted so spaces survive), falling back to the platform
+default (`open -t` / `xdg-open` / `start`). The config dir mirrors
+`getConfigDir()` (`ECC_CONFIG_DIR` honored) but is resolved standalone so no
+`npm run build` is required (unlike `store-report.mjs`); a test pins it
+against `getConfigDir()` so the two cannot drift. The script never creates or
+edits the file (consistent with the status-never-creates pin): an absent file
+gets a how-it's-created hint (first `charge-from-battery` / `evcc config
+--set-*`; `evcc daemon` for daemon-config) and still opens as an empty buffer.
+npm wiring: `npm run config:open` / `npm run daemon-config:open`. Tests: +8 in
+`tests/scripts/open-config.test.ts` (spawned-script + recorder-editor pattern
+from store-report.test.ts — path resolution + ECC_CONFIG_DIR honoring, drift
+pin, missing/existing notes, `~` default when unset, `$VISUAL` over `$EDITOR`,
+space-quoting through the editor shell, usage + exit 2). Docs: README
+`### Application config` + `### Daemon configuration`, AGENTS.md build
+commands. Gate green (`npm run check`) — **1166 passed / 3 skipped** root, web
+**150/150**.
+
 ### 2026-11-30 — README-agent diff cleanup: detail migrated to docs/; README-agent retired (branch `docs/readme-agent-migration`, PR #97)
 
 Diffs `docs/README-agent.md` (2026.11.23 pre-rewrite backup) against the
