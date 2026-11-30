@@ -69,6 +69,12 @@ long-running process:
   poller, decision loop, and session monitor.
 - **Single-instance lockfile** so the daemon and one-shot CLI/REPL never both
   actuate; existing commands keep working against live services.
+- **Startup state check:** on start the daemon reads vehicle state once — a
+  car that is **plugged in but not charging** (the `daemon not running →
+  plug-in → daemon running` sequence) is treated as a vehicle plug-in and the
+  decision runs. When live auto-start is enabled a sleeping car is woken once
+  for this check (collect-only and `--dry-run` never wake it); a charging or
+  disconnected car is left to the normal poll loop.
 - Phase 1 runs under **launchd** on this Mac. Operational caveat: the Mac must
   not sleep (a sleeping Mac misses plug-in events — the car wakes itself, the
   Mac does not). Move to OrangePi + systemd later = same binary, new unit file.
@@ -113,7 +119,8 @@ plug-in event ─► filter chain (all must pass) ─► computeChargeLimit ─�
     scope looks like).
   - `geofence` — optional; home coordinates within `radiusM`. Requires the
     optional `vehicle_location` OAuth scope and a stored home location; either
-    missing ⇒ the filter **fails loudly, never silently passes**.
+    missing (or the location read failing) ⇒ the filter **declines loudly,
+    never silently passes**.
   - Seam open for arbitrary future filters: time windows, day-of-week, EV or
     home SoC thresholds, weather conditions, arm/disarm state.
 - **Config shape** (validated on read like all config — fail loudly, no
@@ -133,9 +140,28 @@ plug-in event ─► filter chain (all must pass) ─► computeChargeLimit ─�
 
 - Reuse existing `TeslaService` signed commands (limit/start/stop) with the
   existing double-verification (response body + post-condition poll).
-- **Session monitor:** while charging, poll progress and **stop at the
-  computed target** (the sub-50% case from requirements Oct 10) and **stop
-  when the home battery hits the buffer**; record session end reason.
+- **Session monitor:** while a *managed* episode charges (EVCC started it and
+  the plug-in is not released — §3.10), the stop verdict re-evaluates on every
+  EV rich read (the `evSamplePluggedSec` cadence; no extra vehicle API calls):
+  **stop at the computed target** (`sessions.target_percent`, armed by the
+  decision before it actuates and re-read every tick so mid-session re-targets
+  apply — the sub-50% case from requirements Oct 10, which the car's own limit
+  floor cannot express) and **stop when the home battery hits `bufferPercent`**
+  (the buffer interlock outranks the target when both fire). The stop reason
+  (`target_reached` / `battery_buffer`) is stored on the session and rides the
+  `charging-stopped` notification; a resumed charging start clears it. The
+  session also keeps its **initial armed target** (write-once) beside the
+  current one. Fail-open for stopping: missing or stale data (no battery
+  sample, a sample older than ~5× `batterySampleSec`, no energy config) skips
+  that check with a warning and never stops charging; a failed stop is logged
+  and retried next tick (one `failure` push per episode). Stop latency is
+  cadence-bound: up to ~2–3 min after the battery crosses the buffer.
+  Unmanaged episodes are never stopped (§3.10).
+- **Sleep/wake:** nothing runs while the Mac sleeps — nothing software-side can
+  stop charging in that window (the accepted costs are listed in
+  docs/daemon.md "Keeping the Mac awake"). The first rich read after wake
+  re-evaluates against *current* state (state-based, not delta-based), with
+  missed plug-ins, sessions, and charge targets reconstructed from the store.
 - Every actuation fires a `Notifier` event; notifier failures are isolated (a
   dead webhook never blocks or rolls back an action).
 
@@ -166,24 +192,56 @@ Single SQLite file (WAL) behind repository interfaces (`SampleStore`,
 1. **Measured efficiency** — per session, house kWh discharged (integral of
    Franklin `batteryUse`/`batteryDischarge` deltas over the session) vs EV
    `charge_energy_added` delta (small `TeslaChargeState` extension). A rolling
-   estimate replaces the static `chargeEfficiency` config value over time.
+   estimate replaces the static `chargeEfficiency` config value over time:
+   once there are at least 5 clean sessions (closed, efficiency ≤ 1,
+   ≥ 0.5 kWh added), the math uses the ratio EV kWh added ÷ house kWh
+   discharged, energy-weighted over the last 20 clean sessions.
+   `charge-from-battery` prints which one it used.
 2. **Weather forecast** — Open-Meteo (free, no key) hourly shortwave-radiation
    forecast for home lat/long; fetched daily, stored 48–72 h; adjusts the
    buffer/target (e.g., low expected solar tomorrow ⇒ keep more reserve).
+   When the newest forecast's next-24h daylight integral falls below
+   `weatherSolarThresholdWhM2`, the effective buffer becomes
+   `bufferPercent + weatherBufferAdjPercent` (knobs in the README's
+   [Daemon configuration](../README.md#daemon-configuration) table). One-sided:
+   a bright outlook never lowers the base plan; stale (>36 h), missing, or
+   thin forecasts are ignored. `charge-from-battery` prints a `Reserve: …`
+   line when it applies.
 3. **Historical baselines** — our forward samples plus the Franklin history
    **backfill spike** (§6) for day-of-week/seasonal averages instead of
    waiting months to accumulate.
 4. **Solar-surplus re-targeting** (added 2026-11-03; workplan P1c step 4) —
-   while a session charges, recompute the limit from the latest home-battery
-   SoC + current EV SoC on a cadence (both already sampled) and adjust the
-   target mid-session: *raise* = new Tesla limit + updated session target
-   (the car's own limit would otherwise stop charging first, acutely so in the
-   sub-50 case); *lower* = session-target update only (the session monitor
-   enforces it at its next tick). Symmetric up/down, hysteresis ≤ ~1 change per
-   20 min (SoC margin derived at step-4 planning, 2026-11-05: a 1 EV-point
-   target deadband; resume at buffer + 2% battery), resume charging after a
-   monitor stop once home-battery SoC is sufficient,
-   and a notification on every mid-session target change.
+   while a managed session charges, every EV rich read recomputes the charge
+   limit from the latest home-battery SoC + current EV SoC (the same kWh math,
+   with the measured-efficiency and weather-reserve overlays folded in) and
+   moves the session's target when the plan has genuinely moved:
+   - **Symmetric raise/lower** behind a **1 EV-point deadband** evaluated
+     against the raw target (so a rounding boundary can never flap). A *raise*
+     sends the signed `setChargeLimit` first, then records
+     `sessions.target_percent`, then notifies (the car's own limit would
+     otherwise stop charging first, acutely so in the sub-50 case); a *lower*
+     records the target only — the session monitor enforces it at its next
+     tick. The margin derives from real history: at the daylight p90 drift
+     (6.21% battery per 20 min × 0.162 = 1.01 EV points) this is exactly
+     ≤ 1 change per 20 min; 2-min meter noise sits 8× below it.
+   - **Resume after a monitor stop** — only when `stop_reason` is set (a manual
+     or car stop is never overridden), the battery is more than 2% above the
+     buffer (clears the 2-min noise p99 of 1.58%, so stop ↔ resume cannot
+     flap), and the EV is still below the target. A raise that creates the
+     room runs limit → target → start in one tick.
+   - **The tick that runs while the car sleeps** — the EV-rich-read path stops
+     entirely when the car goes offline after a stop, so the same verdict is
+     *also* evaluated after every battery sample, from the latest stored EV
+     observation. This is what resumes charging when the home battery recovers
+     with solar while the car sleeps; the start command performs the one wake
+     (reads still never wake). At most one start is issued per stored
+     observation — a fresh rich read re-enables evaluation.
+   - Same live gating as the session monitor (shadow logs `would
+     raise/lower/resume` once per episode). Every applied change logs and
+     pushes `📈 re-target 45% → 55% (solar surplus, battery 68%)` — the same
+     initial → new string stored in `target_change_reason`, so `sessions` and
+     the notification can never disagree. Stale battery samples skip the tick:
+     never re-target from old data.
 
 ### 3.7 Notifications
 
@@ -199,6 +257,12 @@ interface Notifier {
   fallback. Config selects a list; all are invoked; failures isolated and
   logged. Webhook URLs/topic tokens are stored as secrets in the credential
   store, not in `config.json`.
+- Every event carries a priority (`high` / `default` / `low`, mapped in
+  `src/notifiers/priority.ts`); push clients gate on the entry's
+  `minPriority`, the log client records all (the README's
+  [Notifications](../README.md#notifications-ntfy-slack) section carries the
+  push-vs-log matrix). Failure pushes are throttled to one per component per
+  hour.
 
 ### 3.8 Secrets and credentials
 
@@ -217,6 +281,59 @@ redeploy flow.
   interface deliberately shaped to be wrappable by an HTTP handler in Phase 2
   (same injection style as `CommandContext` today — no CLI-only assumptions
   in the engine).
+
+### 3.10 Charging ownership and scheduled charging
+
+Every charging episode of a plug-in is attributed to one of three owners —
+**`evcc`**, **`manual`** (a human: app, touchscreen, `start-ev-charging`), or
+**`scheduled`** (an OEM charging schedule) — recorded in the store as an
+append-only timeline (`session_owners`) and exposed on `GET /api/sessions`
+(`owners`). The core rule (2026-11-14):
+
+> **If someone other than EVCC started a charging episode, EVCC does not
+> manage it.**
+
+- Unmanaged episodes are **never** stopped (including the battery-buffer
+  interlock), never re-targeted, never auto-resumed. EVCC keeps observing and
+  storing them like any session. The house-battery backstop for foreign
+  episodes is Franklin's hardware reserve — the same posture already accepted
+  while the Mac sleeps.
+- EVCC's own episodes (auto-start, `charge-from-battery --start`, resume) are
+  managed as before; their claims are recorded at command time. A released
+  plug-in (`release-charging`) is no longer managed.
+- When a foreign episode starts, EVCC **restores the user-set charge limit**
+  (the value recorded before EVCC's first limit write), so an OEM-scheduled
+  charge completes to *your* limit — not EVCC's energy-budget target.
+- When EVCC's **own** episode concludes (the car stops charging — target
+  reached, buffer stop, or a manual stop), EVCC restores the user-set limit
+  on the next read, while the car is still awake: any idle gap before the
+  next charge (e.g. an overnight scheduled charge) then holds *your* limit, so
+  a schedule whose SoC sits at EVCC's leftover target can still start (the
+  2026-11-16 incident). A later EVCC resume re-asserts its own limit first.
+- Attribution: "did EVCC start it?" is deterministic (EVCC knows its own
+  commands); manual-vs-scheduled is a documented heuristic (a manual start
+  inside an active schedule window labels as `scheduled`) — management
+  behavior is identical either way. A charge-by/departure schedule maps to
+  `[departure − 12h, departure)` (`DEPARTURE_LOOKBACK_MIN` in
+  `src/utils/schedule.ts`) — **our** attribution heuristic, not a
+  Tesla-documented lead time: the car computes its own start
+  (`end − time-needed`, per Tesla's docs) inside that span and the API never
+  exposes it. The window only labels owners; it never triggers a hand-over.
+- **Prioritize scheduled charging** (`scheduledCharging` knobs; defaults in
+  the README's [Daemon configuration](../README.md#daemon-configuration)
+  table) makes EVCC actively yield: plug-in auto-start declines
+  (`scheduled_window`) when a start-at schedule window is active or begins
+  within `leadMinutes` ("don't start a session about to be superseded"), and
+  a managed session **hands over** when a start-at window activates or
+  `handOverAt` passes — charging *or idle*: EVCC releases control without
+  stopping the car and restores your charge limit, and the scheduled charge
+  seamlessly continues (`session-released` notification). Departure
+  (charge-by) schedules don't trigger this release; the episode-conclusion
+  restore above is what hands them back your limit.
+- `scheduled_window` declines and schedule reads **fail open**: a broken
+  schedule read can never block EVCC entirely. EVCC never writes schedules —
+  they are created and edited only in the OEM app. For a manual hand-over at
+  any time, run `release-charging`.
 
 ## 4. Geofence design (optional filter)
 
