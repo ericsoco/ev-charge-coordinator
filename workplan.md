@@ -283,6 +283,15 @@ before removal: the live `daemon-config.json` uses only `{"type": "log"}` /
 rejection pins (config-level, resolve-level, and reconcile-untouched).
 Gate green (`npm run check`).
 
+**Follow-up (same day):** GitHub's rebase-and-merge reported conflicts on
+PR #96 because the branch history carried the earlier conflict-resolution
+merge commit (its workplan-Log resolution doesn't replay onto `main`).
+Branch linearized onto `main` as 4 commits (tree verified byte-identical
+to the pre-rebase tip via `git diff`), force-pushed — every GitHub merge
+strategy is now conflict-free. Noted: PR #89 (`p2/step7-messages-push`) is
+independently `CONFLICTING` against `main` (the known migration-007
+retooling follow-up) — untouched here.
+
 ### 2026-11-28 — push-notification noise reduction: priority model + merged pushes (branch `notify/signal-reduction`)
 
 **Goal (user request, approved plan):** reduce ntfy/Slack noise while keeping
