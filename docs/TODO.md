@@ -64,39 +64,39 @@ TASKS / BUGS
 [X] Every `npm start daemon restart` throws an error the first run, succeeds the second.
     Error: bootstrap of /Users/ericsoco/Library/LaunchAgents/com.transmote.ev-charge-coordinator.daemon.plist failed: Bootstrap failed: 5: Input/output error Try re-running the command as root for richer errors.
 [X] Deconflict EVCC session management with manual+scheduled charging starts
-
-[ ] Create config.json early in usage lifecycle -- it's currently only the first time `charge-from-battery` is run, but it should probably be the first time the CLI is run, and possibly even the first time the web app is run. Think about and identify the earliest moment this can/must be done from an end-user perspective.
-    [ ] Update TODO > Configuration accordingly
-[ ] Refine ntfy messaging
-    [ ] More human-readable and helpful
-    [ ] Remove noisy logs
-[ ] Expose common commands in package.json to run via `npm run x`
-[ ] Add convenience npm script to open config / daemon-config json files in an editor
-[ ] Remove `start --daemon` and move it to `daemon --bkgd`.
-    This functionality launches the daemon (in the background), and so it should be
-    an option on the `daemon` command rather than hung off of `start`.
-[ ] Consider removing `get-ev-bsoc` in favor of `get-charging-state`
-[ ] Clean up README (remove slop; make dev setup steps clear and contiguous; same for end-user steps; ensure unified docs across CLI + REPL, as there is some divergence)
-    [ ] Clone the repo to family laptop and run thru ### 5. Setup + first run
-    [ ] prompt to validate accuracy of updated README
+[X] Refine ntfy messaging
+    [X] More human-readable and helpful
+    [X] Remove noisy logs
+[X] Clean up README (remove slop; make dev setup steps clear and contiguous; same for end-user steps; ensure unified docs across CLI + REPL, as there is some divergence)
+    [X] prompt to validate accuracy of updated README
     [X] prompt to write documentation for daemon-config.json and insert into new
         `### Daemon configuration` after `### Notifications`
         Be sure to pick up deleted logic for `scheduledCharging`.
-    [ ] diff README-agent.md against README.md; move any details omitted into:
+    [X] diff README-agent.md against README.md; move any details omitted into:
         api.md, design.md, or a new to-be-named markdown file as appropriate.
         README.md should be reserved for high-level information about installing
         and using the application only. Avoid duplicating content that already
         exists in other docs.
-        [ ] pair-tesla-key does (host/verify/register + partner-token note), the "Three separate gates" model, the options table (--check-only, --skip-registration, --rotate-key)
-        [ ] "Recreated your Tesla application?" recovery (--reauth, Allowed Origins 422, Public key hash has already been taken → --rotate-key rotation rules)
-        [ ] 
+[X] Expose common commands in package.json to run via `npm run x`
+[X] Add convenience npm script to open config / daemon-config json files in an editor
+[X] Remove `start --daemon` and move it to `daemon --bkgd`.
+    This functionality launches the daemon (in the background), and so it should be
+    an option on the `daemon` command rather than hung off of `start`.
+
+[ ] Create config.json early in usage lifecycle -- it's currently only the first time `charge-from-battery` is run, but it should probably be the first time the CLI is run, and possibly even the first time the web app is run. Think about and identify the earliest moment this can/must be done from an end-user perspective.
+    [ ] Update TODO > Configuration accordingly
+[ ] Consider removing `get-ev-bsoc` in favor of `get-charging-state`
+[ ] daemon should write to daemon.log / .err.log in foreground mode also
+    (I _think_ it currently only writes to stdout / Terminal and doesn't write to log?)
+[ ] Validate README install+setup:
+    Clone the repo to family laptop and run thru ### 5. Setup + first run
 [ ] Codebase audit (legibility, organization)
     [ ] Move daemonConfig.ts from utils into src/daemon
-    [ ] Move various .md files into /docs: utils/REPLThemes.md, design.md, requirements.md, README.md
-        [ ] possible to move root-level agentic files? workplan/-history, AGENTS...
     [ ] Organize /services into one folder per service, with only index + ProcessManager in root folder
         [ ] Franklin gets its own folder
         [ ] TeslaService + TeslaCommandProxy move into /tesla
+    [X] Move various .md files into /docs: utils/REPLThemes.md, design.md, requirements.md, README.md
+        [X] possible to move root-level agentic files? workplan/-history, AGENTS...
     [X] Clean up index.ts?
         Very bloated now, can individual commands be moved out?
         How are REPL + one-shot / Commander kept in sync?
