@@ -1,21 +1,29 @@
 /**
  * daemon stop/restart/install/uninstall: label derivation from the template,
  * launchctl sequences through the injectable exec seam, script spawning with
- * --dry-run passthrough. Nothing here touches the real launchd domain.
+ * --dry-run passthrough; plus the `--bkgd` background daemon (spawn seam and
+ * lock-tracked stop). Nothing here touches the real launchd domain or process
+ * table.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { Command } from 'commander';
 import {
+  backgroundDaemonProblem,
   deriveLabel,
   restartDaemon,
   runDaemonScript,
   showLogs,
+  spawnBackgroundDaemon,
+  stopBackgroundDaemon,
   stopDaemon,
   strayParentFlagProblem,
   type ExecFn,
+  type SpawnFn,
 } from '../../src/commands/daemonLifecycle.js';
 import { COMMAND_SOURCE } from '../helpers/commandSources.js';
 
@@ -57,6 +65,22 @@ function recorder(handler: (command: string[]) => number | null = () => 0) {
   };
   return { calls, exec };
 }
+
+/** A pid that provably belonged to a process which has already exited. */
+async function deadPid(): Promise<number> {
+  const child = spawn(process.execPath, ['-e', 'process.exit(0)'], { stdio: 'ignore' });
+  const pid = child.pid ?? 0;
+  await once(child, 'exit');
+  expect(pid).toBeGreaterThan(0);
+  return pid;
+}
+
+/** Lock + logs paths inside the per-test temp dir (background-daemon suites). */
+const lockFile = (): string => path.join(dirs[dirs.length - 1], 'daemon.lock');
+const writeLock = (pid: number): void => {
+  fs.writeFileSync(lockFile(), JSON.stringify({ pid, takenAt: 1 }));
+};
+const bgLogsDir = (): string => path.join(dirs[dirs.length - 1], 'logs');
 
 describe('deriveLabel', () => {
   it('takes the first com.* string (the Label) from the template', () => {
@@ -239,6 +263,7 @@ describe('strayParentFlagProblem (flag before a lifecycle subcommand)', () => {
     expect(message).toContain('--dry-run');
     expect(message).toContain('daemon install --dry-run');
     expect(strayParentFlagProblem({ once: true, debug: true })).toContain('--once, --debug');
+    expect(strayParentFlagProblem({ bkgd: true })).toContain('--bkgd');
   });
 });
 
@@ -400,6 +425,156 @@ describe('showLogs (evcc daemon logs)', () => {
     const result = showLogs({ exec, logsDir, follow: true });
 
     expect(result).toEqual({ ok: true, message: '' });
+  });
+});
+
+describe('backgroundDaemonProblem (--bkgd pre-check)', () => {
+  it('refuses a TypeScript entry (dev mode) with build guidance', () => {
+    const problem = backgroundDaemonProblem({ entry: '/repo/src/index.ts', lockFile: lockFile() });
+    expect(problem).toContain('npm run build');
+  });
+
+  it('refuses while a live daemon holds the lock', () => {
+    writeLock(process.pid); // alive — this suite never signals it
+    const problem = backgroundDaemonProblem({ entry: '/repo/dist/index.js', lockFile: lockFile() });
+    expect(problem).toContain('already running');
+    expect(problem).toContain('Stop it first');
+  });
+
+  it('allows when the recorded daemon is dead (stale lock)', async () => {
+    writeLock(await deadPid());
+    expect(backgroundDaemonProblem({ entry: '/repo/dist/index.js', lockFile: lockFile() })).toBeNull();
+  });
+
+  it('allows when there is no lock at all', () => {
+    expect(backgroundDaemonProblem({ entry: '/repo/dist/index.js', lockFile: lockFile() })).toBeNull();
+  });
+
+  it('reports an unreadable lock instead of spawning beside it', () => {
+    fs.writeFileSync(lockFile(), 'not json');
+    const problem = backgroundDaemonProblem({ entry: '/repo/dist/index.js', lockFile: lockFile() });
+    expect(problem).toContain('Lock file');
+  });
+});
+
+describe('spawnBackgroundDaemon', () => {
+  function spawnRecorder(child: { pid?: number } = { pid: 4242 }) {
+    const calls: { file: string; args: string[]; options: Parameters<SpawnFn>[2] }[] = [];
+    let unrefed = 0;
+    const spawnFn: SpawnFn = (file, args, options) => {
+      calls.push({ file, args, options });
+      return {
+        ...child,
+        unref: () => {
+          unrefed += 1;
+        },
+      };
+    };
+    return { calls, spawnFn, unrefed: () => unrefed };
+  }
+
+  it('spawns the daemon detached into the daemon log files and unrefs the child', () => {
+    const { calls, spawnFn, unrefed } = spawnRecorder();
+
+    const pid = spawnBackgroundDaemon([], {
+      execPath: '/usr/bin/node',
+      entry: '/repo/dist/index.js',
+      logsDir: bgLogsDir(),
+      spawn: spawnFn,
+      env: { FOO: '1' },
+    });
+
+    expect(pid).toBe(4242);
+    expect(unrefed()).toBe(1);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].file).toBe('/usr/bin/node');
+    expect(calls[0].args).toEqual(['/repo/dist/index.js', 'daemon']);
+    expect(calls[0].options.detached).toBe(true);
+    expect(calls[0].options.env).toEqual({ FOO: '1' });
+    // stdin ignored; both outputs on fds opened on the launchd log paths.
+    expect(calls[0].options.stdio[0]).toBe('ignore');
+    expect(typeof calls[0].options.stdio[1]).toBe('number');
+    expect(typeof calls[0].options.stdio[2]).toBe('number');
+    expect(fs.existsSync(path.join(bgLogsDir(), 'daemon.log'))).toBe(true);
+    expect(fs.existsSync(path.join(bgLogsDir(), 'daemon.err.log'))).toBe(true);
+  });
+
+  it('forwards only daemon-behavior flags after the fixed daemon arg', () => {
+    const { calls, spawnFn } = spawnRecorder();
+    spawnBackgroundDaemon(['--dry-run', '--debug'], {
+      execPath: '/usr/bin/node',
+      entry: '/repo/dist/index.js',
+      logsDir: bgLogsDir(),
+      spawn: spawnFn,
+    });
+    expect(calls[0].args).toEqual(['/repo/dist/index.js', 'daemon', '--dry-run', '--debug']);
+  });
+
+  it('throws rather than reports a pid when the child carries none', () => {
+    const { spawnFn } = spawnRecorder({});
+    expect(() =>
+      spawnBackgroundDaemon([], {
+        execPath: '/usr/bin/node',
+        entry: '/repo/dist/index.js',
+        logsDir: bgLogsDir(),
+        spawn: spawnFn,
+      })
+    ).toThrow(/could not spawn/);
+  });
+});
+
+describe('stopBackgroundDaemon (daemon stop, lock-tracked)', () => {
+  it('is silent when no lock exists', async () => {
+    expect(await stopBackgroundDaemon({ lockFile: lockFile() })).toEqual({ ok: true, message: '' });
+  });
+
+  it('is silent when the recorded daemon is already gone', async () => {
+    writeLock(await deadPid());
+    const result = await stopBackgroundDaemon({
+      lockFile: lockFile(),
+      terminate: async () => 'exited',
+    });
+    expect(result).toEqual({ ok: true, message: '' });
+  });
+
+  it('terminates the lock-holding daemon and names it', async () => {
+    writeLock(process.pid); // alive; the fake terminate never signals it
+    const calls: number[] = [];
+    const result = await stopBackgroundDaemon({
+      lockFile: lockFile(),
+      terminate: async (pid) => {
+        calls.push(pid);
+        return 'exited';
+      },
+    });
+    expect(calls).toEqual([process.pid]);
+    expect(result.ok).toBe(true);
+    expect(result.message).toContain(`daemon (pid ${process.pid}) stopped cleanly`);
+  });
+
+  it('reports a SIGKILL escalation', async () => {
+    writeLock(process.pid);
+    const result = await stopBackgroundDaemon({
+      lockFile: lockFile(),
+      terminate: async () => 'killed',
+    });
+    expect(result.message).toContain('SIGKILL');
+  });
+
+  it('stays silent when the process was already exiting (launchd bootout race)', async () => {
+    writeLock(process.pid);
+    const result = await stopBackgroundDaemon({
+      lockFile: lockFile(),
+      terminate: async () => 'gone',
+    });
+    expect(result).toEqual({ ok: true, message: '' });
+  });
+
+  it('reports an unreadable lock instead of guessing', async () => {
+    fs.writeFileSync(lockFile(), 'not json');
+    const result = await stopBackgroundDaemon({ lockFile: lockFile() });
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain('Lock file');
   });
 });
 

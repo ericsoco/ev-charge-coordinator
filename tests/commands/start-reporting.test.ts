@@ -3,12 +3,10 @@
  *
  * `start` used to print an unconditional "✓ Services started successfully" and
  * then, one line later, the accurate "Solar battery proxy: not running" -- so the
- * banner contradicted the detail beside it. It also told the user to run `exit`
- * on a run where `exit` had already been shown to find nothing to stop.
+ * banner contradicted the detail beside it.
  *
- * The status lines and the exit guidance are what a user trusts to know whether
- * the thing works, so the exact wording is pinned here rather than left to a
- * manual read.
+ * The status lines are what a user trusts to know whether the thing works, so
+ * the exact wording is pinned here rather than left to a manual read.
  *
  * The rendering is mirrored from the `start` action; the wiring assertions
  * below scan the real source (src/commands/start.ts) rather than importing it,
@@ -41,13 +39,6 @@ function report(status: { tesla: ServiceStart; franklin: ServiceStart }): string
     out.push(`✗ FranklinWH service not started. Error: ${status.franklin.error}`);
   }
   return out.join('\n');
-}
-
-/** Mirrors the daemon guidance, which must depend on there being something to stop. */
-function guidance(spawnedPid: number | null): string {
-  return spawnedPid
-    ? 'Running in the background. Stop with: node dist/index.js exit'
-    : 'Running in the background. The solar battery proxy is not running, so\n  `exit` has nothing to stop.';
 }
 
 describe('start service status lines', () => {
@@ -103,30 +94,7 @@ describe('start service status lines', () => {
   });
 });
 
-describe('exit guidance in start --daemon', () => {
-  it('advertises exit when a proxy PID was recorded', () => {
-    expect(guidance(4242)).toContain('Stop with: node dist/index.js exit');
-  });
-
-  it('does not advertise exit when nothing was recorded', () => {
-    // The reported bug: `exit` was suggested on a run where it had just been
-    // shown to find nothing to stop.
-    expect(guidance(null)).not.toContain('Stop with');
-    expect(guidance(null)).toContain('has nothing to stop');
-  });
-
-  it('gates the guidance in the start action, not just in this mirror', () => {
-    // Assert against the real source. A mirrored helper can drift from the code
-    // it mirrors, and then its tests pass while the bug is live -- which is
-    // exactly what happened the first time this was written.
-    const daemon = INDEX_SOURCE.slice(INDEX_SOURCE.indexOf('if (options.daemon)'));
-    const advice = daemon.slice(0, daemon.indexOf('await keepResident();'));
-
-    expect(advice).toContain('if (spawnedPid)');
-    // The "Stop with" advice must come after the guard, not before it.
-    expect(advice.indexOf('if (spawnedPid)')).toBeLessThan(advice.indexOf('Stop with'));
-  });
-
+describe('start success banner', () => {
   it('does not claim overall success in the start action', () => {
     // The unconditional banner contradicted the accurate per-service line printed
     // immediately beneath it. Asserted on console output rather than the whole

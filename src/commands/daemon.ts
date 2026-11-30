@@ -1,6 +1,6 @@
 /**
- * `daemon`: run the collect daemon in the foreground, plus the launchd
- * lifecycle subcommands (stop/restart/install/uninstall/logs).
+ * `daemon`: run the collect daemon in the foreground (or detached via --bkgd),
+ * plus the launchd lifecycle subcommands (stop/restart/install/uninstall/logs).
  *
  * The lifecycle implementations live in daemonLifecycle.ts; this file is the
  * Commander wiring plus the foreground runner's config/service plumbing.
@@ -16,9 +16,12 @@ import {
 import { installConsoleTimestamps } from '../utils/time.js';
 import * as paint from '../utils/color.js';
 import {
+  backgroundDaemonProblem,
   restartDaemon,
   runDaemonScript,
   showLogs,
+  spawnBackgroundDaemon,
+  stopBackgroundDaemon,
   stopDaemon,
   strayParentFlagProblem,
   type LifecycleResult,
@@ -40,10 +43,45 @@ export function createDaemonCommand(deps: { session: Session }): Command {
     .allowExcessArguments(false)
     .passThroughOptions()
     .description('Run the collect daemon in the foreground (samplers, sessions, history)')
+    .option('--bkgd', 'Run the daemon in the background (detached; logs to daemon.log; stop with `daemon stop`)')
     .option('--once', 'Run every sampler once and exit (non-zero if any failed)')
     .option('--dry-run', 'Evaluate and record decisions without actuating (forces dry-run mode)')
     .option('--debug', 'Print full stack traces for startup failures')
     .action(async (cliOptions) => {
+      // `--bkgd` detaches before any of the foreground setup below: it spawns
+      // this same command as a child (stdio to the daemon log files) and
+      // returns. The child takes the daemon lock, exactly like a foreground or
+      // launchd daemon — `daemon stop` finds it there.
+      if (cliOptions.bkgd) {
+        if (cliOptions.once) {
+          console.log(paint.error('--bkgd runs the daemon continuously; it cannot be combined with --once'));
+          process.exitCode = 1;
+          return;
+        }
+        const problem = backgroundDaemonProblem();
+        if (problem !== null) {
+          console.log(paint.error(problem));
+          process.exitCode = 1;
+          return;
+        }
+        const forward = [
+          ...(cliOptions.dryRun === true ? ['--dry-run'] : []),
+          ...(cliOptions.debug === true ? ['--debug'] : []),
+        ];
+        try {
+          const pid = spawnBackgroundDaemon(forward);
+          console.log(paint.positive(`✓ Daemon started in the background (pid ${pid}).`));
+          console.log(paint.info('  Logs: npm run daemon -- logs --follow'));
+          console.log(paint.info('  Stop: npm run daemon -- stop'));
+        } catch (error) {
+          console.log(
+            paint.error(`Could not start the background daemon: ${error instanceof Error ? error.message : String(error)}`)
+          );
+          process.exitCode = 1;
+        }
+        return;
+      }
+
       // One timestamp format across daemon.log and daemon.err.log — every line
       // this process emits ([proxy], wake notices, sampler lines) is stamped
       // from here. Event times inside messages are data and stay as they are.
@@ -144,8 +182,16 @@ export function createDaemonCommand(deps: { session: Session }): Command {
 
   daemonCommand
     .command('stop')
-    .description('Stop the launchd daemon (bootout; the agent stays installed)')
-    .action(async () => reportLifecycle(stopDaemon()));
+    .description(
+      'Stop the running daemon: launchd bootout (the agent stays installed) and any other daemon process (e.g. one started with --bkgd)'
+    )
+    .action(async () => {
+      // Launchd first: KeepAlive would resurrect a launchd-managed daemon that
+      // is merely signaled, so the bootout must lead. The lock-tracked stop
+      // then covers whatever is left — a --bkgd daemon, or nothing (silent).
+      reportLifecycle(stopDaemon());
+      reportLifecycle(await stopBackgroundDaemon());
+    });
 
   daemonCommand
     .command('restart')

@@ -1,18 +1,29 @@
 /**
- * LaunchAgent lifecycle behind `evcc daemon stop|restart|install|uninstall`,
- * plus the `logs` viewer.
+ * Daemon process lifecycle behind `evcc daemon stop|restart|install|uninstall`,
+ * the `--bkgd` background launcher, and the `logs` viewer.
  *
  * The bash scripts stay the single source of truth for install/uninstall
  * (spawned, not re-implemented); stop/restart are the two operations the
  * scripts do not expose separately — a pure bootout, and a pure reload of the
  * already-installed plist (upgrades remain `daemon install`). The label comes
  * from the template plist, the same single source the scripts derive it from.
+ * The background launcher is the non-launchd path: same daemon, detached from
+ * the terminal, reachable through the same daemon lock (lockfile.ts).
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { fileURLToPath } from 'node:url';
+import {
+  CorruptLockError,
+  DaemonAlreadyRunningError,
+  isPidAlive,
+  lockPath,
+  readLock,
+  type LockInfo,
+} from '../daemon/lockfile.js';
+import { terminateProcess } from '../services/ProcessManager.js';
 import { getConfigDir } from '../utils/credentials.js';
 
 export interface ExecResult {
@@ -144,6 +155,126 @@ export function restartDaemon(deps: LifecycleDeps = {}): LifecycleResult {
   return { ok: true, message: `daemon restarted (${target}).` };
 }
 
+/**
+ * Background daemon (`daemon --bkgd`): a detached run of the same daemon the
+ * foreground command runs, with stdio redirected to the log files the launchd
+ * plist writes — so `daemon logs` observes all three run modes identically.
+ * The child takes the daemon lock like any other daemon, and
+ * `stopBackgroundDaemon` stops whatever holds that lock, which is also how
+ * `daemon stop` reaches a background daemon.
+ */
+export interface BackgroundDeps {
+  /** Node binary and entry script to re-run; defaults to this process's. */
+  execPath?: string;
+  entry?: string;
+  /** Log directory; defaults to <config-dir>/logs (the plist's paths). */
+  logsDir?: string;
+  /** Daemon lock; defaults to the real one. */
+  lockFile?: string;
+  env?: NodeJS.ProcessEnv;
+  /** Child factory; defaults to node's spawn. Tests pass a recorder. */
+  spawn?: SpawnFn;
+}
+
+/** The spawn seam's child surface: pid (absent on a failed spawn) + unref. */
+export interface BackgroundChild {
+  pid?: number;
+  unref(): void;
+}
+
+export type SpawnFn = (
+  file: string,
+  args: string[],
+  options: { detached: boolean; stdio: ['ignore', number, number]; env: NodeJS.ProcessEnv }
+) => BackgroundChild;
+
+const defaultSpawn: SpawnFn = (file, args, options) => spawn(file, args, options);
+
+/**
+ * Refusal reasons for `--bkgd`, or null when the spawn may proceed. The child
+ * re-checks the lock atomically (acquireLock); this check exists so the user
+ * sees the failure now instead of finding it in daemon.err.log later.
+ */
+export function backgroundDaemonProblem(deps: BackgroundDeps = {}): string | null {
+  const entry = deps.entry ?? process.argv[1];
+  if (entry.endsWith('.ts')) {
+    return (
+      `--bkgd starts the daemon from the compiled build; ${entry} is TypeScript, ` +
+      'which node cannot run directly. Run `npm run build` first.'
+    );
+  }
+  const file = deps.lockFile ?? lockPath();
+  try {
+    const lock = readLock(file);
+    if (lock !== null && isPidAlive(lock.pid)) {
+      return new DaemonAlreadyRunningError(lock, file).message;
+    }
+  } catch (error) {
+    return error instanceof CorruptLockError ? error.message : String(error);
+  }
+  return null;
+}
+
+/**
+ * Spawn the daemon detached, logging to daemon.log / daemon.err.log. Returns
+ * the child pid. The lock is the child's to take; callers run
+ * `backgroundDaemonProblem` first only for immediate feedback.
+ */
+export function spawnBackgroundDaemon(forwardArgs: string[], deps: BackgroundDeps = {}): number {
+  const logsDir = deps.logsDir ?? path.join(getConfigDir(), 'logs');
+  fs.mkdirSync(logsDir, { recursive: true, mode: 0o700 });
+  const out = fs.openSync(path.join(logsDir, 'daemon.log'), 'a');
+  const errFd = fs.openSync(path.join(logsDir, 'daemon.err.log'), 'a');
+  const child = (deps.spawn ?? defaultSpawn)(
+    deps.execPath ?? process.execPath,
+    [deps.entry ?? process.argv[1], 'daemon', ...forwardArgs],
+    { detached: true, stdio: ['ignore', out, errFd], env: deps.env ?? process.env }
+  );
+  // The child holds duplicated copies of the fds; close ours.
+  fs.closeSync(out);
+  fs.closeSync(errFd);
+  child.unref();
+  if (typeof child.pid !== 'number') throw new Error('could not spawn the background daemon');
+  return child.pid;
+}
+
+export interface BackgroundStopDeps {
+  lockFile?: string;
+  /** Defaults to terminateProcess against the real process table. */
+  terminate?: (pid: number) => Promise<'exited' | 'killed' | 'gone'>;
+}
+
+/**
+ * Stop the daemon process the lock file names — a `--bkgd` daemon, a daemon in
+ * another terminal, whatever is running. The message is empty when there is
+ * nothing to stop (or the process is already exiting, e.g. the launchd job
+ * just booted out), so `daemon stop` reports only what it actually did.
+ */
+export async function stopBackgroundDaemon(deps: BackgroundStopDeps = {}): Promise<LifecycleResult> {
+  const file = deps.lockFile ?? lockPath();
+  let lock: LockInfo | null;
+  try {
+    lock = readLock(file);
+  } catch (error) {
+    return {
+      ok: false,
+      message:
+        error instanceof CorruptLockError
+          ? error.message
+          : `could not read ${file}: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+  if (lock === null || !isPidAlive(lock.pid)) return { ok: true, message: '' };
+  const outcome = await (deps.terminate ?? terminateProcess)(lock.pid);
+  const verb =
+    outcome === 'exited' ? 'stopped cleanly' :
+    outcome === 'killed' ? 'stopped (SIGKILL required)' :
+    null; // 'gone': already exiting — nothing left to report
+  return verb === null
+    ? { ok: true, message: '' }
+    : { ok: true, message: `daemon (pid ${lock.pid}) ${verb}` };
+}
+
 export interface ShowLogsDeps {
   exec?: ExecFn;
   /** Default: `<config-dir>/logs`; tests pass temp dirs. */
@@ -198,15 +329,17 @@ export function strayParentFlagProblem(opts: {
   once?: boolean;
   dryRun?: boolean;
   debug?: boolean;
+  bkgd?: boolean;
 }): string | null {
   const stray = [
     ...(opts.once === true ? ['--once'] : []),
     ...(opts.dryRun === true ? ['--dry-run'] : []),
     ...(opts.debug === true ? ['--debug'] : []),
+    ...(opts.bkgd === true ? ['--bkgd'] : []),
   ];
   if (stray.length === 0) return null;
   return (
-    `${stray.join(', ')} belongs to the foreground daemon command but was placed before a ` +
+    `${stray.join(', ')} belongs to the daemon command but was placed before a ` +
     'lifecycle subcommand — put options after it (e.g. `daemon install --dry-run`)'
   );
 }

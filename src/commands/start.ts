@@ -1,6 +1,6 @@
 /**
- * `start`: initialize the services, report their state, then either stay
- * resident (--daemon) or run the interactive REPL.
+ * `start`: initialize the services, report their state, then run the
+ * interactive REPL.
  *
  * The REPL dispatch switch lives here because the REPL belongs to this
  * command. Each case routes to the same shared handler the one-shot CLI path
@@ -49,23 +49,6 @@ import { setHomeLocationCommand, showSessions, showStatus } from './system.js';
 import { runNotifySet, runNotifyClear, runNotifyTest, type NotifyDeps } from './notify.js';
 import { describeError } from './context.js';
 import { DEFAULT_PROXY_PORT, reportDebugDetails, type Session } from './session.js';
-
-/**
- * Stay alive without a prompt, for `start --daemon`.
- *
- * The promise only settles on a shutdown signal, so the process keeps its child
- * proxy and the recorded runtime state valid until `exit` stops them.
- */
-function keepResident(): Promise<void> {
-  return new Promise<void>((resolve) => {
-    const stop = (signal: string) => {
-      console.log(paint.info(`\nReceived ${signal}; exiting. The proxy is left running.`));
-      resolve();
-    };
-    process.once('SIGINT', () => stop('SIGINT'));
-    process.once('SIGTERM', () => stop('SIGTERM'));
-  });
-}
 
 /**
  * Warn when something is listening on the proxy port that no state file records.
@@ -439,7 +422,6 @@ export function createStartCommand(deps: StartCommandDeps): Command {
   return new Command('start')
     .allowExcessArguments(false)
     .description('Start the Python API proxy and NodeJS server')
-    .option('--daemon', 'Stay resident without the interactive prompt')
     .option('--debug', 'Print full stack traces for service startup failures')
     .action(async (options) => {
       console.log(paint.info('Starting EV Charge Coordinator...\n'));
@@ -536,20 +518,6 @@ export function createStartCommand(deps: StartCommandDeps): Command {
       }
       await warnAboutUntrackedProxy(spawnedPid);
       console.log(paint.info('Type "help" for available commands or "exit" to quit.\n'));
-
-      // `--daemon` stays resident without the REPL, so `start --daemon` can be
-      // backgrounded and `exit` run from another terminal. Exiting instead would
-      // orphan the proxy and defeat the point of the flag.
-      if (options.daemon) {
-        // Only advertise `exit` when it would actually have something to stop.
-        if (spawnedPid) {
-          console.log(paint.info('Running in the background. Stop with: node dist/index.js exit'));
-        } else {
-          console.log(paint.info('The solar battery proxy is not running, so `exit` has nothing to stop.'));
-        }
-        await keepResident();
-        return;
-      }
 
       // Interactive command loop
       const rl = createReadline({ completer: completeCommand });
