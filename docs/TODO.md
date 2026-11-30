@@ -82,14 +82,12 @@ TASKS / BUGS
 [X] Remove `start --daemon` and move it to `daemon --bkgd`.
     This functionality launches the daemon (in the background), and so it should be
     an option on the `daemon` command rather than hung off of `start`.
+[X] daemon should write to daemon.log / .err.log in foreground mode also
 
+[ ] clear out the cruft in this file (below)
 [ ] Create config.json early in usage lifecycle -- it's currently only the first time `charge-from-battery` is run, but it should probably be the first time the CLI is run, and possibly even the first time the web app is run. Think about and identify the earliest moment this can/must be done from an end-user perspective.
     [ ] Update TODO > Configuration accordingly
 [ ] Consider removing `get-ev-bsoc` in favor of `get-charging-state`
-[X] daemon should write to daemon.log / .err.log in foreground mode also
-    (it did only write to stdout / Terminal; foreground now tees both streams
-    into the log files, skipping streams that already are them — the --bkgd
-    child and the launchd job)
 [ ] Validate README install+setup:
     Clone the repo to family laptop and run thru ### 5. Setup + first run
 [ ] Codebase audit (legibility, organization)
