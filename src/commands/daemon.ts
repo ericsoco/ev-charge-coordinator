@@ -42,7 +42,7 @@ export function createDaemonCommand(deps: { session: Session }): Command {
     // at creation, and addCommand does not copy them from the program at all.
     .allowExcessArguments(false)
     .passThroughOptions()
-    .description('Run the collect daemon in the foreground (samplers, sessions, history)')
+    .description('Run the collect daemon, in the foreground unless specified (samplers, sessions, history)')
     .option('--bkgd', 'Run the daemon in the background (detached; logs to daemon.log; stop with `daemon stop`)')
     .option('--once', 'Run every sampler once and exit (non-zero if any failed)')
     .option('--dry-run', 'Evaluate and record decisions without actuating (forces dry-run mode)')
