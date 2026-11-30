@@ -72,6 +72,9 @@ TASKS / BUGS
     [ ] Remove noisy logs
 [ ] Expose common commands in package.json to run via `npm run x`
 [ ] Add convenience npm script to open config / daemon-config json files in an editor
+[ ] Remove `start --daemon` and move it to `daemon --bkgd`.
+    This functionality launches the daemon (in the background), and so it should be
+    an option on the `daemon` command rather than hung off of `start`.
 [ ] Consider removing `get-ev-bsoc` in favor of `get-charging-state`
 [ ] Clean up README (remove slop; make dev setup steps clear and contiguous; same for end-user steps; ensure unified docs across CLI + REPL, as there is some divergence)
     [ ] Clone the repo to family laptop and run thru ### 5. Setup + first run
@@ -79,11 +82,14 @@ TASKS / BUGS
     [X] prompt to write documentation for daemon-config.json and insert into new
         `### Daemon configuration` after `### Notifications`
         Be sure to pick up deleted logic for `scheduledCharging`.
-    [X] diff README-agent.md against README.md; move any details omitted into:
+    [ ] diff README-agent.md against README.md; move any details omitted into:
         api.md, design.md, or a new to-be-named markdown file as appropriate.
         README.md should be reserved for high-level information about installing
         and using the application only. Avoid duplicating content that already
         exists in other docs.
+        [ ] pair-tesla-key does (host/verify/register + partner-token note), the "Three separate gates" model, the options table (--check-only, --skip-registration, --rotate-key)
+        [ ] "Recreated your Tesla application?" recovery (--reauth, Allowed Origins 422, Public key hash has already been taken → --rotate-key rotation rules)
+        [ ] 
 [ ] Codebase audit (legibility, organization)
     [ ] Move daemonConfig.ts from utils into src/daemon
     [ ] Move various .md files into /docs: utils/REPLThemes.md, design.md, requirements.md, README.md
