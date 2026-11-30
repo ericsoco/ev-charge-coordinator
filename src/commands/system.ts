@@ -476,7 +476,7 @@ export async function showSessions(
 
   const dbPath = options.dbPath ?? storePath();
   if (!fs.existsSync(dbPath)) {
-    log(ctx, 'No sessions recorded yet — run `node dist/index.js daemon` to start collecting.');
+    log(ctx, 'No sessions recorded yet — run `npm run daemon` to start collecting.');
     return { ok: true };
   }
 
@@ -491,7 +491,7 @@ export async function showSessions(
         ctx,
         options.openOnly
           ? 'No sessions are open right now.'
-          : 'No sessions recorded yet — run `node dist/index.js daemon` to start collecting.'
+          : 'No sessions recorded yet — run `npm run daemon` to start collecting.'
       );
       return { ok: true };
     }

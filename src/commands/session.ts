@@ -285,7 +285,7 @@ export function createSession(): Session {
     if (needsClientCredentials) {
       console.log(paint.info('The stored session is missing its Client ID/secret; enter them to complete it.'));
     }
-    console.log(paint.positive('To sign in without any other side effects, run: node dist/index.js authenticate\n'));
+    console.log(paint.positive('To sign in without any other side effects, run: npm run authenticate\n'));
 
     // Reuse whatever is already stored, so a record that is only missing the
     // secret (the common case after a key rotation) asks for one thing, not four.
@@ -338,7 +338,7 @@ export function createSession(): Session {
               '  from signing in -- setting an Allowed Origin does not do it either.\n'
           )
         );
-        console.log(paint.positive('  Next: node dist/index.js pair-tesla-key --domain <your-domain>'));
+        console.log(paint.positive('  Next: npm run pair-tesla-key -- --domain <your-domain>'));
         return { ok: true };
       }
 

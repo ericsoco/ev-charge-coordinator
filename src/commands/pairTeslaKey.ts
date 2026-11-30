@@ -50,7 +50,7 @@ export async function runPairTeslaKey(options: PairTeslaKeyOptions): Promise<boo
     console.error(
       paint.error(
         'No domain configured. Pass --domain <domain> or save one with:\n' +
-          '  node dist/index.js config --tesla-domain <domain>'
+          '  npm run config -- --tesla-domain <domain>'
       )
     );
     return false;
@@ -290,7 +290,7 @@ async function printPairingLinkIfReady(
       console.error(
         paint.positive(
           '\nThe pairing link only works after you authorize this app. Sign in first:\n' +
-            '  node dist/index.js authenticate\n' +
+            '  npm run authenticate\n' +
             '  (approve in the browser, then re-run pair-tesla-key)'
         )
       );

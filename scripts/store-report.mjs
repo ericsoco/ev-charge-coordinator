@@ -40,7 +40,7 @@ try {
 }
 
 if (!fs.existsSync(store.path)) {
-  console.error(`No store at ${store.path} — run \`node dist/index.js daemon\` first.`);
+  console.error(`No store at ${store.path} — run \`npm run daemon\` first.`);
   process.exit(1);
 }
 

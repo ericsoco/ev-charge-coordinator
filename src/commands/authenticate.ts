@@ -150,7 +150,7 @@ export async function runAuthenticate(
           : '  Stored tokens have expired; the CLI will refresh them on next use.'
       )
     );
-    console.log(paint.positive('  Re-authorize anyway with: node dist/index.js authenticate --reauth'));
+    console.log(paint.positive('  Re-authorize anyway with: npm run authenticate -- --reauth'));
     return true;
   }
 
@@ -215,14 +215,14 @@ export async function runAuthenticate(
       console.log(
         paint.positive(
           '  Tesla has not registered this application yet, so vehicles cannot be listed.\n' +
-            '  Register it with: node dist/index.js pair-tesla-key --domain <your-domain>'
+            '  Register it with: npm run pair-tesla-key -- --domain <your-domain>'
         )
       );
     }
     if (source !== 'stored') {
       const next = existing?.domain
-        ? `node dist/index.js pair-tesla-key --domain ${existing.domain}`
-        : 'node dist/index.js pair-tesla-key --domain <your-domain>';
+        ? `npm run pair-tesla-key -- --domain ${existing.domain}`
+        : 'npm run pair-tesla-key -- --domain <your-domain>';
       console.log(
         paint.info(
           '\nYour application key pair (~/.ev-charge-coordinator/private-key.pem) is usually\n' +

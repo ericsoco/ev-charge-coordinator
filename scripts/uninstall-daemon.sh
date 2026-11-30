@@ -55,4 +55,4 @@ rm -f "$TARGET" "$LAUNCHER"
 
 echo "Removed $TARGET and $LAUNCHER"
 echo "Kept: $CONFIG_DIR (store, logs, credentials)."
-echo "Proxies (if any still run): node dist/index.js exit"
+echo "Proxies (if any still run): npm run exit"

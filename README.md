@@ -123,7 +123,7 @@ Supported vehicle manufacturers:
      * Vehicle Location (`vehicle_location`) — used to determine if the vehicle is at home
      * Vehicle Commands (`vehicle_cmds`) - used to send vehicle commands, e.g. to get current BSoC and to start charging
      * Vehicle Charging Management (`vehicle_charging_cmds`) - used to set the charging limit and avoid conflicts with the charging schedule
-1. Run `node dist/index.js config --tesla-region <na|eu|cn>` if your account is not
+1. Run `npm run config -- --tesla-region <na|eu|cn>` if your account is not
    served by the North America deployment. Asia-Pacific accounts use `na`.
 
 ### Tesla virtual key setup and authentication
@@ -134,13 +134,13 @@ vehicle itself, and used to authenticate calls to the vehicle. More information
 can be found on [Tesla's developer site](https://developer.tesla.com/docs/fleet-api/virtual-keys/overview).
 
 1. Generate a public/private key pair for command signing.
-   Run `npm start -- pair-tesla-key --domain your-domain.com` to generate the
+   Run `npm run pair-tesla-key -- --domain your-domain.com` to generate the
    key pair, verify the published key, register the domain, and print the pairing link.
 1. Host the public key at `https://your-domain.com/.well-known/appspecific/com.tesla.3p.public-key.pem`
    (the domain is registered as the application's allowed origin; the file must be
    reachable over HTTPS with no redirect)
-1. Sign in so the app is granted access to your account: `npm start authenticate`
-1. Re-run `npm start pair-tesla-key` and open the pairing link
+1. Sign in so the app is granted access to your account: `npm run authenticate`
+1. Re-run `npm run pair-tesla-key` and open the pairing link
    (`https://tesla.com/_ak/your-domain.com?vin=<your-vin>`) on a device
    signed in to the Tesla app on an account that owns the car, and approve
    the key when the app prompts. Re-running the command is safe:
@@ -207,59 +207,61 @@ as one-shot commands directly from a Terminal prompt or run within a script.
 Start the interactive CLI:
 
 ```bash
-npm start start
+npm run start
 ```
 
 Type `help` to list available commands, and `<command> --help` to list
 available flags for a given command.
 
 **One-shot commands**
-One-shot commands are prefixed with `npm start`. For example:
+Every command also runs one-shot as `npm run <command>`. Put flags and
+arguments after ` -- ` — npm swallows dashed flags placed before it
+(`npm run charge-from-battery -- --start`). For example:
 
 ```bash
 # Get EV battery state of charge
-npm start get-ev-bsoc
+npm run get-ev-bsoc
 
 # Get solar battery state of charge
-npm start get-battery-soc
+npm run get-battery-soc
 
 # Start EV charging
-npm start start-ev-charging
+npm run start-ev-charging
 
 # Stop EV charging
-npm start stop-ev-charging
+npm run stop-ev-charging
 
 # Set charge limit from the energy the solar battery can spare (kWh math);
 # in a terminal this shows the computed plan and asks
 # "Set the EV charge limit to N% and start charging? (y/n)"
-npm start charge-from-battery
+npm run charge-from-battery
 
 # ... the same, and start charging without prompting
-npm start charge-from-battery --start
+npm run charge-from-battery -- --start
 
 # ... preview the computed limit without sending anything to the vehicle
-npm start charge-from-battery --dry-run
+npm run charge-from-battery -- --dry-run
 
 # View configuration
-npm start config
+npm run config
 ```
 
 ### CLI Reference
 
-One-shot and interactive CLI commands. Commands marked with ➡️ are one-shot only (`node dist/index.js <command>` or `npm start <command>`); those marked with 🔁 work only in the interactive CLI (inside `start`).
+One-shot and interactive CLI commands. Commands marked with ➡️ are one-shot only (`npm run <command>`); those marked with 🔁 work only in the interactive CLI (inside `start`).
 
 #### Managing and observing processes
 | Command | Description |
 |---------|-------------|
-| `start [--daemon] [--debug]` ➡️ | Start the Python API proxy and enter interactive mode; `--daemon` starts and stays resident without a prompt, for running in the background; `--debug` prints full stack traces for service startup failures |
+| `start [--debug]` ➡️ | Start the Python API proxy and enter interactive mode; `--debug` prints full stack traces for service startup failures |
 | `exit` (REPL alias `quit`) | Terminate all services; in the REPL, also ends the interactive session |
 | `help [<command>]` | List the available commands, or one command's flags (`help config`) |
 | `status [--json]` | Show daemon, store, proxy, and config status — reads only, starts nothing (service lines reflect this process; proxies are probed on localhost) |
 | `sessions [--limit <n>] [--open]` | Show recent charging sessions from the store (default 10; `--open` lists only sessions still open) |
 | `api-token` ➡️ | Print the read API's shared bearer token — mints it on first use and prints the token alone on stdout (so it can be piped or copied). Used to authenticate `curl` calls against the daemon's HTTP API and to authorize the web app (paste it into the app's token panel on first load); the daemon's boot log prints the same token at startup. See [docs/api.md](./docs/api.md) for the API itself |
-| `daemon [--once] [--dry-run] [--debug]` ➡️ | Run the collect daemon in the foreground (battery/EV/weather samplers, session tracking, history); `--once` runs a single collection cycle and exits non-zero if any task failed; `--dry-run` evaluates and records auto-start decisions without actuating; `--debug` prints full stack traces for startup failures |
+| `daemon [--bkgd] [--once] [--dry-run] [--debug]` ➡️ | Run the collect daemon in the foreground (battery/EV/weather samplers, session tracking, history); `--bkgd` runs it in the background instead — detached, logging to `daemon.log`/`daemon.err.log` (watch with `daemon logs`, stop with `daemon stop`); `--once` runs a single collection cycle and exits non-zero if any task failed (not combinable with `--bkgd`); `--dry-run` evaluates and records auto-start decisions without actuating; `--debug` prints full stack traces for startup failures |
 | `daemon logs [--lines <n>] [--err] [--follow]` ➡️ | Show recent `daemon.log` lines and exit (default 50; `--err` also shows `daemon.err.log`; `--follow` streams with `tail -F`, Ctrl-C stops) |
-| `daemon stop` ➡️ | Stop the launchd daemon (bootout; the agent stays installed) |
+| `daemon stop` ➡️ | Stop the running daemon: boot out the launchd daemon (the agent stays installed) and stop any other daemon process (e.g. one started with `--bkgd`) |
 | `daemon restart` ➡️ | Restart the launchd daemon (stop + bootstrap the installed plist; no file changes) |
 | `daemon install [--dry-run]` ➡️ | Install (or upgrade) the LaunchAgent and Login Item launcher; `--dry-run` prints the actions and changes nothing |
 | `daemon uninstall [--dry-run]` ➡️ | Remove the LaunchAgent and Login Item launcher (keeps store, logs, credentials); `--dry-run` prints the actions and changes nothing |
@@ -307,7 +309,7 @@ accepts, with the following differences:
 - `exit` (alias `quit`) ends the session, tearing down the services this
   session started.
 - `help <command>` prints that command's help, matching the one-shot
-  `node dist/index.js help <command>`; `notify help <sub>` prints a `notify`
+  `npm run <command> -- --help`; `notify help <sub>` prints a `notify`
   subcommand's help.
 - Tab completion covers command names, the flags of the typed command (e.g.
   `config --se` → `--set-`, double-Tab lists the matches), the accepted values
@@ -332,18 +334,18 @@ and prunes old rows — all into the local SQLite store.
 
 ### Installing and running the daemon
 
-The daemon process can also be run in the foreground in a Terminal window to
-observe logs in real-time, in the background (with a separate command to tail the
-logs), and automatically as a Login Item.
+The daemon process can run in the foreground in a Terminal window (logs print
+in real-time), in the background with `--bkgd` (logs land in `daemon.log`,
+observed with `daemon logs`), and automatically as a Login Item.
 
 Install the daemon:
 ```bash
-npm start daemon install
+npm run daemon -- install
 ```
 
 On first run, choose **Always Allow** if macOS asks whether `node` may access the
 `ev-charge-coordinator` keychain item. If you have not re-authenticated since
-the `vehicle_location` scope was added, run `npm start authenticate`.
+the `vehicle_location` scope was added, run `npm run authenticate`.
 
 The `daemon install` command builds the launcher, writes a plist, and bootstraps
 the daemon with `launchctl` as a per-user LaunchAgent to run on login.
@@ -353,9 +355,12 @@ The launcher wraps the daemon with `caffeinate -s` to keep it running
 while the Mac is asleep and on AC power. When the Mac enters deep sleep,
 launchd suspends the agent; the first poll after wake self-heals.
 
-After install, you can start the daemon with `npm start daemon`.
-Observe the daemon with `daemon logs [--follow]`, and review live and stored state
-with `status`, `sessions`, and `npm run store`
+After install, launchd starts the daemon immediately and at every login.
+To run it in a Terminal instead, use `npm run daemon` (foreground) or
+`npm run daemon -- --bkgd` (background, detached from the Terminal); stop
+either with `npm run daemon -- stop`.
+Observe the daemon with `npm run daemon -- logs [--follow]`, and review live and
+stored state with `npm run status`, `npm run sessions`, and `npm run store`
 (see [Data Storage & Schema](#data-storage--schema)).
 
 More daemon controls are in the CLI reference above. The operations runbook —
@@ -414,7 +419,7 @@ behavior is configured in `daemon-config.json`:
 }
 ```
 
-For a manual hand-over at any time, run `npm start release-charging`.
+For a manual hand-over at any time, run `npm run release-charging`.
 
 To debug auto-start decisions, run `npm run store`. The command prints
 recent auto-start decisions with their reason (`below_buffer`, `filter_declined`,
@@ -512,7 +517,7 @@ npm run dev:webhost
 ```
 
 The Web app will prompt for an API token on the first run on each device.
-Generate the token by running `npm start api-token`.
+Generate the token by running `npm run api-token`.
 
 ### Remote access (Tailscale)
 
@@ -543,7 +548,7 @@ publicly, no DNS or registrar changes are involved, and it is $0 on the
    resumes whenever Tailscale restarts).
 4. On your phone, install the Tailscale app, sign in with the same account,
    turn the VPN on, and open the printed URL. The app's token panel appears
-   on the first 401 — paste `node dist/index.js api-token` — then
+   on the first 401 — paste `npm run api-token` — then
    **Add to Home Screen** for an app-like icon.
 5. Verify / roll back:
 
@@ -696,7 +701,7 @@ interface + repositories + pin lists to move together — any omission fails
 - The daemon's display-only HTTP API ([docs/api.md](./docs/api.md)) requires
   `Authorization: Bearer <token>` on every route (401 otherwise). The shared
   token lives in the credential store (keychain/encrypted file — never
-  config.json) and is shown by `ev-charge-coordinator api-token` or the
+  config.json) and is shown by `npm run api-token` or the
   daemon's boot log line; it is bound to loopback and never leaves the machine
   without a tunnel — see [Remote access (Tailscale)](#remote-access-tailscale) above.
 
@@ -774,7 +779,7 @@ row interfaces, and the repositories' SELECT aliases together (see
 ### Running in Development
 
 ```bash
-npm run dev start
+npm run dev -- start
 ```
 
 ### Web app (`web/`)
@@ -783,7 +788,7 @@ The mobile + desktop UX is a Svelte 5 + Vite SPA in `web/` (npm workspace
 `evcc-web`). In production the daemon serves the built `web/dist` bundle and
 the API from one origin; in development the Vite dev server proxies `/api` to
 `http://127.0.0.1:3002`, so run the daemon for live data and paste
-`node dist/index.js api-token` into the app's token panel on the first 401.
+`npm run api-token` into the app's token panel on the first 401.
 
 ```bash
 npm run dev:web       # Vite dev server at http://localhost:5173 (loopback only)

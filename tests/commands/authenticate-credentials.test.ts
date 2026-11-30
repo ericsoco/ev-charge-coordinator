@@ -200,7 +200,7 @@ describe('wiring', () => {
     expect(INDEX_SOURCE).toContain("source !== 'stored'");
     expect(INDEX_SOURCE).toContain('usually');
     expect(INDEX_SOURCE).toContain('has already been taken');
-    expect(INDEX_SOURCE).toContain('pair-tesla-key --domain ${existing.domain}');
+    expect(INDEX_SOURCE).toContain('pair-tesla-key -- --domain ${existing.domain}');
   });
 
   it('wires --rotate-key through the warning, rotation, and Commander option', () => {

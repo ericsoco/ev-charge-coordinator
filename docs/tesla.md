@@ -34,7 +34,7 @@ docs are explicit that this step cannot be automated away.
 `pair-tesla-key` does everything up to that tap, in three steps:
 
 ```bash
-npm start -- pair-tesla-key --domain your-domain.com
+npm run pair-tesla-key -- --domain your-domain.com
 ```
 
 1. **Host the public key.** The command generates (or reuses) a P-256 key pair in
@@ -112,12 +112,12 @@ Deleting and recreating the app on developer.tesla.com invalidates the client
 ID/secret but **not** your application key pair (`private-key.pem` never left
 this machine). To get back to a working state:
 
-1. `node dist/index.js authenticate --reauth` — the CLI detects the dead client
+1. `npm run authenticate -- --reauth` — the CLI detects the dead client
    ID at the token endpoint and prompts for the new ID/secret (or pass
    `--client-id` / `--client-secret`).
 2. On developer.tesla.com, set the new app's **Allowed Origins** to include
    `https://<your-domain>` — domain registration fails with HTTP 422 without it.
-3. `node dist/index.js pair-tesla-key --domain <your-domain>` — re-registers the
+3. `npm run pair-tesla-key -- --domain <your-domain>` — re-registers the
    domain under the new app and prints the pairing link.
    - **`Public key hash has already been taken`?** The recreated app cannot claim
      the old key (confirmed live 2026-10-24): re-run with `--rotate-key`, upload
