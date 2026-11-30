@@ -267,6 +267,22 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-11-29 — notifiers: drop the `priority`-knob migration; strict entry-knob validation (branch `notify/signal-reduction`)
+
+Follow-up to the 2026-11-28 push-noise work (same PR #96): the user is the
+only consumer and never used the deprecated `notifiers[].priority` knob, so
+the compat layer is removed instead of maintained — `migrateLegacyNotifierKnobs`
+and the `minPriority` alias are gone (the daemon-config reconcile no longer
+rewrites knob names). The removed knob is now a hard error (`knob removed —
+use "minPriority"`; the config refuses and the file stays byte-untouched),
+and notifier entries validate every knob strictly (`ENTRY_KEYS` per type —
+a typo like `minPrioriy` fails loudly instead of being silently ignored;
+top-level unknown-key tolerance is unchanged and stays documented). Verified
+before removal: the live `daemon-config.json` uses only `{"type": "log"}` /
+`{"type": "ntfy"}` entries. Tests: alias/migration pins replaced with
+rejection pins (config-level, resolve-level, and reconcile-untouched).
+Gate green (`npm run check`).
+
 ### 2026-11-28 — push-notification noise reduction: priority model + merged pushes (branch `notify/signal-reduction`)
 
 **Goal (user request, approved plan):** reduce ntfy/Slack noise while keeping

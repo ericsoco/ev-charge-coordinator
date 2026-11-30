@@ -460,8 +460,9 @@ below on first start, and reconciles missing keys into an existing file on
 later starts (your edits are always preserved). Hand-edit to tune — there are
 no CLI setters — then `daemon restart` to apply. Numeric fields must be
 integers within the listed range; an invalid value is reported as a problem
-and blocks the daemon rather than being clamped. Unknown keys are ignored,
-and secrets (home location, notifier topics/webhook URLs) never live here.
+and blocks the daemon rather than being clamped. Unknown keys are ignored
+(except on `notifiers` entries, where every knob is validated — typos fail
+loudly), and secrets (home location, notifier topics/webhook URLs) never live here.
 
 | Field | Default | Description |
 |-------|---------|-------------|

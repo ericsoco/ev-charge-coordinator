@@ -685,12 +685,12 @@ go here (they are secrets, stored in the credential store):
 ```
 
 ntfy defaults to `https://ntfy.sh`; set `"server"` for a self-hosted instance.
-Each push's ntfy `Priority` header reflects the event's own priority. The
-deprecated per-entry `"priority"` knob is accepted as a `minPriority` alias
-and rewritten by the daemon-start reconcile pass. A configured client without
-its secret is skipped at boot with a loud log line naming the command that
-fixes it. Restart the daemon after config changes (`evcc daemon restart`
-re-reads the file).
+Each push's ntfy `Priority` header reflects the event's own priority. Entry
+knobs are validated strictly: the removed `"priority"` knob (use
+`"minPriority"`) and any unknown knob fail the config loudly rather than
+being ignored. A configured client without its secret is skipped at boot
+with a loud log line naming the command that fixes it. Restart the daemon
+after config changes (`evcc daemon restart` re-reads the file).
 
 ## Remote access (Tailscale)
 
