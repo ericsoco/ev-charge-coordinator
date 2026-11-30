@@ -86,8 +86,10 @@ TASKS / BUGS
 [ ] Create config.json early in usage lifecycle -- it's currently only the first time `charge-from-battery` is run, but it should probably be the first time the CLI is run, and possibly even the first time the web app is run. Think about and identify the earliest moment this can/must be done from an end-user perspective.
     [ ] Update TODO > Configuration accordingly
 [ ] Consider removing `get-ev-bsoc` in favor of `get-charging-state`
-[ ] daemon should write to daemon.log / .err.log in foreground mode also
-    (I _think_ it currently only writes to stdout / Terminal and doesn't write to log?)
+[X] daemon should write to daemon.log / .err.log in foreground mode also
+    (it did only write to stdout / Terminal; foreground now tees both streams
+    into the log files, skipping streams that already are them — the --bkgd
+    child and the launchd job)
 [ ] Validate README install+setup:
     Clone the repo to family laptop and run thru ### 5. Setup + first run
 [ ] Codebase audit (legibility, organization)

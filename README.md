@@ -259,7 +259,7 @@ One-shot and interactive CLI commands. Commands marked with ➡️ are one-shot 
 | `status [--json]` | Show daemon, store, proxy, and config status — reads only, starts nothing (service lines reflect this process; proxies are probed on localhost) |
 | `sessions [--limit <n>] [--open]` | Show recent charging sessions from the store (default 10; `--open` lists only sessions still open) |
 | `api-token` ➡️ | Print the read API's shared bearer token — mints it on first use and prints the token alone on stdout (so it can be piped or copied). Used to authenticate `curl` calls against the daemon's HTTP API and to authorize the web app (paste it into the app's token panel on first load); the daemon's boot log prints the same token at startup. See [docs/api.md](./docs/api.md) for the API itself |
-| `daemon [--bkgd] [--once] [--dry-run] [--debug]` ➡️ | Run the collect daemon in the foreground (battery/EV/weather samplers, session tracking, history); `--bkgd` runs it in the background instead — detached, logging to `daemon.log`/`daemon.err.log` (watch with `daemon logs`, stop with `daemon stop`); `--once` runs a single collection cycle and exits non-zero if any task failed (not combinable with `--bkgd`); `--dry-run` evaluates and records auto-start decisions without actuating; `--debug` prints full stack traces for startup failures |
+| `daemon [--bkgd] [--once] [--dry-run] [--debug]` ➡️ | Run the collect daemon in the foreground (battery/EV/weather samplers, session tracking, history) — prints to the Terminal and appends to `daemon.log`/`daemon.err.log`; `--bkgd` runs it in the background instead — detached, logging only to `daemon.log`/`daemon.err.log` (watch with `daemon logs`, stop with `daemon stop`); `--once` runs a single collection cycle and exits non-zero if any task failed (not combinable with `--bkgd`); `--dry-run` evaluates and records auto-start decisions without actuating; `--debug` prints full stack traces for startup failures |
 | `daemon logs [--lines <n>] [--err] [--follow]` ➡️ | Show recent `daemon.log` lines and exit (default 50; `--err` also shows `daemon.err.log`; `--follow` streams with `tail -F`, Ctrl-C stops) |
 | `daemon stop` ➡️ | Stop the running daemon: boot out the launchd daemon (the agent stays installed) and stop any other daemon process (e.g. one started with `--bkgd`) |
 | `daemon restart` ➡️ | Restart the launchd daemon (stop + bootstrap the installed plist; no file changes) |
@@ -335,8 +335,9 @@ and prunes old rows — all into the local SQLite store.
 ### Installing and running the daemon
 
 The daemon process can run in the foreground in a Terminal window (logs print
-in real-time), in the background with `--bkgd` (logs land in `daemon.log`,
-observed with `daemon logs`), and automatically as a Login Item.
+in real-time and are appended to `daemon.log`/`daemon.err.log`), in the
+background with `--bkgd` (logs land in `daemon.log`, observed with
+`daemon logs`), and automatically as a Login Item.
 
 Install the daemon:
 ```bash
