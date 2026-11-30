@@ -2,8 +2,8 @@
  * daemon stop/restart/install/uninstall: label derivation from the template,
  * launchctl sequences through the injectable exec seam, script spawning with
  * --dry-run passthrough; plus the `--bkgd` background daemon (spawn seam and
- * lock-tracked stop). Nothing here touches the real launchd domain or process
- * table.
+ * lock-tracked stop) and the foreground log tee. Nothing here touches the
+ * real launchd domain or process table.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { spawn } from 'node:child_process';
@@ -15,6 +15,7 @@ import { Command } from 'commander';
 import {
   backgroundDaemonProblem,
   deriveLabel,
+  fdReachesFile,
   restartDaemon,
   runDaemonScript,
   showLogs,
@@ -22,6 +23,7 @@ import {
   stopBackgroundDaemon,
   stopDaemon,
   strayParentFlagProblem,
+  teeForegroundToLogs,
   type ExecFn,
   type SpawnFn,
 } from '../../src/commands/daemonLifecycle.js';
@@ -520,6 +522,85 @@ describe('spawnBackgroundDaemon', () => {
         spawn: spawnFn,
       })
     ).toThrow(/could not spawn/);
+  });
+});
+
+describe('fdReachesFile', () => {
+  it('is true for an fd opened on the given file', () => {
+    const file = path.join(dirs[dirs.length - 1], 'target.log');
+    fs.writeFileSync(file, '');
+    const fd = fs.openSync(file, 'a');
+    try {
+      expect(fdReachesFile(fd, file)).toBe(true);
+    } finally {
+      fs.closeSync(fd);
+    }
+  });
+
+  it('is false for another file, a missing file, or a dead fd', () => {
+    const dir = dirs[dirs.length - 1];
+    const file = path.join(dir, 'other.log');
+    fs.writeFileSync(file, '');
+    expect(fdReachesFile(1, file)).toBe(false);
+    expect(fdReachesFile(1, path.join(dir, 'missing.log'))).toBe(false);
+    expect(fdReachesFile(99_999_999, file)).toBe(false);
+  });
+});
+
+describe('teeForegroundToLogs (foreground → log files)', () => {
+  // The pristine stream writers, captured before any test patches them.
+  const pristine = { out: process.stdout.write, err: process.stderr.write };
+  let teeLogsDir: string;
+
+  beforeEach(() => {
+    teeLogsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-daemon-tee-'));
+    dirs.push(teeLogsDir);
+  });
+
+  afterEach(() => {
+    process.stdout.write = pristine.out;
+    process.stderr.write = pristine.err;
+  });
+
+  it('appends every stdout/stderr write to daemon.log / daemon.err.log', () => {
+    const problem = teeForegroundToLogs({ logsDir: teeLogsDir });
+
+    expect(problem).toBeNull();
+    process.stdout.write('out line\n');
+    process.stderr.write(Buffer.from('err line\n'));
+    expect(fs.readFileSync(path.join(teeLogsDir, 'daemon.log'), 'utf8')).toContain('out line');
+    expect(fs.readFileSync(path.join(teeLogsDir, 'daemon.err.log'), 'utf8')).toContain('err line');
+  });
+
+  it('creates a missing logs directory', () => {
+    const nested = path.join(teeLogsDir, 'fresh', 'logs');
+
+    expect(teeForegroundToLogs({ logsDir: nested })).toBeNull();
+    expect(fs.existsSync(path.join(nested, 'daemon.log'))).toBe(true);
+  });
+
+  it('tees the other stream when one log file cannot be opened', () => {
+    fs.mkdirSync(path.join(teeLogsDir, 'daemon.log')); // blocks opening it
+
+    const problem = teeForegroundToLogs({ logsDir: teeLogsDir });
+
+    expect(problem).toContain('daemon.log');
+    expect(problem).not.toContain('daemon.err.log');
+    process.stderr.write('err survived\n');
+    expect(fs.readFileSync(path.join(teeLogsDir, 'daemon.err.log'), 'utf8')).toContain(
+      'err survived'
+    );
+  });
+
+  it('reports a problem instead of patching anything when the directory cannot be created', () => {
+    const blocker = path.join(teeLogsDir, 'blocker');
+    fs.writeFileSync(blocker, 'not a directory');
+    const before = process.stdout.write;
+
+    const problem = teeForegroundToLogs({ logsDir: path.join(blocker, 'logs') });
+
+    expect(problem).toContain('could not create');
+    expect(process.stdout.write).toBe(before);
   });
 });
 

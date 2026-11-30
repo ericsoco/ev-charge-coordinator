@@ -24,6 +24,7 @@ import {
   stopBackgroundDaemon,
   stopDaemon,
   strayParentFlagProblem,
+  teeForegroundToLogs,
   type LifecycleResult,
 } from './daemonLifecycle.js';
 import { reportDebugDetails, type Session } from './session.js';
@@ -86,6 +87,11 @@ export function createDaemonCommand(deps: { session: Session }): Command {
       // this process emits ([proxy], wake notices, sampler lines) is stamped
       // from here. Event times inside messages are data and stay as they are.
       installConsoleTimestamps();
+      // Foreground output is teed into the log files the other modes reach
+      // via stdio (--bkgd child, launchd): same destination, skipped when a
+      // stream already is the file so no line lands twice.
+      const teeProblem = teeForegroundToLogs();
+      if (teeProblem !== null) console.log(paint.error(teeProblem));
       // Single source of truth: the file exists after the first daemon start.
       const ensured = ensureDaemonConfigFile();
       if (ensured === 'created') {
