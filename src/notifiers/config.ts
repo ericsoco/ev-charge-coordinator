@@ -37,63 +37,49 @@ function priorityList(): string {
   return NOTIFICATION_PRIORITIES.map((value) => `"${value}"`).join(' or ');
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 /**
  * `minPriority` for the push channels (ntfy, Slack): the lowest event
- * priority sent. The deprecated ntfy `priority` knob is accepted as an alias
- * so pre-existing files keep working — the reconcile pass rewrites it
- * (`migrateLegacyNotifierKnobs`).
+ * priority sent (the client's default is 'high' when unset).
  */
 function parseMinPriority(
   record: Record<string, unknown>,
   where: string
 ): { minPriority: NotificationPriority | null; problems: string[] } {
-  const legacy = record.priority;
-  if (record.minPriority !== undefined && legacy !== undefined) {
-    return {
-      minPriority: null,
-      problems: [`${where}: both "minPriority" and deprecated "priority" are set (use "minPriority")`],
-    };
-  }
-  const fromMin = record.minPriority !== undefined;
-  const value = fromMin ? record.minPriority : legacy;
+  const value = record.minPriority;
   if (value === undefined || value === null) return { minPriority: null, problems: [] };
-  const key = fromMin ? 'minPriority' : 'priority';
   if (typeof value !== 'string' || !NOTIFICATION_PRIORITIES.includes(value as NotificationPriority)) {
     return {
       minPriority: null,
-      problems: [`${where}.${key} = ${show(value)} (expected ${priorityList()})`],
+      problems: [`${where}.minPriority = ${show(value)} (expected ${priorityList()})`],
     };
   }
   return { minPriority: value as NotificationPriority, problems: [] };
 }
 
-/**
- * Rename the deprecated per-entry `priority` knob to `minPriority` so an old
- * daemon-config.json is rewritten once by the reconcile pass (key position
- * preserved). The parser accepts both; this keeps the file self-documenting.
- */
-export function migrateLegacyNotifierKnobs(
-  parsed: Record<string, unknown>
-): Record<string, unknown> {
-  const raw = parsed.notifiers;
-  if (!Array.isArray(raw)) return parsed;
-  let changed = false;
-  const notifiers = raw.map((entry) => {
-    if (!isPlainObject(entry) || entry.priority === undefined || entry.minPriority !== undefined) {
-      return entry;
+/** Every knob an entry type accepts — anything else fails loudly (typos included). */
+const ENTRY_KEYS: Record<NotifierType, readonly string[]> = {
+  log: ['type'],
+  ntfy: ['type', 'minPriority', 'server'],
+  slack: ['type', 'minPriority'],
+};
+
+/** First unknown/removed knob on the entry, or null when every knob is known. */
+function unknownKnobProblem(
+  record: Record<string, unknown>,
+  type: NotifierType,
+  where: string
+): string | null {
+  for (const key of Object.keys(record)) {
+    if (ENTRY_KEYS[type].includes(key)) continue;
+    if (key === 'priority') {
+      return `${where}.priority = ${show(record[key])} (knob removed — use "minPriority")`;
     }
-    const migrated: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(entry)) {
-      migrated[key === 'priority' ? 'minPriority' : key] = value;
-    }
-    changed = true;
-    return migrated;
-  });
-  return changed ? { ...parsed, notifiers } : parsed;
+    return (
+      `${where}.${key} = ${show(record[key])} (unknown knob; expected ` +
+      `${ENTRY_KEYS[type].map((value) => `"${value}"`).join(' or ')})`
+    );
+  }
+  return null;
 }
 
 /**
@@ -126,6 +112,11 @@ export function validateNotifierEntries(
       problems.push(
         `${where}.type = ${show(type)} (unknown notifier type; expected ${typeList()})`
       );
+      continue;
+    }
+    const knobProblem = unknownKnobProblem(record, type as NotifierType, where);
+    if (knobProblem !== null) {
+      problems.push(knobProblem);
       continue;
     }
     let configEntry: NotifierConfigEntry;

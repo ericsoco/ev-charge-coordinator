@@ -7,7 +7,6 @@ import { describe, expect, it } from 'vitest';
 import {
   cloneNotifiers,
   DEFAULT_NOTIFIERS,
-  migrateLegacyNotifierKnobs,
   validateNotifierEntries,
 } from '../../src/notifiers/config.js';
 import { NTFY_DEFAULT_SERVER, parseNtfyEntry } from '../../src/notifiers/ntfy.js';
@@ -49,13 +48,6 @@ describe('validateNotifierEntries', () => {
     });
   });
 
-  it('accepts the deprecated ntfy `priority` knob as a minPriority alias', () => {
-    expect(validateNotifierEntries([{ type: 'ntfy', priority: 'high' }], FILE)).toEqual({
-      value: [{ type: 'ntfy', minPriority: 'high' }],
-      problems: [],
-    });
-  });
-
   const invalids: [string, unknown, RegExp][] = [
     ['a non-array', { type: 'log' }, /must be an array/],
     ['an unknown type', [{ type: 'pigeon' }], /unknown notifier type.*"log".*"ntfy".*"slack"/],
@@ -66,9 +58,19 @@ describe('validateNotifierEntries', () => {
       /expected "low" or "default" or "high"/,
     ],
     [
-      'both minPriority and its deprecated alias',
+      'the removed priority knob (even beside minPriority)',
       [{ type: 'ntfy', minPriority: 'high', priority: 'high' }],
-      /deprecated "priority"/,
+      /knob removed — use "minPriority"/,
+    ],
+    [
+      'the removed priority knob alone',
+      [{ type: 'ntfy', priority: 'high' }],
+      /knob removed — use "minPriority"/,
+    ],
+    [
+      'an unknown (typo\u2019d) knob',
+      [{ type: 'ntfy', minPrioriy: 'high' }],
+      /unknown knob; expected "type" or "minPriority" or "server"/,
     ],
     ['a non-URL ntfy server', [{ type: 'ntfy', server: 'ntfy.sh' }], /must be an http\(s\) URL/],
   ];
@@ -105,29 +107,5 @@ describe('parseNtfyEntry', () => {
     expect(bad.problems).toEqual([
       'cfg: notifiers[0].server = "ftp://x" (must be an http(s) URL)',
     ]);
-  });
-});
-
-describe('migrateLegacyNotifierKnobs', () => {
-  it('renames a bare `priority` knob to `minPriority`, preserving key order', () => {
-    expect(
-      migrateLegacyNotifierKnobs({
-        notifiers: [{ type: 'ntfy', priority: 'high', server: 'https://ntfy.example.com' }],
-      })
-    ).toEqual({
-      notifiers: [{ type: 'ntfy', minPriority: 'high', server: 'https://ntfy.example.com' }],
-    });
-  });
-
-  it('leaves entries alone when minPriority is already set or the knob is absent', () => {
-    const parsed = {
-      notifiers: [{ type: 'ntfy', minPriority: 'low', priority: 'high' }, { type: 'log' }],
-    };
-    expect(migrateLegacyNotifierKnobs(parsed)).toBe(parsed);
-  });
-
-  it('is a no-op without a notifiers array', () => {
-    const parsed = { batterySampleSec: 300 };
-    expect(migrateLegacyNotifierKnobs(parsed)).toBe(parsed);
   });
 });

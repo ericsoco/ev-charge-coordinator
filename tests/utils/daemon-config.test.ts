@@ -283,14 +283,12 @@ describe('notifiers block (P1b notifications, design §3.7)', () => {
     ]);
   });
 
-  it('the deprecated ntfy `priority` knob resolves as a minPriority alias', () => {
+  it('the removed ntfy `priority` knob fails loudly (no alias, no migration)', () => {
     const resolved = resolveDaemonConfig(
-      fixture('{"notifiers": [{"type": "ntfy", "priority": "high", "server": "https://ntfy.example.com"}]}')
+      fixture('{"notifiers": [{"type": "ntfy", "priority": "high"}]}')
     );
-    expect(resolved.problems).toEqual([]);
-    expect(resolved.config?.notifiers).toEqual([
-      { type: 'ntfy', minPriority: 'high', server: 'https://ntfy.example.com' },
-    ]);
+    expect(resolved.config).toBeNull();
+    expect(resolved.problems[0]).toMatch(/knob removed — use "minPriority"/);
   });
 
   it('ntfy defaults (no priority/server) resolve to the bare entry', () => {
@@ -356,23 +354,17 @@ describe('notifiers block (P1b notifications, design §3.7)', () => {
     expect(parsed.evSampleIdleSec).toBe(60);
   });
 
-  it('reconcile rewrites the deprecated notifiers `priority` knob to `minPriority`', () => {
+  it('a file with the removed `priority` knob is refused and byte-untouched by reconcile', () => {
     const target = path.join(
       fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-daemon-ensure-')),
       'daemon-config.json'
     );
     dirs.push(path.dirname(target));
-    fs.writeFileSync(
-      target,
-      '{"notifiers": [{"type": "ntfy", "priority": "high", "server": "https://ntfy.example.com"}]}'
-    );
+    const raw = '{"notifiers": [{"type": "ntfy", "priority": "high"}]}';
+    fs.writeFileSync(target, raw);
 
-    expect(ensureDaemonConfigFile(target)).toBe('updated');
-    const parsed = JSON.parse(fs.readFileSync(target, 'utf8'));
-    expect(parsed.notifiers).toEqual([
-      { type: 'ntfy', minPriority: 'high', server: 'https://ntfy.example.com' },
-    ]);
-    expect(ensureDaemonConfigFile(target)).toBe('exists'); // byte-stable after
+    expect(ensureDaemonConfigFile(target)).toBe('exists'); // invalid → no rewrite
+    expect(fs.readFileSync(target, 'utf8')).toBe(raw);
   });
 });
 
