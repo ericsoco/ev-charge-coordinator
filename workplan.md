@@ -267,7 +267,7 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
-### 2026-11-30 — `config:open` / `daemon-config:open` npm scripts (branch `chore/config-open-scripts`)
+### 2026-11-30 — `config:open` / `daemon-config:open` npm scripts (branch `chore/config-open-scripts`, PR #98)
 
 Closes the TODO.md item "Add convenience npm script to open config /
 daemon-config json files in an editor" (TODO.md left untouched — user checks
