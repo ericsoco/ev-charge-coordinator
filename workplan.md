@@ -267,6 +267,32 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-11-30 — README-agent diff cleanup: detail migrated to docs/; README-agent retired (branch `docs/readme-agent-migration`, PR #97)
+
+Diffs `docs/README-agent.md` (2026.11.23 pre-rewrite backup) against the
+user-rewritten README (based on `docs/readme-moar-cleanup`) and relocates every
+omitted detail; README stays high-level install/use/develop per the new
+AGENTS.md standing note. Where it landed: **`docs/tesla.md`** (new —
+registration-vs-signin 412 gate, virtual-key pairing deep reference incl. the
+three gates + options table, recreated-app recovery/rotation, VCP proxy
+operation) and **`docs/daemon.md`** (new — launchd runbook, keeping the Mac
+awake, verify/operate, caveats) hold the how-to/runbook depth;
+**`docs/design.md`** absorbs behavior spec into existing sections (§3.1 startup
+check, §3.3 geofence decline, §3.4 session-monitor spec + sleep/wake note,
+§3.6.1 efficiency rule, §3.6.2 weather reserve, §3.6.4 re-targeting mechanics,
+§3.7 priority/throttle) + **new §3.10 charging ownership + scheduled
+charging**; knob defaults link the README `### Daemon configuration` table
+rather than duplicating it. README gains only cross-links + the one-line
+Tailscale caveat (user-approved). Deleted `docs/README-agent.md` +
+`docs/tmp-README-notes.md`. Accuracy fixes in the move: the buffer-stop
+contradiction resolved (unmanaged episodes are never stopped — 2026-11-14
+ownership rule per `sessionMonitor.ts`, superseding "regardless of who
+started"); `caffeinate -is` → `caffeinate -s` (launcher reality);
+`DEPARTURE_LOOKBACK_MIN` documented attribution-only. Coordination: the
+pending TODO "daemon-config.md" item should link design.md §3.10 for
+`scheduledCharging` semantics (do not re-copy); README Development-section
+trim remains a future pass. Gate `npm run check` green (web 150/150).
+
 ### 2026-11-29 — notifiers: drop the `priority`-knob migration; strict entry-knob validation (branch `notify/signal-reduction`)
 
 Follow-up to the 2026-11-28 push-noise work (same PR #96): the user is the
