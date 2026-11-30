@@ -55,7 +55,7 @@ _PROXY_TOKEN = os.environ.get("FRANKLIN_PROXY_TOKEN")
 if not _PROXY_TOKEN:
     print(
         "Error: FRANKLIN_PROXY_TOKEN is not set.\n"
-        "  Start the proxy through the CLI (npm start), or pass one explicitly:\n"
+        "  Start the proxy through the CLI (npm run start), or pass one explicitly:\n"
         "    FRANKLIN_PROXY_TOKEN=$(openssl rand -hex 32) python3 python/franklin_proxy.py",
         file=sys.stderr,
     )

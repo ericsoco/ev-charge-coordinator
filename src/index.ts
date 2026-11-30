@@ -62,7 +62,7 @@ const session = createSession();
 
 /**
  * Print a subcommand's help from its Commander definition, so the REPL shows
- * exactly what `node dist/index.js <command> --help` prints and the option
+ * exactly what `npm run <command> -- --help` prints and the option
  * descriptions live in one place. helpInformation() renders without exiting,
  * unlike Commander's own --help option. With a subcommand name, prints that
  * subcommand's help (e.g. printCommandHelp('notify', 'set')). Returns false

@@ -33,7 +33,9 @@ npm run dev:web       # Vite dev server for web/ (proxies /api → 127.0.0.1:300
 npm run check:web     # web/ workspace: vite build + svelte-check + its unit tests
 npm run config:open   # open ~/.ev-charge-coordinator/config.json in the default editor
 npm run daemon-config:open  # open ~/.ev-charge-coordinator/daemon-config.json
-npm start             # Run compiled version
+npm run start         # Run the interactive CLI (compiled)
+npm run <command>     # One-shot CLI commands (npm run daemon, npm run status, …);
+                      # flags/args go after ' -- ' (npm run charge-from-battery -- --dry-run)
 python3 -m venv .venv && .venv/bin/pip install -r python/requirements.txt  # Python deps
 ```
 

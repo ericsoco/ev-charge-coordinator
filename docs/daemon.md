@@ -5,11 +5,22 @@ section: launchd lifecycle, keep-awake behavior, verification commands, and
 operational caveats. Runtime behavior of the decision engine, session monitor,
 and re-targeting lives in [design.md](./design.md).
 
-## `daemon` vs `start --daemon`
+## Ways to run the daemon
 
-`evcc daemon` is the long-running background collector and decision engine.
-`start --daemon` (see the README CLI reference) is the separate "stay resident"
-mode that keeps the interactive services running.
+`daemon` is the long-running collector and decision engine, with three run
+modes (flags after ` -- ` when invoked via npm):
+
+- **foreground** — `npm run daemon`; logs print in the Terminal, Ctrl-C stops.
+- **background** — `npm run daemon -- --bkgd`; the same daemon detached from
+  the Terminal, logging to `daemon.log`/`daemon.err.log` so `daemon logs`
+  observes it like any other mode. Stop it with `npm run daemon -- stop`.
+- **Login Item** — `npm run daemon -- install`; runs under launchd at every
+  login (see below).
+
+All modes take the same single-instance lock (`daemon.lock`): only one daemon
+runs at a time, and `npm run daemon -- stop` stops whichever is running — the
+launchd agent is booted out first (KeepAlive would resurrect a merely-signaled
+launchd daemon), then any lock-holding process is signaled.
 
 ## Run at login (macOS launchd)
 
@@ -17,11 +28,11 @@ To keep the daemon running without an open terminal, install it as a per-user
 **LaunchAgent**:
 
 ```bash
-node dist/index.js daemon install           # build + render launcher & plist + bootstrap into your gui domain
-node dist/index.js daemon install --dry-run # show exactly what it would do; changes nothing
-node dist/index.js daemon stop              # bootout only — the agent stays installed
-node dist/index.js daemon restart           # stop (if loaded) + bootstrap the installed plist; no file changes
-node dist/index.js daemon uninstall         # bootout + remove the plist (keeps store, logs, credentials)
+npm run daemon -- install           # build + render launcher & plist + bootstrap into your gui domain
+npm run daemon -- install --dry-run # show exactly what it would do; changes nothing
+npm run daemon -- stop              # stop the daemon (launchd bootout; agent stays installed) and any --bkgd run
+npm run daemon -- restart           # stop (if loaded) + bootstrap the installed plist; no file changes
+npm run daemon -- uninstall         # bootout + remove the plist (keeps store, logs, credentials)
 ```
 
 These wrap `scripts/install-daemon.sh` / `scripts/uninstall-daemon.sh` — the
@@ -65,10 +76,10 @@ Label `com.transmote.ev-charge-coordinator.daemon`:
 
 ```bash
 launchctl print gui/$(id -u)/com.transmote.ev-charge-coordinator.daemon | grep -E $'^\t(state|pid) ='
-node dist/index.js daemon logs     # print recent daemon.log lines (--follow to stream, --err for daemon.err.log)
+npm run daemon -- logs     # print recent daemon.log lines (--follow to stream, --err for daemon.err.log)
 launchctl kickstart -k gui/$(id -u)/com.transmote.ev-charge-coordinator.daemon  # restart in place
 launchctl bootout gui/$(id -u)/com.transmote.ev-charge-coordinator.daemon       # stop (until reinstall/login)
-node dist/index.js status                                                       # daemon + store summary
+npm run status                                                       # daemon + store summary
 ```
 
 The tab-anchored grep selects only the job-level lines: `launchctl print`
@@ -90,7 +101,7 @@ each with its own deeper-indented `state = active`.
   [Keeping the Mac awake](#keeping-the-mac-awake) above.
 - **Logs:** launchd does not rotate them; the daemon logs sparsely — truncate
   with `: > ~/.ev-charge-coordinator/logs/daemon.log`.
-- **`exit` interplay:** `node dist/index.js exit` stops the Franklin proxy the
+- **`exit` interplay:** `npm run exit` stops the Franklin proxy the
   daemon owns; the next battery tick re-attaches (respawning it if needed) and
   re-authenticates, so sampling self-heals. The daemon itself keeps running.
 - **Weather** collects only after `set-home-location` has stored the home
