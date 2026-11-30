@@ -53,6 +53,10 @@ export interface LifecycleDeps {
 
 const SCRIPTS_DIR = fileURLToPath(new URL('../../scripts/', import.meta.url));
 
+/** Log file names shared by the --bkgd spawn, showLogs, and the foreground tee. */
+const DAEMON_LOG_FILE = 'daemon.log';
+const DAEMON_ERR_LOG_FILE = 'daemon.err.log';
+
 const defaultExec: ExecFn = (command, options) => {
   const result = spawnSync(command[0], command.slice(1), {
     encoding: 'utf8',
@@ -223,8 +227,8 @@ export function backgroundDaemonProblem(deps: BackgroundDeps = {}): string | nul
 export function spawnBackgroundDaemon(forwardArgs: string[], deps: BackgroundDeps = {}): number {
   const logsDir = deps.logsDir ?? path.join(getConfigDir(), 'logs');
   fs.mkdirSync(logsDir, { recursive: true, mode: 0o700 });
-  const out = fs.openSync(path.join(logsDir, 'daemon.log'), 'a');
-  const errFd = fs.openSync(path.join(logsDir, 'daemon.err.log'), 'a');
+  const out = fs.openSync(path.join(logsDir, DAEMON_LOG_FILE), 'a');
+  const errFd = fs.openSync(path.join(logsDir, DAEMON_ERR_LOG_FILE), 'a');
   const child = (deps.spawn ?? defaultSpawn)(
     deps.execPath ?? process.execPath,
     [deps.entry ?? process.argv[1], 'daemon', ...forwardArgs],
@@ -236,6 +240,80 @@ export function spawnBackgroundDaemon(forwardArgs: string[], deps: BackgroundDep
   child.unref();
   if (typeof child.pid !== 'number') throw new Error('could not spawn the background daemon');
   return child.pid;
+}
+
+export interface TeeDeps {
+  /** Default: `<config-dir>/logs`; tests pass temp dirs. */
+  logsDir?: string;
+}
+
+/**
+ * True when `fd` already writes to `file` (same device + inode). The --bkgd
+ * child and the launchd job inherit the log files as their stdio, so their
+ * streams must not be teed into the same files again — every line would land
+ * twice.
+ */
+export function fdReachesFile(fd: number, file: string): boolean {
+  try {
+    const source = fs.fstatSync(fd);
+    const target = fs.statSync(file);
+    return source.dev === target.dev && source.ino === target.ino;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Make the foreground daemon write where every other mode already does:
+ * wrap stdout/stderr so each chunk is also appended to daemon.log /
+ * daemon.err.log, unless that stream already is the file (fdReachesFile).
+ * Appends are synchronous (fs.writeSync), so nothing is lost on exit.
+ *
+ * Returns a problem message for the caller to print, or null when clean.
+ * A setup failure on one stream does not stop the other; a runtime write
+ * error stops that stream's tee — best-effort, the daemon never dies over logs.
+ */
+export function teeForegroundToLogs(deps: TeeDeps = {}): string | null {
+  const logsDir = deps.logsDir ?? path.join(getConfigDir(), 'logs');
+  try {
+    fs.mkdirSync(logsDir, { recursive: true, mode: 0o700 });
+  } catch (error) {
+    return `could not create ${logsDir}: ${error instanceof Error ? error.message : String(error)}`;
+  }
+  const problems = [
+    teeStream(process.stdout, process.stdout.fd, path.join(logsDir, DAEMON_LOG_FILE)),
+    teeStream(process.stderr, process.stderr.fd, path.join(logsDir, DAEMON_ERR_LOG_FILE)),
+  ].filter((problem): problem is string => problem !== null);
+  return problems.length > 0 ? problems.join('; ') : null;
+}
+
+/** Wrap `stream.write` so every chunk it emits is also appended to `file`. */
+function teeStream(stream: NodeJS.WriteStream, fd: number, file: string): string | null {
+  if (fdReachesFile(fd, file)) return null;
+  let target: number;
+  try {
+    target = fs.openSync(file, 'a');
+  } catch (error) {
+    return `could not append to ${file}: ${error instanceof Error ? error.message : String(error)}`;
+  }
+  const original = stream.write.bind(stream) as (...args: unknown[]) => boolean;
+  let teeing = true;
+  stream.write = ((chunk: unknown, encoding?: unknown, callback?: unknown): boolean => {
+    if (teeing) {
+      try {
+        if (typeof chunk === 'string') {
+          const charset = typeof encoding === 'string' ? (encoding as BufferEncoding) : 'utf8';
+          fs.writeSync(target, Buffer.from(chunk, charset));
+        } else if (chunk instanceof Uint8Array) {
+          fs.writeSync(target, chunk);
+        }
+      } catch {
+        teeing = false; // stop teeing this stream; the daemon must not die over logs
+      }
+    }
+    return original(chunk, encoding, callback);
+  }) as typeof stream.write;
+  return null;
 }
 
 export interface BackgroundStopDeps {
@@ -300,7 +378,7 @@ export function showLogs(deps: ShowLogsDeps = {}): LifecycleResult {
   if (!fs.existsSync(logsDir)) {
     return { ok: false, message: `${logsDir} not found — run \`evcc daemon install\` first.` };
   }
-  const wanted = deps.err ? ['daemon.log', 'daemon.err.log'] : ['daemon.log'];
+  const wanted = deps.err ? [DAEMON_LOG_FILE, DAEMON_ERR_LOG_FILE] : [DAEMON_LOG_FILE];
   const files = wanted
     .map((name) => path.join(logsDir, name))
     .filter((file) => fs.existsSync(file));
