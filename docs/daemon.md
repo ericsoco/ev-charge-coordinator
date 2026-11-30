@@ -10,7 +10,9 @@ and re-targeting lives in [design.md](./design.md).
 `daemon` is the long-running collector and decision engine, with three run
 modes (flags after ` -- ` when invoked via npm):
 
-- **foreground** — `npm run daemon`; logs print in the Terminal, Ctrl-C stops.
+- **foreground** — `npm run daemon`; logs print in the Terminal and are
+  appended to `daemon.log`/`daemon.err.log` (the same files the other modes
+  write), Ctrl-C stops.
 - **background** — `npm run daemon -- --bkgd`; the same daemon detached from
   the Terminal, logging to `daemon.log`/`daemon.err.log` so `daemon logs`
   observes it like any other mode. Stop it with `npm run daemon -- stop`.
