@@ -267,6 +267,34 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-11-30 (4) — daemon: foreground output teed into daemon.log / daemon.err.log (branch `docs/daemon-todo-cleanup`)
+
+Closes docs/TODO.md "daemon should write to daemon.log / .err.log in
+foreground mode also": the foreground run printed to the Terminal only,
+while `--bkgd`/launchd already wrote the log files through stdio redirection.
+
+- **`daemonLifecycle.ts`** — `teeForegroundToLogs()` wraps
+  `process.stdout.write`/`process.stderr.write` so every chunk is also
+  `fs.writeSync`'d (synchronous: nothing lost on exit) to `logs/daemon.log`
+  and `daemon.err.log`. Per-stream `fdReachesFile()` (dev+ino) skips a
+  stream that already is the file — the `--bkgd` child and the launchd job —
+  so no line ever lands twice. One stream failing to open doesn't stop the
+  other; a runtime write error disables that tee, never the daemon. The two
+  log-file names are now shared consts (spawn/showLogs/tee).
+- **`daemon.ts`** — tee installed beside `installConsoleTimestamps()` in the
+  foreground action, covering `--once` and continuous runs; the `--bkgd`
+  parent returns before it. Setup problems print via `paint.error`.
+- **Tests** — fd identity (true/false cases), tee writes string + Buffer
+  chunks to both files, missing logs dir created, per-stream open failure
+  keeps the other stream alive, failed setup patches nothing.
+- **Docs** — README command table + run section, docs/daemon.md modes; the
+  TODO item ticked (AGENTS.md leaves that file to the human — this was
+  flagged and approved in the task's plan; revert that hunk if you'd rather
+  tick it yourself).
+- **Verified** — `npm run check` green; built-output smokes: Terminal case
+  appends both files, stdio-already-the-file case writes each line exactly
+  once.
+
 ### 2026-11-30 (3) — CLI invocations normalized to `npm run <command> -- <flags>`; `start --daemon` → `daemon --bkgd` (branch `feat/daemon-bkgd-npm-run-normalization`, PR #99)
 
 Two TODO.md items done (human-maintained file left untouched — user ticks):
