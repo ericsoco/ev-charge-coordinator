@@ -263,9 +263,214 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
 - iOS PWA push constraints — same family as the ntfy iOS caveat; verify before
   promising parity.
 
+## D3 migration — evaluation + plan (2026-11-30; NOT started — sequencing: before P2 step 6)
+
+> Written 2026-11-30 at the user's request: an evaluation of switching the web app's
+> charting from ECharts to D3, plus a phased migration plan. The user intends to
+> delegate execution to subagents using the **Kickoff prompt** at the end of this
+> section — tee it up in a later pass; nothing here has been executed yet.
+> Do not start this work without the user re-confirming (it supersedes nothing in
+> P2 until then).
+
+### Why (user's rationale, 2026-11-30)
+
+ECharts may not have been the best choice on three axes: **flexibility/customizability**,
+**bundle size**, and **animation**. The workplan log backs the first point — a trail of
+ECharts fights: `convertFromPixel` NaN in v6 (cursor-anchor zoom silently broken),
+no `{coords}` markLine item form, `customValues` tick hacks to defeat nice-tick
+interleave, zrender-level listener workarounds, `dataZoom` batch payload parsing.
+
+### Current-state facts (verified 2026-11-30)
+
+- ECharts 6.1 is seamed into exactly two files: `web/src/pages/bsocChartView.ts`
+  (385 lines, sole runtime import, implements the `ChartHandle` interface) and
+  `web/src/pages/bsocChart.ts` (639 lines pure; only `buildBsocOption` ~130 lines is
+  ECharts-shaped — window math, tick ladder, readout, gap detection are
+  renderer-agnostic). `Then.svelte` talks only to `ChartHandle`; `then.test.ts`
+  mocks the view. **This seam contains the migration blast radius.**
+- Built bundle: 648 kB raw / 218 kB gz (`web/dist/assets/index-*.js`).
+- ECharts' share of that: **est. ~130–180 kB gz** (charts-research: 359 kB full, ~half
+  via `echarts/core`) — *must be measured in Phase A; the estimate is the go/no-go basis*.
+- D3 subset we'd actually ship (`d3-scale` 17.2 kB gz, `d3-shape` 8.3, `d3-zoom` 17.2,
+  plus `d3-selection`, `d3-transition`, `d3-axis`, `d3-array`): **est. ~40–60 kB gz**
+  (Bundlephobia, 2026-11-30). Realistic saving: **~100 kB gz ≈ 40–50% of the bundle**.
+- Tests: `web/tests/bsoc.test.ts` (835 lines) pins pure logic (~600 lines survive
+  untouched; the `buildBsocOption` block ~226 lines needs retargeting to the spec).
+
+### Pros / cons of switching
+
+**Pros**
+1. **Control/customizability** — every ECharts fight becomes code we own; the custom
+   tick ladder, cursor rule, dashed gap extensions, and nested session bands stop
+   negotiating with an opinionated API.
+2. **Testability** — canvas-only today means jsdom never inits the chart
+   (`createChart` returns null; the view has never been unit-tested; behavior is
+   verified via throwaway headless-Chrome scripts). An SVG renderer is DOM → jsdom-
+   testable (avoid `getBBox`, which jsdom lacks — pass measured sizes in).
+3. **Theming/animation** — SVG is CSS-styleable (fits the `currentColor` theme
+   pattern); the 1 s eased window transition is already hand-rolled
+   (`startTransition` in `sessionsSelector.ts`, reusable as-is); the future weather-bar
+   0.5 s fade becomes a CSS transition.
+4. **Upcoming custom charts are D3's home turf** — P2 step 6's system-monitor ±kWh
+   area chart (centered zero line) and weather bar (irradiance gradient, icon layer,
+   zoom-dependent thinning, fade) are bespoke composites; in ECharts each needs
+   custom-series/render-API fights.
+5. **Simpler debugging** — real DOM/SVG in devtools vs zrender's canvas abstraction.
+
+**Cons / costs**
+1. **D3 is not a chart library** — we own axes (hard part already exists:
+   `xTicksMs`/`xTickStepMs`), hit-testing, resize; the 385-line view becomes ~450–600
+   lines of owned code. (Legend is already static HTML; tooltip already removed in
+   favor of the static readout.)
+2. **Gesture parity is the real risk** — ECharts `dataZoom` gives pinch + mouse-drag
+   free. With D3: either (a) `d3-zoom`, whose default wheel semantics don't match our
+   direction-aware rule (vertical = cursor-anchored zoom, horizontal = scrub) so it
+   needs heavy customization anyway, or (b) keep the tested pure
+   `classifyWheel`/`zoomAt`/`panBy` and hand-roll two-pointer pinch (~100–150 lines).
+   **Plan recommends (b).** Device feel is step-9 QA risk regardless.
+3. **Renderer decision** — canvas keeps perf characteristics but loses jsdom
+   testability and we own the render loop + DPR + hit-tests; **SVG + per-pixel
+   min/max decimation** (recommended) keeps paths at ~2×width points and gains
+   testability, but we write the decimation (ECharts' `sampling: 'lttb'` came free)
+   and must watch 1-year-zoom density after step 8's history work.
+4. **`buildBsocOption` + its ~226 test lines get rewritten** (as a spec builder).
+5. **Animation is a weak argument *for* switching** — most ECharts animations are
+   already disabled and the one transition that matters is already hand-rolled.
+6. **ECharts strengths given up:** declarative docs, free pinch/drag, free series
+   transitions, built-in large-data sampling.
+
+**Alternatives acknowledged:** `docs/charts-research.md` originally recommended
+**uPlot** (21 kB gz, MIT) — captures most of the bundle win with less code than D3,
+but less customizability for step 6's bespoke charts and its own zoom semantics still
+need adapting. **If bundle size alone were the goal, uPlot is cheaper; D3 is the pick
+because customizability is the primary goal** (user's framing, 2026-11-30).
+
+**Verdict: switch — well-timed** because (a) the view seam contains the blast radius,
+(b) two bespoke charts are coming where ECharts fights us, (c) it likely halves the JS
+bundle. Main costs: gesture-polish risk and ~4–5 days. **Sequence before P2 step 6** so
+the system-monitor/weather chart is built once, natively.
+
+### Phases (A–E; ~4–5 days total; Phase B independently shippable)
+
+**Phase A — spike & measurement (½ day, no product code)**
+1. Measure ECharts' actual share of `web/dist` (vite build with the chart module
+   stubbed out, or rollup output analysis) — turns the ~100 kB estimate into a fact.
+2. D3 prototype on a scratch branch: one line series + time scale + custom ticks +
+   wheel zoom on SVG, importing only the modules we'd ship; measure gzipped delta.
+3. Decide: SVG (recommended) vs canvas; gesture strategy — hand-rolled pinch over
+   existing `classifyWheel` (recommended) vs `d3-zoom` with custom wheel filter; and
+   the decimation approach (per-pixel min/max buckets recommended).
+4. **Go/no-go** against measured numbers. If no-go: stop, record findings here.
+
+**Phase B — renderer-agnostic spec extraction (½–1 day; ECharts still shipping)**
+- Refactor `buildBsocOption` → pure `buildBsocSpec(...)` returning a renderer-neutral
+  scene description (series points + gap segments, tick positions/labels, session
+  lines/bands, colors, window) + thin `specToEcharts(spec)` adapter.
+- Retarget the `buildBsocOption` test block to pin the spec (semantics unchanged;
+  ECharts keeps rendering). Independently shippable; de-risks everything after.
+
+**Phase C — D3 view behind `ChartHandle` (1.5–2.5 days; branch not yet wired)**
+- New `bsocChartView.ts` consuming the spec: `d3-scale` (time + linear),
+  `d3-shape` line/area, SVG axes from spec ticks, session bands/markers, cursor rule
+  + intersection dots, hover/touch readout wiring, `ResizeObserver` → `resize()`,
+  `dispose()` teardown.
+- Keep the `ChartHandle` surface unchanged (`setSpec`/`applyWindow`/`animateTo`/
+  `onDataZoom`/`onPointerMove`/`pixelToTs`/`width`/`resize`/`dispose`) so
+  `Then.svelte` needs only an import/type touch.
+- Gestures: reuse `classifyWheel`/`zoomAt`/`panBy`/`zoomFactorFor`/`panMsFor`
+  verbatim; add drag-scrub + two-pointer pinch against `pixelToTs`; enforce the 2 h–1 y
+  clamp; keep the capture-phase `preventDefault` guard already in `Then.svelte`.
+- Keep `startTransition` for `animateTo` (reduced-motion path already handled).
+- **Parity checklist (each item acceptance-tested):** dual lines + null-gap breaks +
+  dashed edge extensions; nested session outer/inner bands; session edge-line
+  visibility rule; custom x calendar ticks + 0–100 % y ticks with edge margins;
+  direction-aware wheel zoom/scrub with cursor anchor; pinch/drag; series toggle
+  flags; static legend/readout row; lazy-refetch event flow; resize; no dispose leaks.
+
+**Phase D — swap + test migration (1 day)**
+- Wire `Then.svelte` to the D3 view; port `then.test.ts`'s mock shape if the handle
+  signature changed.
+- Port the spec tests; **add new jsdom render tests** for what was previously
+  untestable (SVG structure, tick placement, band geometry — no `getBBox`).
+- Re-run the headless-Chrome interaction suite from the step-4 log (wheel/zoom/
+  cursor-anchor/refetch checks).
+
+**Phase E — remove ECharts + housekeeping (½ day)**
+- `npm uninstall echarts` in `web/`; add the D3 module set.
+- Update `NOTICE` (drop Apache ECharts entry; add D3 — ISC license), the AGENTS.md
+  web/ bullet, `docs/charts-research.md` addendum with measured before/after sizes,
+  and a workplan Log entry. **Do not touch `docs/TODO.md`** (user-maintained — leave
+  the "Consider dropping echarts in favor of d3?" item to the user).
+- Gate: `npm run check` green; record final bundle size; note perf/feel items for
+  step-9 device QA.
+
+### Risks to watch
+
+- **Touch gesture feel** (pinch inertia/anchoring) is the least testable part —
+  budget real-device time in step 9 regardless.
+- **1-year zoom density** after step 8's history work — decimation strategy must be
+  decided in Phase A, not discovered in QA.
+- **Sequencing:** do this **before P2 step 6** — after that chart lands in ECharts,
+  migration cost roughly doubles.
+
+### Kickoff prompt (for delegating execution to subagents)
+
+> Copy everything inside the quote block below as the starting prompt for a fresh
+> agent/subagent session. It assumes the evaluation above lives in this file.
+
+```
+You are executing the ECharts → D3 migration planned in workplan.md ("D3 migration —
+evaluation + plan" section, dated 2026-11-30). Read that section FIRST — it is the
+spec: current-state facts, pros/cons, phases A–E, parity checklist, and risks. Also
+read docs/charts-research.md (original library research) and skim workplan.md's P2
+step-4/5 log entries for the ECharts friction history and the headless-Chrome
+verification approach used previously.
+
+Repo: /Users/ericsoco/Documents/lab/code/ev-charge-coordinator (git workflow: one
+local branch per work item, local commits for logical chunks, never push to remote).
+
+Your job: run Phase A (spike & measurement) and report back with a go/no-go
+recommendation. Do NOT proceed to Phase B without the user's explicit go.
+
+Phase A steps:
+1. Measure ECharts' actual gzipped share of web/dist (e.g. build with
+   web/src/pages/bsocChartView.ts stubbed out, diff the gzip sizes; or use rollup
+   output analysis). Report exact numbers.
+2. Build a throwaway D3 prototype (scratch branch or /tmp — do not land product
+   code): one SVG line series with a d3-scale time axis, our custom tick approach
+   (mirror web/src/pages/bsocChart.ts xTicksMs), and cursor-anchored wheel zoom.
+   Import ONLY the modules the real migration would ship (d3-scale, d3-shape,
+   d3-selection, d3-axis, d3-transition, d3-zoom or hand-rolled pinch — decide).
+   Report the gzipped bundle delta vs today's 218 kB gz.
+3. Confirm or revise the three Phase-A decisions recorded in the plan: SVG +
+   per-pixel min/max decimation (recommended), hand-rolled pinch over existing
+   classifyWheel (recommended), and the decimation approach for 1-year zoom density.
+4. Update the plan section in workplan.md with measured numbers + your
+   recommendation, commit locally, and stop for user review.
+
+Constraints: run `npm run check` before any commit that lands; keep inline comments
+succinct; do not edit docs/TODO.md; do not touch P2 step 6; if any measured number
+contradicts the plan's estimates materially (±30 kB gz), flag it prominently rather
+than glossing.
+
+Parallelization note for the delegating user: Phase A steps 1 and 2 are independent
+and can run as two parallel subagents; step 3 depends on both. Phase B can start in
+parallel with the user's go/no-go review only if the user opts in (it is
+ECharts-preserving and independently shippable). Phases C→E are strictly sequential.
+```
+
 ## Log
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
+
+### 2026-11-30 (5) — D3 migration evaluation + plan written (branch `docs/d3-migration-plan`)
+
+Planned-only, no code. Added the **"D3 migration — evaluation + plan"** section
+(above): pros/cons of ECharts → D3, bundle estimates (218 kB gz today; ECharts share
+est. ~130–180 kB; D3 subset est. ~40–60 kB), phases A–E (~4–5 days, Phase B
+independently shippable), parity checklist, risks, and a **kickoff prompt** for
+delegating execution to subagents — user will tee up execution in a later pass.
+Sequencing decision: run **before P2 step 6**. No gate run needed (docs only).
 
 ### 2026-11-30 (4) — daemon: foreground output teed into daemon.log / daemon.err.log (branch `docs/daemon-todo-cleanup`)
 
