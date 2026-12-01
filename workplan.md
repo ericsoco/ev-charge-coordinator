@@ -263,7 +263,7 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
 - iOS PWA push constraints — same family as the ntfy iOS caveat; verify before
   promising parity.
 
-## D3 migration — evaluation + plan (2026-11-30; NOT started — sequencing: before P2 step 6)
+## D3 migration — evaluation + plan (2026-11-30; Phase A measured 2026-12-01 — GO recommended, awaiting user go for Phase B; sequencing: before P2 step 6)
 
 > Written 2026-11-30 at the user's request: an evaluation of switching the web app's
 > charting from ECharts to D3, plus a phased migration plan. The user intends to
@@ -404,6 +404,67 @@ the system-monitor/weather chart is built once, natively.
 - Gate: `npm run check` green; record final bundle size; note perf/feel items for
   step-9 device QA.
 
+### Phase A results (measured 2026-12-01; branches `spike/d3-phase-a` + `docs/d3-phase-a-results`)
+
+**Bundle measurements** (vite production build, `gzip -9` over `web/dist/assets/index-*.js`):
+
+| Build | raw | gz |
+|---|---|---|
+| Baseline (`main`) | 648,761 | 218,033 |
+| All `echarts/*` aliased to a stub, rest unchanged | 120,753 | 42,419 |
+| **ECharts' share (diff)** | **528,008** | **175,614 = 80.5 % of the bundle** |
+| D3 spike (`d3-scale/shape/selection/axis`, ECharts out) | 185,082 | 63,068 |
+| Spike + `d3-zoom` + `d3-transition` (rejected alternative, measured) | 212,981 | 71,831 |
+
+- ⚠️ **Flagged deviation (favorable):** the plan estimated a realistic saving of
+  ~100 kB gz (40–50 %); measured is **−154,965 gz = −71 %** (218,033 → 63,068) —
+  **55 kB gz better than the estimate**, beyond the ±30 kB materiality threshold.
+  Cause: ECharts sat at the top of its estimate (175.6 kB vs 130–180) while the
+  D3 module set came in far below its estimate (20.6 kB gz for the four modules +
+  the view-code swap vs the 40–60 kB estimate). Baseline reproduced the plan's
+  648 kB raw / 218 kB gz exactly.
+
+**Spike** (`spike/d3-phase-a`, throwaway — **not for landing**): `bsocChartView.ts`
+rewritten over the four d3 modules only — dual SVG line paths (null-breaks via
+`.defined()`), the real `xTicksMs`/`formatXTick` calendar ticks through
+`axisBottom.tickValues`, 0–100 % y ticks, `pixelToTs` = `scale.invert` (so
+cursor-anchored wheel zoom works through `Then.svelte`'s unchanged
+`classifyWheel`/`zoomAt`/`panBy` path), `animateTo` on the existing hand-rolled
+`startTransition`. `npm run check` green on the spike: root **1184 passed /
+2 skipped**, web **152/152** (incl. 2 new spike tests: SVG/tick render +
+cursor-anchor holds across a zoom), svelte-check 0/0. Out of spike scope (Phase C
+parity items): session bands/edge lines, dashed EV-gap segments, cursor rule +
+intersection dots, touch readout, pinch/drag gestures.
+
+**Decisions (Phase A step 3):**
+1. **SVG — confirmed** (renders and unit-tests in jsdom, impossible with canvas
+   ECharts). **Per-pixel min/max decimation — revised to "not needed yet":**
+   `fetchSeries` never sends `bucket`, so the server auto-buckets every window to
+   ≤400 points (`AUTO_MAX_POINTS`; a 1-year window arrives as ~365 daily
+   points/series), and today's ECharts option never used `sampling` either —
+   parity needs no client decimation. Keep per-pixel min/max as the named
+   contingency **only if step 8 raises `AUTO_MAX_POINTS` or the client starts
+   sending explicit buckets**; it remains the recommended approach then (O(n),
+   preserves spikes).
+2. **Hand-rolled pinch over `d3-zoom` — confirmed**, but not for size reasons:
+   `d3-zoom`+`d3-transition` measured only +8.8 kB gz. The architectural reasons
+   hold: d3-zoom's default wheel semantics don't match the direction-aware
+   vertical-zoom/horizontal-scrub rule (a custom filter either way), it would
+   duplicate window state `Then.svelte` already owns, and `d3-transition` is
+   redundant with the hand-rolled `startTransition` the spike reused verbatim.
+   The wheel path already lives renderer-agnostically in `Then.svelte` — the
+   spike needed zero changes there.
+3. **1-year zoom density — resolved:** bounded server-side at ≤400 points/series
+   regardless of history depth; the risk reduces to "step 8 must not raise
+   `AUTO_MAX_POINTS` without re-checking SVG render cost."
+
+**Recommendation: GO.** ECharts is 80.5 % of the bundle (175.6 kB gz); the
+measured D3 replacement lands the whole app at **63 kB gz (−71 %)**, the seam
+held in the spike with `ChartHandle`/`Then.svelte` untouched, and the jsdom
+tests prove the testability argument. Touch pinch/drag feel remains the step-9
+device-QA risk as planned. Phase B (spec extraction, ECharts still shipping) can
+start on the user's explicit go.
+
 ### Risks to watch
 
 - **Touch gesture feel** (pinch inertia/anchoring) is the least testable part —
@@ -462,6 +523,32 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 ## Log
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
+
+### 2026-12-01 (1) — D3 migration Phase A: spike + measurements, GO recommended
+
+Branches: `docs/d3-phase-a-results` (this docs commit) + `spike/d3-phase-a`
+(throwaway prototype + measurement configs — **not for landing**). Phase A only;
+Phase B not started (awaiting the user's explicit go).
+
+- **Measured** (vite build, gzip -9): baseline 648,761 raw / 218,033 gz;
+  echarts aliased out 120,753 / 42,419 → **ECharts share = 528,008 raw /
+  175,614 gz (80.5 % of the bundle)**; D3 spike 185,082 / 63,068 →
+  **−154,965 gz (−71 %) vs baseline**; spike + `d3-zoom` + `d3-transition`
+  (rejected alternative) 71,831 gz (+8.8 kB).
+- ⚠️ Saving is **55 kB gz better** than the plan's ~100 kB estimate (outside the
+  ±30 kB flag threshold, favorable): ECharts landed at the top of its estimate
+  while the d3 module set landed far under its 40–60 kB estimate.
+- **Spike:** `bsocChartView.ts` over `d3-scale`/`d3-shape`/`d3-selection`/
+  `d3-axis` only — SVG lines, real `xTicksMs` ticks, `pixelToTs` invert,
+  `animateTo` via existing `startTransition`; wheel path in `Then.svelte`
+  untouched. Gate green: root 1184 passed / 2 skipped, web 152/152 (2 new
+  spike tests), svelte-check 0/0.
+- **Decisions:** SVG confirmed; per-pixel min/max decimation deferred to a
+  contingency (server auto-buckets to ≤400 pts — `AUTO_MAX_POINTS`; ECharts
+  never used `sampling` either); hand-rolled pinch confirmed (architectural
+  reasons, not size); 1-year density bounded server-side.
+- **Recommendation: GO** — details in the "Phase A results" subsection above.
+  Stopped for user review per the kickoff; `docs/TODO.md` and P2 step 6 untouched.
 
 ### 2026-11-30 (5) — D3 migration evaluation + plan written (branch `docs/d3-migration-plan`)
 
