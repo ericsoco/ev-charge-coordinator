@@ -78,6 +78,14 @@ function mount(): HTMLDivElement {
   return el;
 }
 
+/** Synthetic TouchEvent stand-in: jsdom lacks the constructor, but the view
+ *  only reads `touches` (and d3.pointers maps over it). */
+function touch(type: string, touches: Array<{ clientX: number; clientY: number }>): Event {
+  const ev = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(ev, 'touches', { value: touches.map((t) => ({ ...t })) });
+  return ev;
+}
+
 describe('d3 chart view (ChartHandle)', () => {
   it('renders the spec: lines, calendar ticks, band, dashed segments, edge line', () => {
     const el = mount();
@@ -144,6 +152,49 @@ describe('d3 chart view (ChartHandle)', () => {
     view.applyWindow(win);
     // The left plot edge maps to the new window start.
     expect(view.pixelToTs(PLOT_LEFT)).toBeCloseTo(win.from, 2);
+    view.dispose();
+    el.remove();
+  });
+
+  it('re-anchors the pinch when the touch set changes (no stale-distance jump)', () => {
+    const el = mount();
+    const sink = vi.fn();
+    const view = createChart(el, sink);
+    const visible: TimeWindow = { from: T0 + 6 * HOUR, to: T0 + 18 * HOUR };
+    view.setSpec(buildBsocSpec(data([]), visible, BOUNDS, NOW, WIDTH));
+    const initialSpan = visible.to - visible.from;
+    const lastSpan = (): number => {
+      const call = sink.mock.calls.at(-1);
+      if (call === undefined) return initialSpan;
+      const win = call[0] as TimeWindow;
+      return win.to - win.from;
+    };
+
+    const f1 = { clientX: 100, clientY: 100 };
+    const f2 = { clientX: 200, clientY: 100 }; // baseline distance 100
+    el.dispatchEvent(touch('touchstart', [f1]));
+    el.dispatchEvent(touch('touchstart', [f1, f2]));
+    el.dispatchEvent(touch('touchmove', [f1, f2]));
+    sink.mockClear();
+
+    // A third finger lands and wiggles while the first two hold still —
+    // the baseline re-anchors on start, so no zoom jump (span unchanged).
+    const f3 = { clientX: 150, clientY: 180 };
+    el.dispatchEvent(touch('touchstart', [f1, f2, f3]));
+    el.dispatchEvent(touch('touchmove', [f1, f2, { clientX: 150, clientY: 190 }]));
+    expect(lastSpan()).toBeCloseTo(initialSpan, -3);
+
+    // One finger lifts; the next move at a *different* distance must
+    // re-anchor, not zoom against the stale pre-lift baseline of 100 px
+    // (the old code jumped to 12 h × 100/160 here).
+    const f2b = { clientX: 260, clientY: 100 }; // distance 160
+    el.dispatchEvent(touch('touchend', [f1, f2b]));
+    el.dispatchEvent(touch('touchmove', [f1, f2b]));
+    expect(lastSpan()).toBeCloseTo(initialSpan, -3);
+
+    // A real spread from the re-anchored baseline zooms by the distance ratio.
+    el.dispatchEvent(touch('touchmove', [f1, { clientX: 400, clientY: 100 }])); // 300 / 160
+    expect(lastSpan()).toBeCloseTo(initialSpan * (160 / 300), -3);
     view.dispose();
     el.remove();
   });
