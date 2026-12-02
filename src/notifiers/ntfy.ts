@@ -1,12 +1,16 @@
 /**
  * ntfy client (design.md §3.7): POST the formatted line to `<server>/<topic>`
- * with a human title + the event's own Priority header. A non-2xx response
+ * with a human title + a code-curated display priority. A non-2xx response
  * rejects — the fanout logs it; this client never swallows its own failures.
  * ntfy's config knobs are parsed here too — the daemon keeps no ntfy knowledge.
  */
 import { formatNotificationEvent, notificationTitle } from './format.js';
-import { eventPriority } from './priority.js';
-import type { NotificationEvent, Notifier, NotifierConfigEntry } from './types.js';
+import type {
+  NotificationEvent,
+  NotificationPriority,
+  Notifier,
+  NotifierConfigEntry,
+} from './types.js';
 
 export const NTFY_DEFAULT_SERVER = 'https://ntfy.sh';
 
@@ -49,11 +53,20 @@ export function createNtfyNotifier(options: NtfyOptions): Notifier {
         method: 'POST',
         headers: {
           Title: notificationTitle(event),
-          Priority: eventPriority(event),
+          Priority: ntfyDisplayPriority(event),
         },
         body: formatNotificationEvent(event),
       });
       if (!response.ok) throw new Error(`ntfy responded ${response.status}`);
     },
   };
+}
+
+/**
+ * Display-only urgency for the ntfy `Priority` header — deliberately
+ * independent of push routing (routing.ts owns which events arrive here):
+ * failures ring, every other push arrives normal.
+ */
+function ntfyDisplayPriority(event: NotificationEvent): NotificationPriority {
+  return event.type === 'failure' ? 'high' : 'default';
 }

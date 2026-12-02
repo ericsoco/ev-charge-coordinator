@@ -68,7 +68,7 @@ function stopReason(reason: SessionStopReason | null): string {
 /**
  * The single plug-in push: plug-in + verdict + (when accepted) the actuated
  * start in one line — push channels fold the plug-in-detected and
- * charging-started events into this (priority.ts has the mapping).
+ * charging-started events into this (routing.ts keeps them log-only).
  * `reasonDetail` (the decisions-row audit string) appends after ` · ` with
  * its sentence-style prefixes trimmed — the voice already says them.
  */
