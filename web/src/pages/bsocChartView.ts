@@ -12,7 +12,7 @@
  * positioned divs for pixel parity with the canvas view.
  */
 import { axisBottom, axisLeft } from 'd3-axis';
-import { select } from 'd3-selection';
+import { pointers, select } from 'd3-selection';
 import { scaleLinear, scaleTime, type ScaleLinear, type ScaleTime } from 'd3-scale';
 import { line } from 'd3-shape';
 import {
@@ -96,8 +96,6 @@ export function createChart(
   /** Compat mouse events trail a tap by ~300 ms — touch owns state that long. */
   const recentTouch = (): boolean => Date.now() - lastTouchAt < 500;
   const chartWidth = (): number => el.clientWidth || FALLBACK_WIDTH;
-  const localPx = (clientX: number): number =>
-    clientX - el.getBoundingClientRect().left;
   const tsAtX = (px: number): number | null => (x !== null ? +x.invert(px) : null);
 
   if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
@@ -309,19 +307,20 @@ export function createChart(
   const onMouseDown = (event: MouseEvent): void => {
     if (recentTouch() || event.button !== 0) return;
     dragging = true;
-    lastDragX = event.clientX;
-    const px = localPx(event.clientX);
+    const px = pointers(event, el)[0][0];
+    lastDragX = px;
     setRule(px);
     pointerSink(tsAtX(px));
   };
   const onMouseMove = (event: MouseEvent): void => {
     if (recentTouch()) return;
+    const px = pointers(event, el)[0][0];
     if (dragging) {
       if (event.buttons === 0) dragging = false; // missed mouseup
       else if (currentWindow !== null && spec !== null) {
         if (lastDragX !== null) {
-          const dx = event.clientX - lastDragX;
-          lastDragX = event.clientX;
+          const dx = px - lastDragX;
+          lastDragX = px;
           if (dx !== 0) {
             applyWin(
               panBy(
@@ -332,11 +331,10 @@ export function createChart(
             );
           }
         } else {
-          lastDragX = event.clientX; // rebase after re-entering mid-drag
+          lastDragX = px; // rebase after re-entering mid-drag
         }
       }
     }
-    const px = localPx(event.clientX);
     // Rule is down-only: shown while a button is held, hidden on hover.
     setRule(event.buttons > 0 ? px : null);
     pointerSink(tsAtX(px));
@@ -363,11 +361,10 @@ export function createChart(
     const next = touchReadout(touchPhase, kind, event.touches.length);
     touchPhase = next.phase;
     if (kind !== 'end' && event.touches.length === 2) {
-      const a = event.touches[0];
-      const b = event.touches[1];
-      const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      const [a, b] = pointers(event, el);
+      const dist = Math.hypot(b[0] - a[0], b[1] - a[1]);
       if (pinchDist !== null && pinchDist > 0 && dist > 0 && currentWindow !== null && spec !== null) {
-        const midPx = localPx((a.clientX + b.clientX) / 2);
+        const midPx = (a[0] + b[0]) / 2;
         const anchor = tsAtX(midPx) ?? (currentWindow.from + currentWindow.to) / 2;
         // Spread (dist grows) → factor > 1 → zoom in; zoomAt clamps 2 h–1 yr.
         applyWin(zoomAt(currentWindow, spec.window.domain, anchor, dist / pinchDist));
@@ -389,9 +386,7 @@ export function createChart(
       return;
     }
     // 'pin': single finger — scrub the window and pin the readout at the touch.
-    const finger = event.touches[0] ?? event.changedTouches[0];
-    if (finger === undefined) return;
-    const px = localPx(finger.clientX);
+    const px = pointers(event, el)[0][0];
     if (kind === 'move' && lastTouchX !== null && currentWindow !== null && spec !== null) {
       const dx = px - lastTouchX;
       if (dx !== 0) {
