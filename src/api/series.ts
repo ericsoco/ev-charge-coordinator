@@ -19,8 +19,12 @@ import type {
   SeriesResult,
   SeriesUnit,
 } from './types.js';
+import { autoBucketMs } from './types.js';
 
 export type { SeriesAggregation, SeriesMetricName, SeriesResult, SeriesUnit } from './types.js';
+// Shared auto-bucket contract lives in types.ts (web pins it too); re-exported
+// here so server-side imports keep one entry point.
+export { AUTO_MAX_POINTS, autoBucketMs } from './types.js';
 
 export interface MetricDef {
   table: 'ev_samples' | 'home_battery_samples';
@@ -76,15 +80,6 @@ export const SERIES_METRICS = {
   },
 } as const satisfies Record<SeriesMetricName, MetricDef>;
 
-/** Auto-bucket ladder (ms): 1m, 2m, 5m, 10m, 15m, 30m, 1h, 2h, 3h, 6h, 12h, 1d, 2d, 7d, 14d, 30d, 90d. */
-const BUCKET_LADDER_MS = [
-  60_000, 120_000, 300_000, 600_000, 900_000, 1_800_000, 3_600_000, 7_200_000,
-  10_800_000, 21_600_000, 43_200_000, 86_400_000, 172_800_000, 604_800_000,
-  1_209_600_000, 2_592_000_000, 7_776_000_000,
-];
-
-/** Auto-bucket target: at most this many points when `bucket` is omitted. */
-export const AUTO_MAX_POINTS = 400;
 /** Hard cap with an explicit bucket — bounds response size. */
 export const MAX_POINTS = 4_000;
 /** Explicit buckets below this are rejected (finer than the 1-minute sample cadence). */
@@ -93,14 +88,6 @@ export const MIN_BUCKET_MS = 1_000;
 export const MAX_SPAN_MS = 3 * 366 * 86_400_000;
 /** Integration skips pairs further apart than this (daemon downtime = unobserved). */
 export const MAX_GAP_MS = 15 * 60_000;
-
-/** Smallest ladder bucket keeping the span within AUTO_MAX_POINTS. */
-export function autoBucketMs(spanMs: number): number {
-  for (const bucket of BUCKET_LADDER_MS) {
-    if (spanMs / bucket <= AUTO_MAX_POINTS) return bucket;
-  }
-  return BUCKET_LADDER_MS[BUCKET_LADDER_MS.length - 1];
-}
 
 export interface SeriesParams {
   metric: SeriesMetricName;

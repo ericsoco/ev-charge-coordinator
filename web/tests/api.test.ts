@@ -91,12 +91,21 @@ describe('fetchSeries', () => {
     });
   });
 
-  it('rounds fractional windows to integer epoch ms (dataZoom math)', async () => {
+  it('rounds fractional windows to integer epoch ms (wheel-zoom math)', async () => {
     fetchMock.mockResolvedValue(ok(SERIES));
     await fetchSeries('ev_soc', 1000.6, 2000.4);
     expect(fetchMock).toHaveBeenCalledWith('/api/series?metric=ev_soc&from=1001&to=2000', {
       headers: {},
     });
+  });
+
+  it('pins the bucket granularity when provided (preload path)', async () => {
+    fetchMock.mockResolvedValue(ok(SERIES));
+    await fetchSeries('ev_soc', 1000, 2000, 300_000);
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/series?metric=ev_soc&from=1000&to=2000&bucket=300000',
+      { headers: {} }
+    );
   });
 
   it('surfaces the server error body in the failure message', async () => {
