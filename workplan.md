@@ -587,6 +587,39 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-12-01 (6) — D3 migration: multitouch-article review fixes (branch `fix/web-then-touch-gestures`)
+
+At the user's request, reviewed `bsocChartView.ts` event handling against
+*"Multitouch done right"* (Observable `@d3/multitouch`, via its public API —
+the site itself rate-limited fetching). Architecture already matched the
+article (touch events for pinch, store-previous-state deltas, midpoint
+anchor, scroll suppression); four fixes landed as one-liner commits:
+
+- **`d3.pointers` replaces all manual `clientX − rect` math** (d3-idiomatic;
+  identical `getBoundingClientRect` path, minus our border oversight).
+- **Pinch re-anchors on any touch-set change** (start/end) and tracks the
+  first two touches at ≥2 fingers — fixes a real stale-baseline zoom jump
+  when a third finger lands or lifts (the old `=== 2` / `< 2` logic left
+  `pinchDist` stale; regression test verified to fail on the old code).
+- **`touchstart` preventDefaults** (the article's "forgetting this line is
+  bad™" lesson): kills emulated mousemove/click, the long-press callout on
+  tick labels, and double-tap page zoom at the source — the `recentTouch()`
+  500 ms clock and its three mouse guards are gone (real mouse input on
+  hybrid devices is no longer swallowed for half a second).
+- **Mouse drag-scrub pans via a window-level listener** so the scrub
+  survives the cursor leaving the chart mid-drag (the article's
+  pointer-capture note); `mouseup` was already on the window, the "rebase
+  after re-entry" hack is gone. Touch needed no equivalent — touchmove keeps
+  firing at the element where the touch started (the article confirms this
+  is inherent to touch events).
+- Not adopted (user): grab/grabbing cursor. Flagged separately, untouched:
+  Safari `gesturestart` page-pinch (viewport has no `maximum-scale=1`; was
+  equally true under ECharts — its own decision).
+- Tests: 3 new in `bsocView.test.ts` (pinch re-anchor, touchstart cancel +
+  live mouse, outside-chart drag) — each verified to fail on pre-fix code.
+  Gate green: root **1184 passed / 3 skipped**, web **158/158**,
+  svelte-check 0/0. Bundle 64,284 gz (+243 B vs Phase C's 64,041).
+
 ### 2026-12-01 (5) — D3 migration Phase C: D3 view behind ChartHandle (branch `d3/phase-c-view`)
 
 `bsocChartView.ts` rewritten over `d3-scale`/`d3-shape`/`d3-selection`/
