@@ -76,19 +76,26 @@ export async function fetchNow(): Promise<NowResponse> {
   return apiGet<NowResponse>('/api/now');
 }
 
-/** GET /api/series for one metric over [fromMs, toMs]; server auto-buckets. */
+/**
+ * GET /api/series for one metric over [fromMs, toMs]. The server auto-buckets
+ * to ≤400 points unless `bucketMs` pins the granularity — the Then chart's
+ * preload path pins it to the visible window so a wider fetch never coarsens
+ * what's on screen.
+ */
 export async function fetchSeries(
   metric: SeriesMetricName,
   fromMs: number,
-  toMs: number
+  toMs: number,
+  bucketMs?: number
 ): Promise<SeriesResult> {
-  // dataZoom windows are fractional (percent→time math); the API takes
-  // integer epoch ms and 400s on anything else.
+  // Wheel-zoom windows are fractional (scale invert); the API takes integer
+  // epoch ms and 400s on anything else.
   const query = new URLSearchParams({
     metric,
     from: String(Math.round(fromMs)),
     to: String(Math.round(toMs)),
   });
+  if (bucketMs !== undefined) query.set('bucket', String(Math.round(bucketMs)));
   return apiGet<SeriesResult>(`/api/series?${query}`);
 }
 

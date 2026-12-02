@@ -70,6 +70,31 @@ export interface SeriesResult {
   points: Array<[number, number]>;
 }
 
+/*
+ * GET /api/series auto-bucketing — shared contract. The server picks the
+ * bucket when `bucket` is omitted; the web client pins the same ladder for
+ * its preload fetches so the visible window resolves exactly as a
+ * visible-only request would (see web/src/pages/Then.svelte).
+ */
+
+/** Auto-bucket ladder (ms): 1m, 2m, 5m, 10m, 15m, 30m, 1h, 2h, 3h, 6h, 12h, 1d, 2d, 7d, 14d, 30d, 90d. */
+const BUCKET_LADDER_MS = [
+  60_000, 120_000, 300_000, 600_000, 900_000, 1_800_000, 3_600_000, 7_200_000,
+  10_800_000, 21_600_000, 43_200_000, 86_400_000, 172_800_000, 604_800_000,
+  1_209_600_000, 2_592_000_000, 7_776_000_000,
+];
+
+/** Auto-bucket target: at most this many points when `bucket` is omitted. */
+export const AUTO_MAX_POINTS = 400;
+
+/** Smallest ladder bucket keeping the span within AUTO_MAX_POINTS. */
+export function autoBucketMs(spanMs: number): number {
+  for (const bucket of BUCKET_LADDER_MS) {
+    if (spanMs / bucket <= AUTO_MAX_POINTS) return bucket;
+  }
+  return BUCKET_LADDER_MS[BUCKET_LADDER_MS.length - 1];
+}
+
 /**
  * A GET /api/sessions row — selector label plus the tooltip data the charts
  * show for a charging session. The stop-reason union mirrors
