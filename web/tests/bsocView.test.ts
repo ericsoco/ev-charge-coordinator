@@ -393,4 +393,43 @@ describe('d3 chart view (ChartHandle)', () => {
     expect(windowSink).not.toHaveBeenCalled();
     el.remove();
   });
+
+  it('anchors the loading spinner to the loading window and hides it on null', () => {
+    const el = mount();
+    const view = createChart(el, () => {});
+    view.setSpec(buildBsocSpec(data([]), BOUNDS, BOUNDS, NOW, WIDTH));
+    const spinner = el.querySelector<HTMLDivElement>('div.chart-spinner');
+    expect(spinner).not.toBeNull();
+    expect(spinner!.getAttribute('aria-hidden')).toBe('true');
+    expect(spinner!.style.pointerEvents).toBe('none');
+    expect(spinner!.style.display).toBe('none'); // hidden until a fetch is in flight
+    view.setLoadingWindow({ from: T0 + 6 * HOUR, to: T0 + 18 * HOUR });
+    expect(spinner!.style.display).toBe('block');
+    // Midpoint T0+12h of the 0–24 h window → x = 46 + 0.5 × 538; y(50) = plot
+    // center of the 600×300 fallback box; −9 centers the 18 px CSS box.
+    expect(spinner!.style.left).toBe(`${46 + 0.5 * (600 - 46 - 16) - 9}px`);
+    expect(spinner!.style.top).toBe(`${16 + (300 - 16 - 26) / 2 - 9}px`);
+    view.setLoadingWindow(null);
+    expect(spinner!.style.display).toBe('none');
+    view.dispose();
+    expect(el.querySelector('div.chart-spinner')).toBeNull();
+    el.remove();
+  });
+
+  it('moves the spinner with the window but never resizes it', () => {
+    const el = mount();
+    const view = createChart(el, () => {});
+    view.setSpec(buildBsocSpec(data([]), BOUNDS, BOUNDS, NOW, WIDTH));
+    view.setLoadingWindow({ from: T0 + 6 * HOUR, to: T0 + 18 * HOUR });
+    const spinner = el.querySelector<HTMLDivElement>('div.chart-spinner')!;
+    const before = spinner.style.left;
+    // Pan to [0, 12 h]: the loading midpoint (12 h) now maps to the right edge.
+    view.applyWindow({ from: T0, to: T0 + 12 * HOUR });
+    expect(spinner.style.left).toBe(`${600 - 16 - 9}px`);
+    expect(spinner.style.left).not.toBe(before);
+    // Size is CSS-class-held — never written inline, so it cannot zoom.
+    expect(spinner.style.width).toBe('');
+    view.dispose();
+    el.remove();
+  });
 });

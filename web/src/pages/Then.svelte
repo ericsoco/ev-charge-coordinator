@@ -314,7 +314,18 @@
     lastVisible = lastVisible === null ? initialVisible : clampWindow(lastVisible, domain);
     view.onDataZoom(handleZoomWindow);
     view.onPointerMove(handlePointerMove);
+    // Sync the spinner state without subscribing this effect to `refreshing`
+    // (its own effect below owns that; re-running this one would force a
+    // full spec re-apply on every fetch start/stop).
+    untrack(() => view?.setLoadingWindow(loader.state.refreshing ? requested : null));
     rebuildSpec(true);
+  });
+
+  // Preload spinner: shown at the window being fetched while the loader is
+  // in flight, hidden when it settles. `requested` is what the fetcher reads.
+  $effect(() => {
+    const loading = loader.state.refreshing;
+    untrack(() => view?.setLoadingWindow(loading ? requested : null));
   });
 
   onMount(() => {
@@ -458,12 +469,14 @@
     cursor: pointer;
   }
 
-  /* Chart box: full container width; the view sizes its SVG to it and the
-     down-only cursor rule overlay anchors here. */
+  /* Chart box: full container width; the view sizes its SVG to it, the
+     down-only cursor rule overlay anchors here, and overflow clips the
+     preload spinner when its data window pans offscreen. */
   .chart {
     position: relative;
     width: 100%;
     height: clamp(200px, 40vh, 360px);
+    overflow: hidden;
   }
 
   /* Static readout row (the chart's legend + tooltip replacement). */

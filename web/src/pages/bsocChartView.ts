@@ -55,6 +55,8 @@ export interface ChartHandle {
    * when the cursor leaves the chart (page shows the newest sample then).
    */
   onPointerMove(handler: (tsMs: number | null) => void): void;
+  /** Show the preload spinner anchored to `win`, or hide it with null. */
+  setLoadingWindow(win: TimeWindow | null): void;
   /** Chart x pixel → axis timestamp (for cursor-anchored wheel zoom). */
   pixelToTs(px: number): number | null;
   width(): number;
@@ -92,6 +94,8 @@ export function createChart(
   /** Null-free point copies for the readout dot lookup. */
   let evReadout: BsocPoint[] = [];
   let homeReadout: BsocPoint[] = [];
+  /** Window whose preload is in flight (spinner anchor), null = hidden. */
+  let loadingWin: TimeWindow | null = null;
   const chartWidth = (): number => el.clientWidth || FALLBACK_WIDTH;
   const tsAtX = (px: number): number | null => (x !== null ? +x.invert(px) : null);
 
@@ -201,6 +205,8 @@ export function createChart(
     yAxisG.select('.domain').remove();
     yAxisG.selectAll('.tick line').attr('stroke', AXIS_LABEL_COLOR);
     yAxisG.selectAll('.tick text').attr('fill', AXIS_LABEL_COLOR);
+
+    positionSpinner(); // scales just moved — keep the anchor on the data
   };
 
   // Eased focus transition (animateTo): startTransition drives the window
@@ -259,6 +265,10 @@ export function createChart(
     });
   const evDot = makeDot(EV_COLOR);
   const homeDot = makeDot(HOME_COLOR);
+  // Preload spinner: a child of the chart container, anchored in data space
+  // by positionSpinner() (fixed 18 px size + spin animation live in app.css).
+  const spinner = overlay({});
+  spinner.className = 'chart-spinner';
   let currentPx: number | null = null;
 
   const positionDot = (dot: HTMLElement, ts: number | null, points: BsocPoint[]): void => {
@@ -293,6 +303,22 @@ export function createChart(
     const ts = tsAtX(px);
     positionDot(evDot, ts, evReadout);
     positionDot(homeDot, ts, homeReadout);
+  };
+  /**
+   * Anchor the spinner to the midpoint of the window being fetched: it pans
+   * and zooms WITH the data (recomputed from the live scales each render)
+   * while its size stays fixed; `.chart`'s overflow clips it when the
+   * midpoint pans offscreen.
+   */
+  const positionSpinner = (): void => {
+    if (loadingWin === null || x === null || y === null) {
+      spinner.style.display = 'none';
+      return;
+    }
+    const mid = (loadingWin.from + loadingWin.to) / 2;
+    spinner.style.left = `${x(mid) - 9}px`; // −half of the CSS 18 px box
+    spinner.style.top = `${y(50) - 9}px`; // plot vertical center
+    spinner.style.display = 'block';
   };
 
 
@@ -477,6 +503,10 @@ export function createChart(
     onPointerMove(handler) {
       pointerSink = handler;
     },
+    setLoadingWindow(win) {
+      loadingWin = win;
+      positionSpinner();
+    },
     pixelToTs(px) {
       return tsAtX(px);
     },
@@ -504,6 +534,7 @@ export function createChart(
       rule.remove();
       evDot.remove();
       homeDot.remove();
+      spinner.remove();
       svg.remove();
     },
   };

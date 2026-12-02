@@ -23,8 +23,10 @@ export interface ApiLoader<T> {
   /**
    * Reactive load state. A `$state` object (not loose bindings) — values
    * returned from function scope would snapshot instead of staying reactive.
+   * `refreshing` is true while any refresh() is in flight (the Then chart
+   * shows its preload spinner off this).
    */
-  state: { data: T | null; error: string | null; loaded: boolean };
+  state: { data: T | null; error: string | null; loaded: boolean; refreshing: boolean };
   /** One fetch: success fills data; AuthError raises the global flag; other failures keep last good data and set error. */
   refresh(): Promise<void>;
   /** Initial refresh + poll interval + focus refresh + token-save hook. Returns the teardown (onMount's cleanup). */
@@ -35,13 +37,15 @@ export function createApiLoader<T>(
   fetcher: () => Promise<T>,
   options: { pollMs?: number } = {}
 ): ApiLoader<T> {
-  const state = $state<{ data: T | null; error: string | null; loaded: boolean }>({
+  const state = $state<{ data: T | null; error: string | null; loaded: boolean; refreshing: boolean }>({
     data: null,
     error: null,
     loaded: false,
+    refreshing: false,
   });
 
   async function refresh(): Promise<void> {
+    state.refreshing = true;
     try {
       state.data = await fetcher();
       state.error = null;
@@ -54,6 +58,7 @@ export function createApiLoader<T>(
       }
     } finally {
       state.loaded = true;
+      state.refreshing = false;
     }
   }
 
