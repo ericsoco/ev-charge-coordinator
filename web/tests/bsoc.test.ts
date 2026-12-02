@@ -4,6 +4,7 @@ import {
   AXIS_LABEL_COLOR,
   AXIS_TICK_LENGTH,
   buildBsocOption,
+  buildBsocSpec,
   classifyWheel,
   clampWindow,
   EV_COLOR,
@@ -26,6 +27,8 @@ import {
   readoutAt,
   sampleAtOrBefore,
   SESSION_EDGE_MAX_SPAN_MS,
+  SESSION_LINE_COLOR,
+  SESSION_TINT,
   sessionEdgesVisible,
   sessionsInWindow,
   spanOf,
@@ -39,6 +42,7 @@ import {
   zoomAt,
   zoomFactorFor,
   type BsocData,
+  type BsocSpec,
   type SeriesVisibility,
   type TimeWindow,
   type TouchPhase,
@@ -604,13 +608,152 @@ describe('sessionEdgesVisible', () => {
   });
 });
 
-
-
-describe('buildBsocOption (requirements 2b)', () => {
+describe('buildBsocSpec (renderer-neutral scene, requirements 2b)', () => {
   const NOW = T0 + 20 * HOUR;
-  /** Chart width passed to the option builder (tick spacing is pixel-based). */
+  /** Chart width passed to the builder (tick spacing is pixel-based). */
   const WIDTH = 800;
-  /** The DOMAIN — the axis extent and dataZoom percent base. */
+  /** The DOMAIN — the scene's axis extent / percent base. */
+  const DOMAIN: TimeWindow = { from: T0, to: T0 + DAY };
+
+  const spec = (
+    sessions: SessionSummary[],
+    visible: TimeWindow = BOUNDS,
+    evPoints: Array<[number, number]> = [[T0 + HOUR, 54]],
+    shown: SeriesVisibility = { ev: true, home: true }
+  ): BsocSpec => {
+    const base = data(sessions);
+    return buildBsocSpec(
+      { ...base, ev: { ...base.ev, points: evPoints } },
+      visible,
+      DOMAIN,
+      NOW,
+      WIDTH,
+      shown
+    );
+  };
+
+  it('carries both series slots with the exported colors and the window', () => {
+    const s = spec([]);
+    expect(Object.keys(s.series)).toEqual(['ev', 'home']);
+    expect(s.series.ev.points).toEqual([[T0 + HOUR, 54]]);
+    expect(s.series.home.points).toEqual([[T0 + HOUR, 71]]);
+    expect(s.colors).toEqual({
+      ev: EV_COLOR,
+      home: HOME_COLOR,
+      sessionLine: SESSION_LINE_COLOR,
+      sessionTint: SESSION_TINT,
+    });
+    expect(s.window).toEqual({ visible: BOUNDS, domain: DOMAIN });
+  });
+
+  it('carries x ticks at the xTicksMs positions with preformatted labels', () => {
+    const s = spec([]);
+    expect(s.xTicks.map((t) => t.ts)).toEqual(xTicksMs(BOUNDS, WIDTH));
+    // Labels are baked at build time, exactly as formatXTick would render them
+    // (formatXTick's own rules are pinned in its block above).
+    expect(s.xTicks.every((t) => t.label === formatXTick(t.ts))).toBe(true);
+  });
+
+  it('carries the 0–100 % y ticks at 25 % steps', () => {
+    expect(spec([]).yTicks).toEqual([
+      { value: 0, label: '0%' },
+      { value: 25, label: '25%' },
+      { value: 50, label: '50%' },
+      { value: 75, label: '75%' },
+      { value: 100, label: '100%' },
+    ]);
+  });
+
+  it('spans the DOMAIN in window.domain even when the loaded bounds differ', () => {
+    const base = data([]);
+    const loadedElsewhere: BsocData = {
+      ...base,
+      bounds: { from: T0 + 2 * HOUR, to: T0 + 3 * HOUR },
+    };
+    const s = buildBsocSpec(loadedElsewhere, BOUNDS, DOMAIN, NOW, WIDTH);
+    expect(s.window).toEqual({ visible: BOUNDS, domain: DOMAIN });
+  });
+
+  it('renders EV gaps as solid runs plus dashed segments', () => {
+    const evPoints: Array<[number, number]> = [
+      [T0 + 2 * HOUR, 50],
+      [T0 + 2 * HOUR + 5 * MINUTE, 51],
+      [T0 + 6 * HOUR, 60],
+    ];
+    const s = spec([], BOUNDS, evPoints);
+    expect(s.series.ev.points).toEqual([evPoints[0], evPoints[1], null, evPoints[2]]);
+    expect(s.series.ev.dashed).toEqual([
+      [evPoints[1], evPoints[2]],
+      [[T0, 50], evPoints[0]],
+      [evPoints[2], [T0 + DAY, 60]],
+    ]);
+    // Home battery series is untouched (plain points, no gap decoration).
+    expect(s.series.home.points).toEqual([[T0 + HOUR, 71]]);
+  });
+
+  it('carries edge lines and bands for a closed and an open session', () => {
+    const open = session({ id: 2, plugTsMs: T0 + 19 * HOUR, unplugTsMs: null, open: true });
+    const s = spec([session(), open]);
+    expect(s.edgeLines).toEqual([T0 + 14 * HOUR, T0 + 17 * HOUR, T0 + 19 * HOUR]);
+    // Bands: closed session spans plug→unplug; open session runs to now.
+    expect(s.bands).toEqual([
+      { from: T0 + 14 * HOUR, to: T0 + 17 * HOUR },
+      { from: T0 + 19 * HOUR, to: NOW },
+    ]);
+  });
+
+  it('drops sessions entirely outside the loaded window', () => {
+    const outside = session({ id: 9, plugTsMs: T0 - 5 * DAY, unplugTsMs: T0 - 4 * DAY });
+    const s = spec([session(), outside]);
+    expect(s.edgeLines).toHaveLength(2);
+    expect(s.bands).toHaveLength(1);
+  });
+
+  it('hides session edge lines at spans wider than a week, keeping the bands', () => {
+    const wideDomain: TimeWindow = { from: T0, to: T0 + 30 * DAY };
+    const wide: TimeWindow = { from: T0, to: T0 + 8 * DAY };
+    const s = buildBsocSpec(data([session()]), wide, wideDomain, NOW, WIDTH);
+    expect(s.edgeLines).toEqual([]);
+    expect(s.bands).toEqual([{ from: T0 + 14 * HOUR, to: T0 + 17 * HOUR }]);
+  });
+
+  it('keeps session edge lines at a visible span of exactly one week', () => {
+    const wideDomain: TimeWindow = { from: T0, to: T0 + 30 * DAY };
+    const week: TimeWindow = { from: T0, to: T0 + 7 * DAY };
+    const s = buildBsocSpec(data([session()]), week, wideDomain, NOW, WIDTH);
+    expect(s.edgeLines).toEqual([T0 + 14 * HOUR, T0 + 17 * HOUR]);
+  });
+
+  it('empties the EV series (points and dashed) when toggled off', () => {
+    const evPoints: Array<[number, number]> = [
+      [T0 + 2 * HOUR, 50],
+      [T0 + 6 * HOUR, 60],
+    ];
+    const s = spec([], BOUNDS, evPoints, { ev: false, home: true });
+    // Slot stays put; the gap in the points proves dashed empties too.
+    expect(s.series.ev.points).toEqual([]);
+    expect(s.series.ev.dashed).toEqual([]);
+    expect(s.series.home.points).toEqual([[T0 + HOUR, 71]]);
+  });
+
+  it('empties the home series when toggled off, keeping slots and colors', () => {
+    const s = spec([], BOUNDS, [[T0 + HOUR, 54]], { ev: true, home: false });
+    expect(Object.keys(s.series)).toEqual(['ev', 'home']);
+    expect(s.series.ev.points).toEqual([[T0 + HOUR, 54]]);
+    expect(s.series.home.points).toEqual([]);
+    expect(s.colors).toEqual({
+      ev: EV_COLOR,
+      home: HOME_COLOR,
+      sessionLine: SESSION_LINE_COLOR,
+      sessionTint: SESSION_TINT,
+    });
+  });
+});
+
+
+describe('buildBsocOption / specToEcharts (ECharts adapter)', () => {
+  const NOW = T0 + 20 * HOUR;
+  const WIDTH = 800;
   const DOMAIN: TimeWindow = { from: T0, to: T0 + DAY };
   /** Structural view of the option — ECharts types are deliberately loose. */
   interface OptionShape {
@@ -674,6 +817,119 @@ describe('buildBsocOption (requirements 2b)', () => {
     ) as unknown as OptionShape;
   };
 
+  it('produces the historical option field-for-field (golden)', () => {
+    const evPoints: Array<[number, number]> = [
+      [T0 + 2 * HOUR, 50],
+      [T0 + 6 * HOUR, 60],
+    ];
+    const open = session({ id: 2, plugTsMs: T0 + 19 * HOUR, unplugTsMs: null, open: true });
+    const visible: TimeWindow = { from: T0 + 12 * HOUR, to: T0 + 18 * HOUR };
+    const actual = option([session(), open], visible, evPoints);
+    const tickTs = xTicksMs(visible, WIDTH);
+    const expected = {
+      animation: false,
+      color: [EV_COLOR, HOME_COLOR],
+      grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
+      xAxis: {
+        type: 'time',
+        min: DOMAIN.from,
+        max: DOMAIN.to,
+        axisLine: { show: false },
+        axisTick: {
+          length: AXIS_TICK_LENGTH,
+          lineStyle: { color: AXIS_LABEL_COLOR },
+          customValues: tickTs,
+        },
+        axisLabel: {
+          color: AXIS_LABEL_COLOR,
+          customValues: tickTs,
+          // Same reference: the formatter's output rules are pinned below.
+          formatter: actual.xAxis?.axisLabel?.formatter,
+        },
+      },
+      yAxis: {
+        type: 'value',
+        min: 0,
+        max: 100,
+        axisLine: { show: false },
+        axisTick: { length: AXIS_TICK_LENGTH, lineStyle: { color: AXIS_LABEL_COLOR } },
+        axisLabel: { color: AXIS_LABEL_COLOR, formatter: '{value}%' },
+        interval: 25,
+      },
+      dataZoom: [
+        {
+          type: 'inside',
+          start: 50,
+          end: 75,
+          zoomOnMouseWheel: false,
+          moveOnMouseWheel: false,
+          moveOnMouseMove: true,
+          preventDefaultMouseMove: true,
+          minValueSpan: MIN_SPAN_MS,
+          maxValueSpan: MAX_SPAN_MS,
+        },
+      ],
+      series: [
+        {
+          name: EV_SERIES_NAME,
+          type: 'line',
+          showSymbol: false,
+          connectNulls: false,
+          lineStyle: { width: 2 },
+          data: [evPoints[0], null, evPoints[1]],
+          markLine: {
+            silent: true,
+            symbol: ['none', 'none'],
+            animation: false,
+            lineStyle: { color: EV_COLOR, type: 'dashed', width: 2 },
+            label: { show: false },
+            data: [
+              [{ coord: evPoints[0] }, { coord: evPoints[1] }],
+              [{ coord: [T0, 50] }, { coord: evPoints[0] }],
+              [{ coord: evPoints[1] }, { coord: [T0 + DAY, 60] }],
+            ],
+          },
+        },
+        {
+          name: HOME_SERIES_NAME,
+          type: 'line',
+          showSymbol: false,
+          connectNulls: false,
+          lineStyle: { width: 2 },
+          data: [[T0 + HOUR, 71]],
+        },
+        {
+          name: 'Sessions',
+          type: 'line',
+          data: [],
+          markLine: {
+            silent: true,
+            symbol: ['none', 'none'],
+            animation: false,
+            lineStyle: { color: SESSION_LINE_COLOR, type: 'dashed', width: 1, opacity: 0.6 },
+            label: { show: false },
+            data: [
+              { xAxis: T0 + 14 * HOUR },
+              { xAxis: T0 + 17 * HOUR },
+              { xAxis: T0 + 19 * HOUR },
+            ],
+          },
+          markArea: {
+            itemStyle: { color: SESSION_TINT },
+            label: { show: false },
+            data: [
+              [{ xAxis: T0 + 14 * HOUR }, { xAxis: T0 + 17 * HOUR }],
+              [{ xAxis: T0 + 19 * HOUR }, { xAxis: NOW }],
+            ],
+          },
+        },
+      ],
+    };
+    // toEqual deep-compares; the formatter reference makes it field-identical.
+    expect(actual).toEqual(expected);
+  });
+
+
   it('plots both BSoC lines with the exported series colors and no legend/tooltip', () => {
     const opt = option([]);
     expect(opt.series?.slice(0, 2).map((s) => s.name)).toEqual([
@@ -688,40 +944,12 @@ describe('buildBsocOption (requirements 2b)', () => {
     expect(opt.tooltip).toBeUndefined();
   });
 
-  it('renders x ticks at the xTicksMs positions and styles axis labels', () => {
-    const opt = option([]);
-    const ticks = xTicksMs(BOUNDS, WIDTH);
-    expect(opt.xAxis?.axisTick?.customValues).toEqual(ticks);
-    expect(opt.xAxis?.axisLabel?.customValues).toEqual(ticks);
-    expect(opt.xAxis?.axisLabel?.color).toBe(AXIS_LABEL_COLOR);
-    expect(opt.yAxis?.axisLabel?.color).toBe(AXIS_LABEL_COLOR);
-  });
-
-  it('suppresses both axis lines and draws half-length label-colored ticks', () => {
-    const opt = option([]);
-    expect(opt.xAxis?.axisLine?.show).toBe(false);
-    expect(opt.yAxis?.axisLine?.show).toBe(false);
-    const tick = { length: AXIS_TICK_LENGTH, lineStyle: { color: AXIS_LABEL_COLOR } };
-    expect(opt.xAxis?.axisTick).toEqual({ ...tick, customValues: xTicksMs(BOUNDS, WIDTH) });
-    expect(opt.yAxis?.axisTick).toEqual(tick);
-  });
-
   it('formats x tick labels as (H)H(:MM) am/pm', () => {
     const formatter = option([]).xAxis?.axisLabel?.formatter;
     expect(typeof formatter).toBe('function');
     // Local wall clock so the expectation holds in any TZ.
     expect(formatter?.(new Date(2026, 10, 12, 8, 30).getTime())).toBe('8:30am');
     expect(formatter?.(new Date(2026, 10, 12, 8, 0).getTime())).toBe('8am');
-  });
-
-  it('spans the DOMAIN on the x axis even when the loaded bounds differ', () => {
-    const base = data([]);
-    const loadedElsewhere: BsocData = {
-      ...base,
-      bounds: { from: T0 + 2 * HOUR, to: T0 + 3 * HOUR },
-    };
-    const opt = buildBsocOption(loadedElsewhere, BOUNDS, DOMAIN, NOW, WIDTH) as unknown as OptionShape;
-    expect(opt.xAxis).toMatchObject({ min: DOMAIN.from, max: DOMAIN.to });
   });
 
   it('wires the inside dataZoom with the 2 h–1 yr clamps and no wheel zoom', () => {
@@ -742,94 +970,5 @@ describe('buildBsocOption (requirements 2b)', () => {
     expect(zoom?.start).toBe(50);
     expect(zoom?.end).toBe(75);
   });
-
-  it('renders EV gaps as solid runs plus a dashed markLine of segments', () => {
-    const evPoints: Array<[number, number]> = [
-      [T0 + 2 * HOUR, 50],
-      [T0 + 2 * HOUR + 5 * MINUTE, 51],
-      [T0 + 6 * HOUR, 60],
-    ];
-    const opt = option([], BOUNDS, evPoints);
-    const ev = opt.series?.[0];
-    expect(ev?.data).toEqual([evPoints[0], evPoints[1], null, evPoints[2]]);
-    expect(ev?.markLine?.data).toEqual([
-      [{ coord: evPoints[1] }, { coord: evPoints[2] }],
-      [{ coord: [T0, 50] }, { coord: evPoints[0] }],
-      [{ coord: evPoints[2] }, { coord: [T0 + DAY, 60] }],
-    ]);
-    // Home battery series is untouched (plain points, no gap decoration).
-    expect(opt.series?.[1].data).toEqual([[T0 + HOUR, 71]]);
-    expect(opt.series?.[1].markLine).toBeUndefined();
-  });
-
-  it('draws two markLines for a closed session and one for an open session', () => {
-    const open = session({ id: 2, plugTsMs: T0 + 19 * HOUR, unplugTsMs: null, open: true });
-    const markers = option([session(), open]).series?.find((s) => s.name === 'Sessions');
-    expect(
-      markers?.markLine?.data?.map((m) => ('xAxis' in m ? m.xAxis : null))
-    ).toEqual([
-      T0 + 14 * HOUR,
-      T0 + 17 * HOUR,
-      T0 + 19 * HOUR,
-    ]);
-    // Bands: closed session spans plug→unplug; open session runs to now.
-    expect(markers?.markArea?.data).toEqual([
-      [{ xAxis: T0 + 14 * HOUR }, { xAxis: T0 + 17 * HOUR }],
-      [{ xAxis: T0 + 19 * HOUR }, { xAxis: NOW }],
-    ]);
-  });
-
-  it('drops sessions entirely outside the loaded window', () => {
-    const outside = session({ id: 9, plugTsMs: T0 - 5 * DAY, unplugTsMs: T0 - 4 * DAY });
-    const markers = option([session(), outside]).series?.find((s) => s.name === 'Sessions');
-    expect(markers?.markLine?.data).toHaveLength(2);
-    expect(markers?.markArea?.data).toHaveLength(1);
-  });
-
-  it('hides session edge markLines at spans wider than a week, keeping the bands', () => {
-    const wideDomain: TimeWindow = { from: T0, to: T0 + 30 * DAY };
-    const wide: TimeWindow = { from: T0, to: T0 + 8 * DAY };
-    const opt = buildBsocOption(data([session()]), wide, wideDomain, NOW, WIDTH) as unknown as OptionShape;
-    const markers = opt.series?.find((s) => s.name === 'Sessions');
-    expect(markers?.markLine?.data).toEqual([]);
-    expect(markers?.markArea?.data).toEqual([
-      [{ xAxis: T0 + 14 * HOUR }, { xAxis: T0 + 17 * HOUR }],
-    ]);
-  });
-
-  it('keeps session edge markLines at a visible span of exactly one week', () => {
-    const wideDomain: TimeWindow = { from: T0, to: T0 + 30 * DAY };
-    const week: TimeWindow = { from: T0, to: T0 + 7 * DAY };
-    const opt = buildBsocOption(data([session()]), week, wideDomain, NOW, WIDTH) as unknown as OptionShape;
-    const markers = opt.series?.find((s) => s.name === 'Sessions');
-    expect(
-      markers?.markLine?.data?.map((m) => ('xAxis' in m ? m.xAxis : null))
-    ).toEqual([T0 + 14 * HOUR, T0 + 17 * HOUR]);
-  });
-
-  it('hides the EV line and its dashed gap segments when toggled off', () => {
-    const evPoints: Array<[number, number]> = [
-      [T0 + 2 * HOUR, 50],
-      [T0 + 6 * HOUR, 60],
-    ];
-    const opt = option([], BOUNDS, evPoints, { ev: false, home: true });
-    const ev = opt.series?.[0];
-    // Name/color slot stays put; nothing renders.
-    expect(ev?.name).toBe(EV_SERIES_NAME);
-    expect(ev?.data).toEqual([]);
-    expect(ev?.markLine?.data).toEqual([]);
-    // The home line is untouched.
-    expect(opt.series?.[1].data).toEqual([[T0 + HOUR, 71]]);
-  });
-
-  it('hides the home line when toggled off, keeping names and colors stable', () => {
-    const opt = option([], BOUNDS, [[T0 + HOUR, 54]], { ev: true, home: false });
-    expect(opt.series?.slice(0, 2).map((s) => s.name)).toEqual([
-      EV_SERIES_NAME,
-      HOME_SERIES_NAME,
-    ]);
-    expect(opt.series?.[0].data).toEqual([[T0 + HOUR, 54]]);
-    expect(opt.series?.[1].data).toEqual([]);
-    expect(opt.color).toEqual([EV_COLOR, HOME_COLOR]);
-  });
 });
+
