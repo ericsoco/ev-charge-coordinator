@@ -39,7 +39,7 @@ describe('createNtfyNotifier', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe('https://ntfy.example.com/ev%20cc%3F');
     expect(calls[0].init?.method).toBe('POST');
-    expect(headers(calls[0].init).Title).toBe('EVCC · ⚠️');
+    expect(headers(calls[0].init).Title).toBe('[evcc] ⚠️');
     // An ev-poll failure is actionable (the daemon is blind) → high.
     expect(headers(calls[0].init).Priority).toBe('high');
     expect(calls[0].init?.body).toBe('⚠️ ev-poll failed: boom');
@@ -56,7 +56,7 @@ describe('createNtfyNotifier', () => {
       detail: 're-target 45% → 63%',
     });
     expect(calls[0].url).toBe(`${NTFY_DEFAULT_SERVER}/evcc`);
-    expect(headers(calls[0].init).Title).toBe('EVCC · re-target');
+    expect(headers(calls[0].init).Title).toBe('[evcc] re-target');
     expect(headers(calls[0].init).Priority).toBe('low');
   });
 
