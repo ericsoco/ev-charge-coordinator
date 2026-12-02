@@ -272,8 +272,8 @@ describe('notificationTitle', () => {
     };
     expect(
       notificationTitle({ ...base, type: 'plug-in-detected', sessionId: 1, evSocPercent: 45 })
-    ).toBe('EVCC · plugged in');
-    expect(notificationTitle(decision)).toBe('EVCC · plugged in');
+    ).toBe('[evcc] plugged in');
+    expect(notificationTitle(decision)).toBe('[evcc] plugged in');
     expect(
       notificationTitle({
         ...base,
@@ -284,10 +284,10 @@ describe('notificationTitle', () => {
         initialTargetPercent: null,
         targetPercent: null,
       })
-    ).toBe('EVCC · charging stopped');
+    ).toBe('[evcc] charging stopped');
     expect(notificationTitle({ type: 'failure', tsMs: 1, component: 'ev-poll', message: 'x' })).toBe(
-      'EVCC · ⚠️'
+      '[evcc] ⚠️'
     );
-    expect(notificationTitle({ type: 'test', tsMs: 1 })).toBe('EVCC · test');
+    expect(notificationTitle({ type: 'test', tsMs: 1 })).toBe('[evcc] test');
   });
 });

@@ -33,24 +33,28 @@ function soc(value: number | null): string {
   return value === null ? 'SoC unknown' : `SoC ${value}%`;
 }
 
-/** Human push title (ntfy `Title` header) — the body carries the detail. */
+/**
+ * Human push title (ntfy `Title` header) — the body carries the detail.
+ * Format `[evcc] <message>` with no `·` separator: it renders incorrectly in
+ * the iOS ntfy app.
+ */
 export function notificationTitle(event: NotificationEvent): string {
   switch (event.type) {
     case 'plug-in-detected':
     case 'decision-made':
-      return 'EVCC · plugged in';
+      return '[evcc] plugged in';
     case 'charging-started':
-      return 'EVCC · charging started';
+      return '[evcc] charging started';
     case 'charging-stopped':
-      return 'EVCC · charging stopped';
+      return '[evcc] charging stopped';
     case 'session-retargeted':
-      return 'EVCC · re-target';
+      return '[evcc] re-target';
     case 'session-released':
-      return 'EVCC · released control';
+      return '[evcc] released control';
     case 'failure':
-      return 'EVCC · ⚠️';
+      return '[evcc] ⚠️';
     case 'test':
-      return 'EVCC · test';
+      return '[evcc] test';
   }
 }
 
