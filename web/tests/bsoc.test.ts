@@ -1,21 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { SeriesResult, SessionSummary } from '../../src/api/types';
 import {
-  AXIS_LABEL_COLOR,
-  AXIS_TICK_LENGTH,
-  buildBsocOption,
   buildBsocSpec,
   classifyWheel,
   clampWindow,
   EV_COLOR,
-  EV_SERIES_NAME,
   evGapLine,
   fetchWindowFor,
   formatBsocValue,
   formatReadoutTs,
   formatXTick,
   HOME_COLOR,
-  HOME_SERIES_NAME,
   MAX_EVENT_ZOOM,
   MAX_SPAN_MS,
   MIN_SPAN_MS,
@@ -23,7 +18,6 @@ import {
   newestSampleTs,
   panBy,
   panMsFor,
-  percentToWindow,
   readoutAt,
   sampleAtOrBefore,
   SESSION_EDGE_MAX_SPAN_MS,
@@ -33,7 +27,6 @@ import {
   sessionsInWindow,
   spanOf,
   touchReadout,
-  windowToPercent,
   X_TICK_EDGE_MARGIN_PX,
   X_TICK_MIN_GAP_PX,
   X_TICK_MIN_INTERVAL_MS,
@@ -162,19 +155,6 @@ describe('panBy', () => {
     const win = panBy({ from: T0 + DAY, to: T0 + 2 * DAY }, BOUNDS, -10 * DAY);
     expect(win.from).toBe(BOUNDS.from);
     expect(spanOf(win)).toBe(DAY);
-  });
-});
-
-describe('window percent conversions', () => {
-  it('maps the full window to 0–100 and round-trips', () => {
-    const pct = windowToPercent(BOUNDS, BOUNDS);
-    expect(pct).toEqual({ start: 0, end: 100 });
-    expect(percentToWindow(pct.start, pct.end, BOUNDS)).toEqual(BOUNDS);
-  });
-
-  it('maps a half window to 50–100', () => {
-    const half = { from: T0 + 12 * HOUR, to: T0 + DAY };
-    expect(windowToPercent(half, BOUNDS)).toEqual({ start: 50, end: 100 });
   });
 });
 
@@ -749,226 +729,3 @@ describe('buildBsocSpec (renderer-neutral scene, requirements 2b)', () => {
     });
   });
 });
-
-
-describe('buildBsocOption / specToEcharts (ECharts adapter)', () => {
-  const NOW = T0 + 20 * HOUR;
-  const WIDTH = 800;
-  const DOMAIN: TimeWindow = { from: T0, to: T0 + DAY };
-  /** Structural view of the option — ECharts types are deliberately loose. */
-  interface OptionShape {
-    color?: string[];
-    /** Pinned absent: the readout row below the chart replaces both. */
-    legend?: unknown;
-    tooltip?: unknown;
-    xAxis?: {
-      type?: string;
-      min?: number;
-      max?: number;
-      axisLine?: { show?: boolean };
-      axisTick?: { length?: number; lineStyle?: { color?: string }; customValues?: number[] };
-      axisLabel?: {
-        color?: string;
-        customValues?: number[];
-        formatter?: (value: unknown) => string;
-      };
-    };
-    yAxis?: {
-      min?: number;
-      max?: number;
-      axisLine?: { show?: boolean };
-      axisTick?: { length?: number; lineStyle?: { color?: string } };
-      axisLabel?: { color?: string };
-    };
-    dataZoom?: Array<{
-      type?: string;
-      start?: number;
-      end?: number;
-      minValueSpan?: number;
-      maxValueSpan?: number;
-      zoomOnMouseWheel?: boolean;
-    }>;
-    series?: Array<{
-      name?: string;
-      data?: Array<[number, number] | null>;
-      markLine?: {
-        data?: Array<
-          { xAxis?: number } | [{ coord: [number, number] }, { coord: [number, number] }]
-        >;
-      };
-      markArea?: { data?: Array<Array<{ xAxis?: number }>> };
-    }>;
-  }
-
-  const option = (
-    sessions: SessionSummary[],
-    visible: TimeWindow = BOUNDS,
-    evPoints: Array<[number, number]> = [[T0 + HOUR, 54]],
-    shown: SeriesVisibility = { ev: true, home: true }
-  ): OptionShape => {
-    const base = data(sessions);
-    return buildBsocOption(
-      { ...base, ev: { ...base.ev, points: evPoints } },
-      visible,
-      DOMAIN,
-      NOW,
-      WIDTH,
-      shown
-    ) as unknown as OptionShape;
-  };
-
-  it('produces the historical option field-for-field (golden)', () => {
-    const evPoints: Array<[number, number]> = [
-      [T0 + 2 * HOUR, 50],
-      [T0 + 6 * HOUR, 60],
-    ];
-    const open = session({ id: 2, plugTsMs: T0 + 19 * HOUR, unplugTsMs: null, open: true });
-    const visible: TimeWindow = { from: T0 + 12 * HOUR, to: T0 + 18 * HOUR };
-    const actual = option([session(), open], visible, evPoints);
-    const tickTs = xTicksMs(visible, WIDTH);
-    const expected = {
-      animation: false,
-      color: [EV_COLOR, HOME_COLOR],
-      grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
-      xAxis: {
-        type: 'time',
-        min: DOMAIN.from,
-        max: DOMAIN.to,
-        axisLine: { show: false },
-        axisTick: {
-          length: AXIS_TICK_LENGTH,
-          lineStyle: { color: AXIS_LABEL_COLOR },
-          customValues: tickTs,
-        },
-        axisLabel: {
-          color: AXIS_LABEL_COLOR,
-          customValues: tickTs,
-          // Same reference: the formatter's output rules are pinned below.
-          formatter: actual.xAxis?.axisLabel?.formatter,
-        },
-      },
-      yAxis: {
-        type: 'value',
-        min: 0,
-        max: 100,
-        axisLine: { show: false },
-        axisTick: { length: AXIS_TICK_LENGTH, lineStyle: { color: AXIS_LABEL_COLOR } },
-        axisLabel: { color: AXIS_LABEL_COLOR, formatter: '{value}%' },
-        interval: 25,
-      },
-      dataZoom: [
-        {
-          type: 'inside',
-          start: 50,
-          end: 75,
-          zoomOnMouseWheel: false,
-          moveOnMouseWheel: false,
-          moveOnMouseMove: true,
-          preventDefaultMouseMove: true,
-          minValueSpan: MIN_SPAN_MS,
-          maxValueSpan: MAX_SPAN_MS,
-        },
-      ],
-      series: [
-        {
-          name: EV_SERIES_NAME,
-          type: 'line',
-          showSymbol: false,
-          connectNulls: false,
-          lineStyle: { width: 2 },
-          data: [evPoints[0], null, evPoints[1]],
-          markLine: {
-            silent: true,
-            symbol: ['none', 'none'],
-            animation: false,
-            lineStyle: { color: EV_COLOR, type: 'dashed', width: 2 },
-            label: { show: false },
-            data: [
-              [{ coord: evPoints[0] }, { coord: evPoints[1] }],
-              [{ coord: [T0, 50] }, { coord: evPoints[0] }],
-              [{ coord: evPoints[1] }, { coord: [T0 + DAY, 60] }],
-            ],
-          },
-        },
-        {
-          name: HOME_SERIES_NAME,
-          type: 'line',
-          showSymbol: false,
-          connectNulls: false,
-          lineStyle: { width: 2 },
-          data: [[T0 + HOUR, 71]],
-        },
-        {
-          name: 'Sessions',
-          type: 'line',
-          data: [],
-          markLine: {
-            silent: true,
-            symbol: ['none', 'none'],
-            animation: false,
-            lineStyle: { color: SESSION_LINE_COLOR, type: 'dashed', width: 1, opacity: 0.6 },
-            label: { show: false },
-            data: [
-              { xAxis: T0 + 14 * HOUR },
-              { xAxis: T0 + 17 * HOUR },
-              { xAxis: T0 + 19 * HOUR },
-            ],
-          },
-          markArea: {
-            itemStyle: { color: SESSION_TINT },
-            label: { show: false },
-            data: [
-              [{ xAxis: T0 + 14 * HOUR }, { xAxis: T0 + 17 * HOUR }],
-              [{ xAxis: T0 + 19 * HOUR }, { xAxis: NOW }],
-            ],
-          },
-        },
-      ],
-    };
-    // toEqual deep-compares; the formatter reference makes it field-identical.
-    expect(actual).toEqual(expected);
-  });
-
-
-  it('plots both BSoC lines with the exported series colors and no legend/tooltip', () => {
-    const opt = option([]);
-    expect(opt.series?.slice(0, 2).map((s) => s.name)).toEqual([
-      EV_SERIES_NAME,
-      HOME_SERIES_NAME,
-    ]);
-    expect(opt.color).toEqual([EV_COLOR, HOME_COLOR]);
-    expect(opt.yAxis).toMatchObject({ min: 0, max: 100 });
-    expect(opt.xAxis).toMatchObject({ type: 'time', min: DOMAIN.from, max: DOMAIN.to });
-    // The static readout row below the chart replaces both.
-    expect(opt.legend).toBeUndefined();
-    expect(opt.tooltip).toBeUndefined();
-  });
-
-  it('formats x tick labels as (H)H(:MM) am/pm', () => {
-    const formatter = option([]).xAxis?.axisLabel?.formatter;
-    expect(typeof formatter).toBe('function');
-    // Local wall clock so the expectation holds in any TZ.
-    expect(formatter?.(new Date(2026, 10, 12, 8, 30).getTime())).toBe('8:30am');
-    expect(formatter?.(new Date(2026, 10, 12, 8, 0).getTime())).toBe('8am');
-  });
-
-  it('wires the inside dataZoom with the 2 h–1 yr clamps and no wheel zoom', () => {
-    const zoom = option([]).dataZoom?.[0];
-    expect(zoom).toMatchObject({
-      type: 'inside',
-      start: 0,
-      end: 100,
-      minValueSpan: MIN_SPAN_MS,
-      maxValueSpan: MAX_SPAN_MS,
-      zoomOnMouseWheel: false,
-    });
-  });
-
-  it('maps the visible window into dataZoom start/end percent of the DOMAIN', () => {
-    const visible = { from: T0 + 12 * HOUR, to: T0 + 18 * HOUR };
-    const zoom = option([], visible).dataZoom?.[0];
-    expect(zoom?.start).toBe(50);
-    expect(zoom?.end).toBe(75);
-  });
-});
-

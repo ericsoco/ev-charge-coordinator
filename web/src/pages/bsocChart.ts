@@ -11,7 +11,6 @@
  * dataZoom percent maps over it. The loaded window (what GET /api/series
  * returned) only gates lazy refetching via needsRefetch/fetchWindowFor.
  */
-import type { EChartsCoreOption } from 'echarts/core';
 import type { SeriesResult, SessionSummary } from '../../../src/api/types';
 
 /** Maximum zoom-in: 2 hours visible (requirements 2b). */
@@ -39,8 +38,6 @@ export const EV_GAP_RATIO = 2.5;
 /** Session start/end lines hide once the visible span exceeds one week. */
 export const SESSION_EDGE_MAX_SPAN_MS = 7 * 24 * 60 * 60 * 1000;
 
-export const EV_SERIES_NAME = 'Vehicle BSoC';
-export const HOME_SERIES_NAME = 'Home battery BSoC';
 export const EV_COLOR = '#4c6ef5';
 export const HOME_COLOR = '#f59e0b';
 export const SESSION_LINE_COLOR = '#9aa0a6';
@@ -117,31 +114,6 @@ export function zoomAt(
 /** Shift the window by deltaMs, clamped into bounds (span preserved). */
 export function panBy(win: TimeWindow, bounds: TimeWindow, deltaMs: number): TimeWindow {
   return clampWindow({ from: win.from + deltaMs, to: win.to + deltaMs }, bounds);
-}
-
-/** Displayed window (`win`) → dataZoom start/end percent of the DOMAIN. */
-export function windowToPercent(
-  win: TimeWindow,
-  bounds: TimeWindow
-): { start: number; end: number } {
-  const span = spanOf(bounds) || 1;
-  return {
-    start: clamp(((win.from - bounds.from) / span) * 100, 0, 100),
-    end: clamp(((win.to - bounds.from) / span) * 100, 0, 100),
-  };
-}
-
-/** dataZoom start/end percent of the DOMAIN → displayed window. */
-export function percentToWindow(
-  start: number,
-  end: number,
-  bounds: TimeWindow
-): TimeWindow {
-  const span = spanOf(bounds);
-  return {
-    from: bounds.from + (start / 100) * span,
-    to: bounds.from + (end / 100) * span,
-  };
 }
 
 export type WheelGesture =
@@ -494,12 +466,11 @@ export function xTicksMs(visible: TimeWindow, widthPx: number): number[] {
 }
 
 /**
- * Renderer-neutral scene description of the Then chart (Phase B seam): every
- * fact a renderer needs — window, ticks with labels, series points + gap
- * segments, session bands/edge lines, colors — and nothing ECharts-shaped.
- * `specToEcharts` adapts it for the shipping ECharts view; the D3 view (Phase
- * C) consumes it directly. Pinned by the `buildBsocSpec` block + the adapter
- * golden in bsoc.test.ts.
+ * Renderer-neutral scene description of the Then chart: every fact a
+ * renderer needs — window, ticks with labels, series points + gap segments,
+ * session bands/edge lines, colors — and nothing renderer-shaped. The D3
+ * view (`bsocChartView.ts`) consumes it directly. Pinned by the
+ * `buildBsocSpec` block in bsoc.test.ts.
  */
 export interface BsocSpec {
   /** Displayed window and the DOMAIN (axis extent / percent base). */
@@ -573,122 +544,4 @@ export function buildBsocSpec(
   };
 }
 
-
-/**
- * Thin ECharts adapter over a `BsocSpec` — reproduces the historical
- * `buildBsocOption` output field for field (the adapter golden in bsoc.test.ts
- * pins it), so the shipping canvas view keeps rendering exactly as before.
- */
-export function specToEcharts(spec: BsocSpec): EChartsCoreOption {
-  const { visible, domain } = spec.window;
-  const pct = windowToPercent(visible, domain);
-  const tickTs = spec.xTicks.map((t) => t.ts);
-  return {
-    animation: false,
-    color: [spec.colors.ev, spec.colors.home],
-    grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
-    xAxis: {
-      type: 'time',
-      min: domain.from,
-      max: domain.to,
-      // No bottom axis line; half-length ticks in the label color; ticks
-      // render at exactly the spec's xTicks (no nice-tick level interleave).
-      axisLine: { show: false },
-      axisTick: {
-        length: AXIS_TICK_LENGTH,
-        lineStyle: { color: AXIS_LABEL_COLOR },
-        customValues: tickTs,
-      },
-      axisLabel: {
-        color: AXIS_LABEL_COLOR,
-        customValues: tickTs,
-        formatter: (value: unknown) => formatXTick(Number(value)),
-      },
-    },
-    yAxis: {
-      type: 'value',
-      min: 0,
-      max: 100,
-      axisLine: { show: false },
-      axisTick: { length: AXIS_TICK_LENGTH, lineStyle: { color: AXIS_LABEL_COLOR } },
-      axisLabel: { color: AXIS_LABEL_COLOR, formatter: '{value}%' },
-      interval: 25,
-    },
-    dataZoom: [
-      {
-        type: 'inside',
-        start: pct.start,
-        end: pct.end,
-        // The component owns the wheel (direction-aware, see classifyWheel);
-        // ECharts keeps pinch zoom + mouse-drag scrub.
-        zoomOnMouseWheel: false,
-        moveOnMouseWheel: false,
-        moveOnMouseMove: true,
-        preventDefaultMouseMove: true,
-        minValueSpan: MIN_SPAN_MS,
-        maxValueSpan: MAX_SPAN_MS,
-      },
-    ],
-    series: [
-      {
-        name: EV_SERIES_NAME,
-        type: 'line',
-        showSymbol: false,
-        // Gaps between runs stay disconnected (null breaks); the dashed
-        // markLine below bridges them and extends to the chart edges.
-        connectNulls: false,
-        lineStyle: { width: 2 },
-        data: spec.series.ev.points,
-        markLine: {
-          silent: true,
-          symbol: ['none', 'none'],
-          animation: false,
-          lineStyle: { color: spec.colors.ev, type: 'dashed', width: 2 },
-          label: { show: false },
-          // Point→point segments: each entry is a [from, to] marker-item pair.
-          data: spec.series.ev.dashed.map(([from, to]) => [{ coord: from }, { coord: to }]),
-        },
-      },
-      {
-        name: HOME_SERIES_NAME,
-        type: 'line',
-        showSymbol: false,
-        connectNulls: false,
-        lineStyle: { width: 2 },
-        data: spec.series.home.points,
-      },
-      {
-        // Marker carrier: no data of its own.
-        name: 'Sessions',
-        type: 'line',
-        data: [],
-        markLine: {
-          silent: true,
-          symbol: ['none', 'none'],
-          animation: false,
-          lineStyle: { color: spec.colors.sessionLine, type: 'dashed', width: 1, opacity: 0.6 },
-          label: { show: false },
-          data: spec.edgeLines.map((ts) => ({ xAxis: ts })),
-        },
-        markArea: {
-          itemStyle: { color: spec.colors.sessionTint },
-          label: { show: false },
-          data: spec.bands.map((b) => [{ xAxis: b.from }, { xAxis: b.to }]),
-        },
-      },
-    ],
-  };
-}
-
-/** The full chart option (ECharts): `buildBsocSpec` + `specToEcharts`. */
-export function buildBsocOption(
-  data: BsocData,
-  visible: TimeWindow,
-  domain: TimeWindow,
-  nowMs: number,
-  widthPx: number,
-  shown: SeriesVisibility = { ev: true, home: true }
-): EChartsCoreOption {
-  return specToEcharts(buildBsocSpec(data, visible, domain, nowMs, widthPx, shown));
-}
 
