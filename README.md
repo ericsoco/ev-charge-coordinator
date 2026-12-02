@@ -468,9 +468,8 @@ Restart the daemon after config changes (`daemon restart` re-reads the file).
 
 ntfy defaults to `https://ntfy.sh`; set `"server"` for a self-hosted instance.
 Each push's ntfy `Priority` header is code-curated and independent of which
-events are pushed: `high` for failures, `default` otherwise. (The older
-`priority` and `minPriority` knobs are removed — the config refuses them with
-an error naming the fix.)
+events are pushed: `high` for failures, `default` otherwise.
+
 A configured client without its secret is skipped at boot with a loud log line
 naming the command that fixes it. 
 

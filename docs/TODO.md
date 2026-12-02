@@ -32,7 +32,7 @@ FEATURES
 
 CHART/APP REFINEMENTS
 [ ] Loading on mobile via LAN: often displays blank page for a while / until refresh? Just witnessed this at ~10:40am.
-[ ] Consider dropping echarts in favor of d3?
+[X] Consider dropping echarts in favor of d3?
     Smaller bundle size, more control, less API + bundle bloat?
 [ ] display window should extend beyond screen edges (prob one full viewport to left and right? or even more, maybe all loaded content?) for better visual continuity; currently e.g. the EV BSOC path is truncated at screen edges when the next measured point is at all off-screen.
 [ ] add interia to horizontal pan on mobile
@@ -84,7 +84,7 @@ TASKS / BUGS
     an option on the `daemon` command rather than hung off of `start`.
 [X] daemon should write to daemon.log / .err.log in foreground mode also
 
-[ ] clear out the cruft in this file (below)
+[ ] Refine ntfy messaging again -- take a careful look at the notifications and be more explicit about refinements
 [ ] Create config.json early in usage lifecycle -- it's currently only the first time `charge-from-battery` is run, but it should probably be the first time the CLI is run, and possibly even the first time the web app is run. Think about and identify the earliest moment this can/must be done from an end-user perspective.
     [ ] Update TODO > Configuration accordingly
 [ ] Consider removing `get-ev-bsoc` in favor of `get-charging-state`
@@ -105,128 +105,8 @@ TASKS / BUGS
 
 ---------------------------------------------------------------------------------------------------
 
-# MANUAL TESTS post-Phase 2/Step 2 (add APIs to daemon)
-2026-11-11 11:45 PST
-
-Here's a local manual test walkthrough, from safest/minimal to full end-to-end. All of this runs from the worktree; it never touches port 3001 (Franklin), 4443 (Tesla), or makes live API calls.
-
-## 0. Build once
-
-```bash
-cd /Users/ericsoco/Documents/lab/code/evcc-p2-2
-npm run build
-```
-
-## 1. Start just the API (safest — no daemon, no services, no lockfile)
-
-This starts the read API against your **existing store** (`~/.ev-charge-coordinator/data.sqlite`, real data) without stopping anything:
-
-```bash
-node --input-type=module -e "
-import { openStore } from './dist/store/database.js';
-import { credentialStore } from './dist/utils/credentials.js';
-import { startApiServer } from './dist/api/server.js';
-const s = await startApiServer({
-  db: openStore(),
-  token: await credentialStore.ensureApiToken(),
-  port: Number(process.env.ECC_API_PORT ?? 3002),
-});
-console.log('API on http://127.0.0.1:' + s.port);
-console.log('token:', await credentialStore.ensureApiToken());
-"
-```
-
-Leave it running; the token is printed on the first line of output. (`ECC_CONFIG_DIR=/tmp/ecc-scratch` prefixed on the command gives you a totally isolated fresh store instead — good for checking the "no data yet" null shapes.)
-
-## 2. Full end-to-end (API + samplers, as production runs it)
-
-The foreground daemon now hosts the API — but the launchd daemon holds the lockfile, so stop it first, and restart it after:
-
-```bash
-node dist/index.js daemon stop          # bootout (agent stays installed)
-node dist/index.js daemon               # prints: [api] read API on http://127.0.0.1:3002 — bearer token: <hex>
-# … test as below …
-node dist/index.js daemon restart       # put the launchd daemon back
-```
-
-Retrieve the token any time (mints on first use, stable):
-
-```bash
-node dist/index.js api-token            # prints hex only — pipeable
-```
-
-## 3. The curl battery
-
-```bash
-TOKEN=$(node dist/index.js api-token)
-
-# auth: 401 without / wrong token, 200 with
-curl -si http://127.0.0.1:3002/api/now | head -1                        # 401 + WWW-Authenticate
-curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:3002/api/now | python3 -m json.tool
-
-# series — pick any of: ev_soc battery_soc grid_import grid_export solar home_load
-FROM=$(( ( $(date +%s) - 86400 ) * 1000 )); TO=$(( $(date +%s) * 1000 ))
-curl -s -H "Authorization: Bearer $TOKEN" \
-  "http://127.0.0.1:3002/api/series?metric=battery_soc&from=$FROM&to=$TO" | python3 -m json.tool
-curl -s -H "Authorization: Bearer $TOKEN" \
-  "http://127.0.0.1:3002/api/series?metric=grid_import&from=$FROM&to=$TO&bucket=900000" | python3 -m json.tool
-
-# sessions (pagination + tooltips), messages (empty envelope)
-curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:3002/api/sessions?limit=5" | python3 -m json.tool
-curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:3002/api/messages
-
-# validation errors → 400, no control endpoints → JSON 404
-curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" \
-  "http://127.0.0.1:3002/api/series?metric=nope&from=1&to=2"           # 400
-curl -s -o /dev/null -w '%{http_code}\n' -X POST -H "Authorization: Bearer $TOKEN" \
-  http://127.0.0.1:3002/api/now                                          # 404
-
-# dev-origin CORS preflight (no token needed)
-curl -si -X OPTIONS -H "Origin: http://localhost:5173" \
-  -H "Access-Control-Request-Method: GET" http://127.0.0.1:3002/api/now | head -6   # 204 + ACAO
-
-# static: placeholder now; real app after a web build
-curl -s http://127.0.0.1:3002/ | head -5
-npm run build --workspace=evcc-web     # then restart the API → / serves the Svelte app
-```
-
-## 4. Through step 1's dev proxy (what the app will use)
-
-```bash
-npm run dev:web                        # Vite at http://localhost:5173, proxies /api → 127.0.0.1:3002
-curl -si -H "Authorization: Bearer $TOKEN" http://localhost:5173/api/now | head -1   # 200 via proxy
-```
-
-Also worth trying from the browser console on `localhost:5173` — this exercises the CORS path directly instead of via the proxy:
-
-```js
-fetch('http://127.0.0.1:3002/api/now', { headers: { Authorization: 'Bearer ' + '<token>' } }).then(r => r.json()).then(console.log)
-```
-
-## 5. The offline tests (fast, no server needed)
-
-```bash
-npx vitest run tests/api tests/daemon/api-wiring.test.ts    # 32 tests, ephemeral ports
-```
-
-**Things to eyeball:** `/api/now` `ageMs` ≈ sampler cadence (120 s default) when the daemon is running; session `label` in local time with SoC ends `null` for the open session; `grid_import` vs `grid_export` kWh over a sunny day; boot log token == `api-token` output.
-
-
----------------------------------------------------------------------------------------------------
-
 # MANUAL TESTS post-Phase 1c
 **2026-11-06 22:41 PST**
-
-# What's next
-
-Yes — **P1c step 5 ("Live validation + docs") is the remaining P1c step**, with two caveats before you plan your week around it:
-
-1. **One deferred code item rode along into step 5:** step 2's Log explicitly says *"meter-reset-edge detection deferred to step 5."* So step 5 is validation + docs + a small decision: implement meter-reset-edge detection or consciously re-defer it (the clean-session filters already exclude the poisonous rows — eff > 1, house < 0.5 kWh — so this is a "detect and *tell* the user" feature, not a correctness gap).
-2. **README coverage is mostly already done** — steps 1–4 each landed their README subsections (session monitor §512, weather reserve §497, re-targeting §544, efficiency fallback §82). Step 5's docs work is therefore a *gap-check-and-reconcile pass* driven by what validation reveals, not a from-scratch section.
-
-Everything else queued is **after** P1c, not part of it: the Franklin backfill follow-up (proxy methods + baseline ingestion — "to be planned as its own step"), self-hosted ntfy (blocked on your VPS-vs-Cloudflare decision), the EV#2/`vehicle` rename refactor (deferred by decision), and your TODO.md items.
-
----
 
 # How to validate — detailed runbook
 
@@ -293,64 +173,3 @@ While charging, watch `evcc sessions` and ntfy:
 - ⭕️ **Dry-run authority:** optionally run a `--dry-run` daemon across a charging window — the monitor must **not** stop anything (monitor authority is live-only: `autoStart.enabled && !dryRun`).
 - After any anomaly, `evcc daemon logs` + `sqlite3 … data.sqlite` are the evidence trail.
 
-## Phase C — Docs closeout (the actual step-5 deliverables)
-
-1. **README gap-check:** walk the intelligence sections against your validation notes — stop-reason semantics, resume rules + the not-resumed limitation, weather knob + restart requirement, efficiency clause wording. Fix what diverged from reality.
-2. **Meter-reset-edge decision:** implement the deferred detection (flag/mark affected sessions at close) or record an explicit re-deferral with reasoning in the Log.
-3. **Workplan Log entry** for step 5: validation matrix (B1–B7 pass/fail + dates), any fixes made, README deltas; flip the P1c status header to *steps 1–5 complete*; refresh the stale "Current state (verified 2026-11-03)" date. Gate `npm run check` on the branch, land per your branch discipline.
-
-## Suggested sequencing
-
-| When | What |
-|---|---|
-| Tonight | Phase A + B1 + B6-off (read-only) |
-| Next plug-in | B1 decision clause + B2 target stop + B6-on if enabled |
-| Same/next session | B3 buffer raise → B5 resume via buffer restore (one controlled window) |
-| Next sunny charging window | B5 re-target raise/lower + sleep/wake guard |
-| After | Phase C closeout |
-
-**Biggest practical risk:** B5 needs a charging session with moving battery SoC — if the car won't charge long enough naturally, do what step 4 planning did: engineer one evening (plug in at low SoC, let battery swing) and watch the logs.
-
-Want me to draft the exact `sqlite3` verification queries per test (expected rows before/after), or turn this into a checklist in the workplan when you switch to Act mode?
-
-## Deconflicting EVCC session management with manual+scheduled charging starts
-    
-Keeping below thinking for future reference:
-
-For end user this should be simplified to a "Prioritize scheduled charging" toggle.
-What does "Prioritize scheduled charging" mean? -->
-Use vehicle API to determine if a schedule is set. If it is not, use normal EVCC logic.
-If it is set:
-    EVCC will not trigger a retargeted charging restart after it stops an active session
-    _within the time window_ determined to be a scheduled charging priority window.
-    Details on this logic:
-    - without the SCP window logic, a vehicle plugged in at 10am
-        might only charge for a couple hours, stop, and ignore increased home BSoC, missing
-        the chance to draw down additional energy accrued during the day
-    - it's difficult to determine when the SCP window should be, because that logic
-        is owned by tesla / the vehicle and not directly exposed; if we estimated the window
-        too narrowly, we'd miss the scheduled start time and might cut off
-
-Really, what we need is logic saying "if someone else started the session, don't stop it!!"
-    - this handles user manual start as well as scheduled start
-    - THIS IS THE SOLUTION
-    - and doesn't require the SCP window at all
-
-...but what if scheduled charging issues a start command while a EVCC session is active?
-can we detect these events, and hand control back over to scheduled charging?
-
---> PROMPT --> 
-    What we need is logic to honor this condition:
-    --> If someone other than EVCC starts a session, EVCC should not manage it.
-
-    Some thoughts on this:
-    1. If a human manually starts a session, EVCC should not manage it. Similarly, if a charging schedule starts charging, EVCC should not manage it.
-    2. EVCC should still monitor + store these sessions, but needs to indicate the "owner" of the session: EVCC, manual, or scheduled, based on who triggered the charging start.
-    2a. Note (per 4a. below) the "owner" may change during a session, so "owner" actually takes a shape something like `"owners": [{"owner": "evcc"|"manual"|"scheduled", "from":ts}, ...]`. We can differentiate initial owner / final owner from this shape.
-    3. This logic needs to apply to all OEMs, not just Tesla, so be sure to implement it in a generalized fashion.
-    4. This depends in part on our ability to detect charging start from a scheduler. Do we have the ability to detect this?
-    4a. One challenge for which I haven't yet pinned down a solution: when EVCC is actively managing an ongoing charging session, and a scheduled start happens, can we detect this and hand over control to the scheduled charging (i.e. release EVCC control)? If not, what other options do we have?
-
-    Ultimately, deconflicting EVCC, manual, and scheduled management should "just work" for the end user, but if we need to add a simple preference (e.g. "Prioritize scheduled charging"), let's consider that.
-
-    Finally, if we determine we'll need a function to release EVCC control of a session, I still think it makes sense to expose this as a CLI (one-shot and REPL both) command, for manual testing + control.
