@@ -547,6 +547,22 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-12-01 (3) — ntfy title reformat: `[evcc] <message>` (branch `fix/ntfy-title-plain-ascii`)
+
+The `·` separator in the ntfy `Title` header renders incorrectly in the iOS
+ntfy app. `notificationTitle()` now emits `[evcc] <message>` for every event
+type (e.g. `[evcc] plugged in`, `[evcc] charging stopped`, `[evcc] ⚠️`).
+Push **body** strings unchanged — their ` · ` separators were not implicated.
+Only consumer is the ntfy client's `Title` header; the API/web `title` field
+is a separate stub (`readMessages()`), untouched.
+
+- **Tests:** title expectations updated in `tests/notifiers/format.test.ts` +
+  `tests/notifiers/clients.test.ts` (Title assertion lines only — the adjacent
+  `Priority` assertions left byte-untouched to minimize merge conflicts with
+  the notification-priorities work running in worktree 524be).
+- Gate: `npm run check` green — root 1183 passed / 3 skipped, web 152/152,
+  svelte-check 0/0.
+
 ### 2026-12-01 (2) — D3 migration Phase B: renderer-neutral spec extraction (branch `d3/phase-b-spec`)
 
 Stacked on the Phase A docs commit. ECharts still shipping; `Then.svelte` and
