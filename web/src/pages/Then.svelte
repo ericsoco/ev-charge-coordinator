@@ -9,6 +9,7 @@
     type SessionSummary,
   } from '../lib/api';
   import { createApiLoader, session } from '../lib/apiSession.svelte';
+  import { autoBucketMs } from '../../../src/api/types';
   import {
     mergeSessions,
     nearListEnd,
@@ -55,8 +56,10 @@
    * loaded window only gates lazy refetching.
    */
   const domain: TimeWindow = { from: now0 - MAX_SPAN_MS, to: now0 };
-  /** Window the next fetch loads — starts at the last 24 h. */
-  let requested: TimeWindow = { from: now0 - INITIAL_SPAN_MS, to: now0 };
+  /** First-paint window — the visible view the user sees before any gesture. */
+  const initialVisible: TimeWindow = { from: now0 - INITIAL_SPAN_MS, to: now0 };
+  /** Window the next fetch loads — starts as the initial view preloaded ×3. */
+  let requested: TimeWindow = fetchWindowFor(initialVisible, domain);
 
   /**
    * Session catalog for the selector: union of every session fetched (chart
@@ -85,10 +88,14 @@
     return all;
   }
 
-  async function loadBsoc(win: TimeWindow): Promise<BsocData> {
+  /**
+   * Load `win` at `bucketMs` — the ladder rung for the VISIBLE window, so
+   * the preload's wider span never coarsens the on-screen resolution.
+   */
+  async function loadBsoc(win: TimeWindow, bucketMs: number): Promise<BsocData> {
     const [ev, home, sessions] = await Promise.all([
-      fetchSeries('ev_soc', win.from, win.to),
-      fetchSeries('battery_soc', win.from, win.to),
+      fetchSeries('ev_soc', win.from, win.to, bucketMs),
+      fetchSeries('battery_soc', win.from, win.to, bucketMs),
       fetchSessionsCovering(win),
     ]);
     // Outside the loader's reactive state on purpose: the catalog is an
@@ -176,7 +183,11 @@
 
   // Load/refresh/auth handling is page-agnostic (lib/apiSession.svelte); no
   // poll — history moves slowly and a tab switch remounts this page anyway.
-  const loader = createApiLoader(() => loadBsoc(requested));
+  // Bucket = the rung for the visible window (the initial 24 h view until
+  // the first gesture sets lastVisible); `requested` is the padded preload.
+  const loader = createApiLoader(() =>
+    loadBsoc(requested, autoBucketMs(spanOf(lastVisible ?? initialVisible)))
+  );
   const data = $derived(loader.state.data);
   const empty = $derived(
     data !== null &&
@@ -297,7 +308,10 @@
       });
       observer.observe(el);
     }
-    lastVisible = lastVisible === null ? current.bounds : clampWindow(lastVisible, domain);
+    // First paint uses the initial 24 h view (the first fetch preloads ×3
+    // around it); later loads preserve the user's window, clamped into the
+    // domain (never back into the loaded bounds; lazy refetch fills the view).
+    lastVisible = lastVisible === null ? initialVisible : clampWindow(lastVisible, domain);
     view.onDataZoom(handleZoomWindow);
     view.onPointerMove(handlePointerMove);
     rebuildSpec(true);

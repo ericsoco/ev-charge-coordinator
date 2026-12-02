@@ -154,6 +154,22 @@ async function renderThen(): Promise<void> {
   await waitFor(() => expect(optionButton('2026-11-12 16:51')).toBeTruthy());
 }
 
+describe('Then preload', () => {
+  it('the first series load preloads ×3 around the 24 h visible window', async () => {
+    await renderThen();
+    const seriesCall = fetchMock.mock.calls
+      .map((call) => String(call[0]))
+      .find((url) => url.startsWith('/api/series'));
+    expect(seriesCall).toBeTruthy();
+    const params = new URLSearchParams(seriesCall!.split('?')[1]);
+    const span = Number(params.get('to')) - Number(params.get('from'));
+    // Initial fetch = visible ±100 % (48 h, top pad clamped at `now`).
+    expect(span).toBeGreaterThan(24 * 60 * 60 * 1000);
+    // Bucket pinned to the 24 h visible rung (5 min), not the preload span's.
+    expect(params.get('bucket')).toBe('300000');
+  });
+});
+
 describe('Then sessions selector', () => {
   it('lists sessions with start date+time labels and 🔄 on the open session', async () => {
     await renderThen();
