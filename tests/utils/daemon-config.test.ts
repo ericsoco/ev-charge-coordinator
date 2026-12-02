@@ -273,13 +273,11 @@ describe('notifiers block (P1b notifications, design §3.7)', () => {
 
   it('ntfy knobs resolve when present', () => {
     const resolved = resolveDaemonConfig(
-      fixture(
-        '{"notifiers": [{"type": "ntfy", "minPriority": "high", "server": "https://ntfy.example.com"}]}'
-      )
+      fixture('{"notifiers": [{"type": "ntfy", "server": "https://ntfy.example.com"}]}')
     );
     expect(resolved.problems).toEqual([]);
     expect(resolved.config?.notifiers).toEqual([
-      { type: 'ntfy', minPriority: 'high', server: 'https://ntfy.example.com' },
+      { type: 'ntfy', server: 'https://ntfy.example.com' },
     ]);
   });
 
@@ -288,7 +286,15 @@ describe('notifiers block (P1b notifications, design §3.7)', () => {
       fixture('{"notifiers": [{"type": "ntfy", "priority": "high"}]}')
     );
     expect(resolved.config).toBeNull();
-    expect(resolved.problems[0]).toMatch(/knob removed — use "minPriority"/);
+    expect(resolved.problems[0]).toMatch(/knob removed — delete it; push selection is curated in code/);
+  });
+
+  it('the removed `minPriority` knob fails loudly (routing is code-curated)', () => {
+    const resolved = resolveDaemonConfig(
+      fixture('{"notifiers": [{"type": "ntfy", "minPriority": "high"}]}')
+    );
+    expect(resolved.config).toBeNull();
+    expect(resolved.problems[0]).toMatch(/knob removed — delete it; push selection is curated in code/);
   });
 
   it('ntfy defaults (no priority/server) resolve to the bare entry', () => {
@@ -319,9 +325,9 @@ describe('notifiers block (P1b notifications, design §3.7)', () => {
     ['an unknown notifier type', '{"notifiers": [{"type": "pigeon"}]}', /unknown notifier type/],
     ['a non-object entry', '{"notifiers": ["ntfy"]}', /must be an object with a type/],
     [
-      'a bad minPriority',
+      'the removed minPriority knob',
       '{"notifiers": [{"type": "ntfy", "minPriority": "urgent"}]}',
-      /expected "low" or "default" or "high"/,
+      /knob removed — delete it; push selection is curated in code/,
     ],
     [
       'a non-URL ntfy server',

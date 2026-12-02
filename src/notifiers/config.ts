@@ -5,10 +5,8 @@
  */
 import { parseNtfyEntry } from './ntfy.js';
 import {
-  NOTIFICATION_PRIORITIES,
   NOTIFIER_TYPES,
   type NotifierConfigEntry,
-  type NotificationPriority,
   type NotifierType,
 } from './types.js';
 
@@ -33,34 +31,11 @@ function typeList(): string {
   return NOTIFIER_TYPES.map((type) => `"${type}"`).join(' or ');
 }
 
-function priorityList(): string {
-  return NOTIFICATION_PRIORITIES.map((value) => `"${value}"`).join(' or ');
-}
-
-/**
- * `minPriority` for the push channels (ntfy, Slack): the lowest event
- * priority sent (the client's default is 'high' when unset).
- */
-function parseMinPriority(
-  record: Record<string, unknown>,
-  where: string
-): { minPriority: NotificationPriority | null; problems: string[] } {
-  const value = record.minPriority;
-  if (value === undefined || value === null) return { minPriority: null, problems: [] };
-  if (typeof value !== 'string' || !NOTIFICATION_PRIORITIES.includes(value as NotificationPriority)) {
-    return {
-      minPriority: null,
-      problems: [`${where}.minPriority = ${show(value)} (expected ${priorityList()})`],
-    };
-  }
-  return { minPriority: value as NotificationPriority, problems: [] };
-}
-
 /** Every knob an entry type accepts — anything else fails loudly (typos included). */
 const ENTRY_KEYS: Record<NotifierType, readonly string[]> = {
   log: ['type'],
-  ntfy: ['type', 'minPriority', 'server'],
-  slack: ['type', 'minPriority'],
+  ntfy: ['type', 'server'],
+  slack: ['type'],
 };
 
 /** First unknown/removed knob on the entry, or null when every knob is known. */
@@ -71,8 +46,11 @@ function unknownKnobProblem(
 ): string | null {
   for (const key of Object.keys(record)) {
     if (ENTRY_KEYS[type].includes(key)) continue;
-    if (key === 'priority') {
-      return `${where}.priority = ${show(record[key])} (knob removed — use "minPriority")`;
+    if (key === 'priority' || key === 'minPriority') {
+      return (
+        `${where}.${key} = ${show(record[key])} ` +
+        '(knob removed — delete it; push selection is curated in code)'
+      );
     }
     return (
       `${where}.${key} = ${show(record[key])} (unknown knob; expected ` +
@@ -127,12 +105,6 @@ export function validateNotifierEntries(
       configEntry = parsed.entry;
     } else {
       configEntry = { type: type as NotifierType };
-    }
-    if (type === 'ntfy' || type === 'slack') {
-      const parsed = parseMinPriority(record, where);
-      problems.push(...parsed.problems);
-      if (parsed.problems.length > 0) continue;
-      if (parsed.minPriority !== null) configEntry.minPriority = parsed.minPriority;
     }
     entries.push(configEntry);
   }

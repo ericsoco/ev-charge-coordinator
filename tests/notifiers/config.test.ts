@@ -26,22 +26,22 @@ describe('validateNotifierEntries', () => {
     });
   });
 
-  it('parses minPriority on push entries and keeps plain entries bare', () => {
+  it('keeps push entries bare (routing is code-curated) and parses the ntfy server', () => {
     expect(
       validateNotifierEntries(
         [
-          { type: 'ntfy', minPriority: 'high', server: 'https://ntfy.example.com' },
+          { type: 'ntfy', server: 'https://ntfy.example.com' },
           { type: 'log' },
-          { type: 'slack', minPriority: 'default' },
+          { type: 'slack' },
           { type: 'ntfy' },
         ],
         FILE
       )
     ).toEqual({
       value: [
-        { type: 'ntfy', minPriority: 'high', server: 'https://ntfy.example.com' },
+        { type: 'ntfy', server: 'https://ntfy.example.com' },
         { type: 'log' },
-        { type: 'slack', minPriority: 'default' },
+        { type: 'slack' },
         { type: 'ntfy' },
       ],
       problems: [],
@@ -53,24 +53,29 @@ describe('validateNotifierEntries', () => {
     ['an unknown type', [{ type: 'pigeon' }], /unknown notifier type.*"log".*"ntfy".*"slack"/],
     ['a non-object entry', ['ntfy'], /must be an object with a type/],
     [
-      'a bad minPriority',
-      [{ type: 'ntfy', minPriority: 'urgent' }],
-      /expected "low" or "default" or "high"/,
+      'the removed minPriority knob',
+      [{ type: 'ntfy', minPriority: 'high' }],
+      /knob removed — delete it; push selection is curated in code/,
     ],
     [
       'the removed priority knob (even beside minPriority)',
       [{ type: 'ntfy', minPriority: 'high', priority: 'high' }],
-      /knob removed — use "minPriority"/,
+      /knob removed — delete it; push selection is curated in code/,
     ],
     [
       'the removed priority knob alone',
       [{ type: 'ntfy', priority: 'high' }],
-      /knob removed — use "minPriority"/,
+      /knob removed — delete it; push selection is curated in code/,
+    ],
+    [
+      'the removed minPriority knob on slack',
+      [{ type: 'slack', minPriority: 'default' }],
+      /knob removed — delete it; push selection is curated in code/,
     ],
     [
       'an unknown (typo\u2019d) knob',
       [{ type: 'ntfy', minPrioriy: 'high' }],
-      /unknown knob; expected "type" or "minPriority" or "server"/,
+      /unknown knob; expected "type" or "server"/,
     ],
     ['a non-URL ntfy server', [{ type: 'ntfy', server: 'ntfy.sh' }], /must be an http\(s\) URL/],
   ];
@@ -93,7 +98,7 @@ describe('validateNotifierEntries', () => {
 });
 
 describe('parseNtfyEntry', () => {
-  it('accepts bare and server-only knob sets (minPriority parses in config.ts)', () => {
+  it('accepts bare and server-only knob sets (other knobs parse in config.ts)', () => {
     expect(parseNtfyEntry({}, 'w')).toEqual({ entry: { type: 'ntfy' }, problems: [] });
     expect(parseNtfyEntry({ server: NTFY_DEFAULT_SERVER }, 'w')).toEqual({
       entry: { type: 'ntfy', server: NTFY_DEFAULT_SERVER },
