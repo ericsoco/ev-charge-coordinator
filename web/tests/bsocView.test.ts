@@ -198,4 +198,24 @@ describe('d3 chart view (ChartHandle)', () => {
     view.dispose();
     el.remove();
   });
+
+  it('cancels touchstart at the source and keeps real mouse input live', () => {
+    const el = mount();
+    const view = createChart(el, () => {});
+    view.setSpec(buildBsocSpec(data([]), BOUNDS, BOUNDS, NOW, WIDTH));
+    // Canceling touchstart is what suppresses emulated mousemove/click,
+    // the long-press callout, and double-tap page zoom (article _13–_16).
+    const start = touch('touchstart', [{ clientX: 100, clientY: 100 }]);
+    el.dispatchEvent(start);
+    expect(start.defaultPrevented).toBe(true);
+    // A real mouse press straight after a touch is not swallowed — the old
+    // recentTouch() 500 ms clock is gone.
+    el.dispatchEvent(
+      new MouseEvent('mousedown', { clientX: 120, button: 0, buttons: 1, bubbles: true })
+    );
+    const rule = el.querySelector<HTMLDivElement>('div[aria-hidden]');
+    expect(rule?.style.display).toBe('block');
+    view.dispose();
+    el.remove();
+  });
 });

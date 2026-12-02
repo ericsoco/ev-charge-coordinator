@@ -92,9 +92,6 @@ export function createChart(
   /** Null-free point copies for the readout dot lookup. */
   let evReadout: BsocPoint[] = [];
   let homeReadout: BsocPoint[] = [];
-  let lastTouchAt = 0;
-  /** Compat mouse events trail a tap by ~300 ms — touch owns state that long. */
-  const recentTouch = (): boolean => Date.now() - lastTouchAt < 500;
   const chartWidth = (): number => el.clientWidth || FALLBACK_WIDTH;
   const tsAtX = (px: number): number | null => (x !== null ? +x.invert(px) : null);
 
@@ -305,7 +302,7 @@ export function createChart(
   let dragging = false;
   let lastDragX: number | null = null;
   const onMouseDown = (event: MouseEvent): void => {
-    if (recentTouch() || event.button !== 0) return;
+    if (event.button !== 0) return;
     dragging = true;
     const px = pointers(event, el)[0][0];
     lastDragX = px;
@@ -313,7 +310,6 @@ export function createChart(
     pointerSink(tsAtX(px));
   };
   const onMouseMove = (event: MouseEvent): void => {
-    if (recentTouch()) return;
     const px = pointers(event, el)[0][0];
     if (dragging) {
       if (event.buttons === 0) dragging = false; // missed mouseup
@@ -357,7 +353,6 @@ export function createChart(
   let pinchDist: number | null = null;
   let lastTouchX: number | null = null;
   const handleTouch = (kind: 'start' | 'move' | 'end', event: TouchEvent): void => {
-    lastTouchAt = Date.now();
     const next = touchReadout(touchPhase, kind, event.touches.length);
     touchPhase = next.phase;
     // Re-anchor the pinch baseline whenever the touch set changes (any
@@ -407,7 +402,13 @@ export function createChart(
     setRule(px);
     pointerSink(tsAtX(px));
   };
-  const onTouchStart = (event: TouchEvent): void => handleTouch('start', event);
+  const onTouchStart = (event: TouchEvent): void => {
+    // Cancel the touch at the source (the multitouch article's "bad™"
+    // lesson): no emulated mousemove/click, no long-press callout on tick
+    // labels, no double-tap page zoom — replaces the recentTouch() clock.
+    event.preventDefault();
+    handleTouch('start', event);
+  };
   const onTouchMove = (event: TouchEvent): void => {
     // Chart gestures consume the touch — keep the page from scrolling or
     // pinch-zooming underneath (the removed zrender listeners did this).
@@ -422,8 +423,10 @@ export function createChart(
   docWin?.addEventListener('mouseup', onMouseUp);
   el.addEventListener('mousemove', onMouseMove);
   el.addEventListener('mouseleave', onMouseLeave);
-  el.addEventListener('touchstart', onTouchStart, { passive: true, capture: true });
-  // Non-passive so the pinch/scrub preventDefault above actually takes.
+  // Non-passive so the preventDefaults take: touchstart's suppresses the
+  // browser's emulated mouse events (above); touchmove's blocks any residual
+  // page scroll while a gesture is in flight.
+  el.addEventListener('touchstart', onTouchStart, { passive: false, capture: true });
   el.addEventListener('touchmove', onTouchMove, { passive: false, capture: true });
   el.addEventListener('touchend', onTouchEnd, { passive: true, capture: true });
   el.addEventListener('touchcancel', onTouchEnd, { passive: true, capture: true });
