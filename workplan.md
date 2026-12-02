@@ -659,6 +659,43 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-12-01 (9) — Then chart: ×3 preload, earlier triggers, loading spinner (branch `feat/web-then-preload-spinner`)
+
+User-requested lag reduction between pan/zoom and data display:
+
+- **Preload window** — `FETCH_PAD_RATIO` 0.25 → **1** (every fetch = visible
+  ±100 % → 3× visible; the initial load now fetches 72 h behind the unchanged
+  24 h first paint, pinned via `initialVisible` instead of `bounds`).
+  **Bucket pinned to the visible window's ladder rung**
+  (`fetchSeries(..., bucketMs)`; the ladder + `autoBucketMs` moved to shared
+  `src/api/types.ts`, `series.ts` re-exports) so a wider preload never
+  coarsens the screen — same 5-min buckets at 24 h, ≤ ~1200 rows/request
+  (server `MAX_POINTS` 4000; keep pad ≤ ~4.5).
+- **Triggers** — `EDGE_BUFFER_RATIO` 0.1 → **0.5** (pan/zoom-out starts
+  loading after half the runway is spent) and `REFRESH_COARSENESS_RATIO`
+  16 → **8** (zoom-in refetches at ≈150 visible points instead of ≈38).
+  Invariants documented at the constants: pad ≥ buffer, ratio > 1 + 2·pad,
+  400·(1 + 2·pad) ≤ 4000. Tuning knobs live only in code: the three above
+  (`bsocChart.ts`), `REFRESH_DEBOUNCE_MS` + `INITIAL_SPAN_MS` (`Then.svelte`
+  / `bsocChart.ts`).
+- **Loading spinner** — view-owned div in the chart container, anchored to
+  the loading window's midpoint and re-anchored on every render (pans/zooms
+  with the data; fixed 18 px; clipped offscreen by `.chart { overflow:
+  hidden }`; `pointer-events: none` + `aria-hidden`), driven by the new
+  `loader.state.refreshing`. Styles in `app.css` (Svelte scope can't reach
+  view-created DOM), slowed under `prefers-reduced-motion`. First load keeps
+  the skeleton — the view doesn't exist yet.
+- Tests: bucket param (`api`), padded initial load + loader→spinner wiring
+  (`then`), spinner anchor/reposition/dispose (`bsocView`), pad/rounding
+  expectations retargeted (`bsoc`). Gate green: root **1185 passed /
+  2 skipped**, web **164/164**, svelte-check 0/0. Bundle 65.4 kB gz (+1.1).
+- Headless-Chrome harness re-run with 400 ms mocked latency: **14/14** —
+  including the new spinner mid-flight check. The first run's 3 failures
+  were stale harness expectations (4 zoom-out notches can't exhaust a 72 h
+  runway; the spinner case hadn't crossed the coarseness ratio; pinch ran
+  at the 2 h floor where zooming is impossible) — harness retuned, app
+  unchanged.
+
 ### 2026-12-01 (8) — D3 migration Phase E: ECharts removed + housekeeping (branch `d3/phase-d-e`)
 
 - `npm uninstall -w evcc-web echarts`; the ECharts adapter + dataZoom-era
