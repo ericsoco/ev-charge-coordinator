@@ -29,3 +29,29 @@ body {
   min-height: 100vh;
   min-height: 100dvh;
 }
+
+/* Then-chart preload spinner. Lives here (not in the component) because the
+   view creates the element at runtime — Svelte-scoped styles and their
+   @keyframes would not match it. Decorative: never interactive (the view
+   sets pointer-events: none + aria-hidden inline). */
+.chart-spinner {
+  box-sizing: border-box; /* border counts toward the 18 px */
+  width: 18px;
+  height: 18px;
+  border: 2px solid #a6a6a6; /* matches the cursor rule */
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: evcc-chart-spin 0.8s linear infinite;
+}
+
+@keyframes evcc-chart-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chart-spinner {
+    animation-duration: 1.6s; /* slower spin instead of a dead ring */
+  }
+}

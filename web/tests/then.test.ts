@@ -11,6 +11,7 @@ const chart = vi.hoisted(() => ({
   animateTo: vi.fn(),
   applyWindow: vi.fn(),
   setSpec: vi.fn(),
+  setLoadingWindow: vi.fn(),
   dispose: vi.fn(),
 }));
 vi.mock('../src/pages/bsocChartView', () => ({
@@ -167,6 +168,12 @@ describe('Then preload', () => {
     expect(span).toBeGreaterThan(24 * 60 * 60 * 1000);
     // Bucket pinned to the 24 h visible rung (5 min), not the preload span's.
     expect(params.get('bucket')).toBe('300000');
+  });
+
+  it('drives the view loading state from the loader', async () => {
+    await renderThen();
+    // Settles to hidden once the load lands (keep-last-good — no spinner).
+    await waitFor(() => expect(chart.setLoadingWindow).toHaveBeenCalledWith(null));
   });
 });
 
