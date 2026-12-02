@@ -51,10 +51,11 @@ python3 -m venv .venv && .venv/bin/pip install -r python/requirements.txt  # Pyt
   `tests/store/schema-pin.test.ts` (same manifest)
 - `python/franklin_proxy.py`: Proxies requests to franklinwh Python library
 - `web/`: Svelte 5 + Vite app (Now/Then/Messages tabs) — npm workspace `evcc-web`;
-  tests live in `web/tests/` (mirroring the root `tests/` pattern); dev server
+  the Then chart is hand-rolled SVG over four D3 modules (see NOTICE); tests
+  live in `web/tests/` (mirroring the root `tests/` pattern); dev server
   proxies `/api` to the daemon API (P2 step 2)
-- `NOTICE`: third-party attributions beyond the MIT `LICENSE` (ECharts/Apache-2.0
-  arrives in P2 step 4)
+- `NOTICE`: third-party attributions beyond the MIT `LICENSE` (D3/ISC —
+  ECharts/Apache-2.0 retired in the 2026-12 D3 migration)
 
 ## External APIs
 - **Tesla Fleet API**: OAuth2 auth, requires developer account and virtual key

@@ -3,11 +3,11 @@ THIRD-PARTY NOTICES
 This product includes or references third-party software beyond the MIT
 license text in LICENSE. The following applies:
 
-Apache License, Version 2.0
-- Apache ECharts (https://echarts.apache.org/) — time-series charting library
-  for the web/ app, added in P2 step 4. Copyright The Apache Software
-  Foundation and ECharts committers. Licensed under
-  https://www.apache.org/licenses/LICENSE-2.0. Its license and NOTICE
-  obligations will be reproduced here as required when the dependency lands.
+ISC License
+- D3 (https://d3js.org/) — modular visualization building blocks (d3-scale,
+  d3-shape, d3-selection, d3-axis) powering the web/ app's Then chart, added
+  in the ECharts → D3 migration (2026-12). Copyright (c) Mike Bostock and D3
+  contributors. Licensed under the ISC License,
+  https://opensource.org/licenses/ISC.
 
 Non-MIT attributions are appended here as dependencies land.
