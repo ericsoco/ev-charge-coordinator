@@ -218,4 +218,36 @@ describe('d3 chart view (ChartHandle)', () => {
     view.dispose();
     el.remove();
   });
+
+  it('keeps the mouse drag-scrub alive outside the chart', () => {
+    const el = mount();
+    const sink = vi.fn();
+    const view = createChart(el, sink);
+    const visible: TimeWindow = { from: T0 + 6 * HOUR, to: T0 + 18 * HOUR };
+    view.setSpec(buildBsocSpec(data([]), visible, BOUNDS, NOW, WIDTH));
+    el.dispatchEvent(
+      new MouseEvent('mousedown', { clientX: 300, button: 0, buttons: 1, bubbles: true })
+    );
+    sink.mockClear();
+    // The cursor left the chart; the window-level tracker keeps panning.
+    window.dispatchEvent(
+      new MouseEvent('mousemove', { clientX: 360, buttons: 1, bubbles: true })
+    );
+    expect(sink).toHaveBeenCalledTimes(1);
+    const delta = (60 / 600) * (12 * HOUR); // panMsFor(dx, fallback width, span)
+    expect(sink).toHaveBeenCalledWith({ from: visible.from + delta, to: visible.to + delta });
+    // Over-chart moves pan exactly once (the element handler), not twice.
+    el.dispatchEvent(
+      new MouseEvent('mousemove', { clientX: 400, buttons: 1, bubbles: true })
+    );
+    expect(sink).toHaveBeenCalledTimes(2);
+    // Release stops the pan for any later move.
+    window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    window.dispatchEvent(
+      new MouseEvent('mousemove', { clientX: 500, buttons: 1, bubbles: true })
+    );
+    expect(sink).toHaveBeenCalledTimes(2);
+    view.dispose();
+    el.remove();
+  });
 });

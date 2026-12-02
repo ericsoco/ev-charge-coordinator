@@ -297,7 +297,9 @@ export function createChart(
 
 
   // Mouse: down-only rule + drag-scrub pan (the wheel path stays in
-  // Then.svelte). The rule anchors at the exact press point (covering
+  // Then.svelte). The pan tracks on the window so the scrub survives the
+  // cursor leaving the chart mid-drag (the multitouch article's pointer
+  // capture note); the rule anchors at the exact press point (covering
   // click-without-move) and pins the readout there; release clears it.
   let dragging = false;
   let lastDragX: number | null = null;
@@ -309,31 +311,43 @@ export function createChart(
     setRule(px);
     pointerSink(tsAtX(px));
   };
+  const panDrag = (px: number, buttons: number): void => {
+    if (!dragging) return;
+    if (buttons === 0) {
+      dragging = false; // missed mouseup
+      lastDragX = null;
+      return;
+    }
+    if (lastDragX === null || currentWindow === null || spec === null) return;
+    const dx = px - lastDragX;
+    lastDragX = px;
+    if (dx !== 0) {
+      applyWin(
+        panBy(
+          currentWindow,
+          spec.window.domain,
+          panMsFor(dx, chartWidth(), spanOf(currentWindow))
+        )
+      );
+    }
+  };
   const onMouseMove = (event: MouseEvent): void => {
     const px = pointers(event, el)[0][0];
-    if (dragging) {
-      if (event.buttons === 0) dragging = false; // missed mouseup
-      else if (currentWindow !== null && spec !== null) {
-        if (lastDragX !== null) {
-          const dx = px - lastDragX;
-          lastDragX = px;
-          if (dx !== 0) {
-            applyWin(
-              panBy(
-                currentWindow,
-                spec.window.domain,
-                panMsFor(dx, chartWidth(), spanOf(currentWindow))
-              )
-            );
-          }
-        } else {
-          lastDragX = px; // rebase after re-entering mid-drag
-        }
-      }
-    }
+    // Pan first, then align the rule/dots to the scale the pan just moved.
+    panDrag(px, event.buttons);
     // Rule is down-only: shown while a button is held, hidden on hover.
     setRule(event.buttons > 0 ? px : null);
     pointerSink(tsAtX(px));
+  };
+  // Window-level tracking so a drag keeps panning outside the chart; events
+  // bubbling from the chart itself are skipped (its own handler panned them,
+  // in pan-then-rule order). Touch needs no equivalent — touchmove keeps
+  // firing at the element where the touch started.
+  const onDragMove = (event: MouseEvent): void => {
+    if (!dragging) return;
+    const target = event.target;
+    if (target instanceof Node && el.contains(target)) return;
+    panDrag(pointers(event, el)[0][0], event.buttons);
   };
   const onMouseUp = (): void => {
     dragging = false;
@@ -341,7 +355,6 @@ export function createChart(
     setRule(null);
   };
   const onMouseLeave = (): void => {
-    if (dragging) lastDragX = null; // pause the drag; rebase on re-entry
     setRule(null);
     pointerSink(null);
   };
@@ -421,6 +434,7 @@ export function createChart(
   el.addEventListener('mousedown', onMouseDown);
   const docWin = el.ownerDocument.defaultView;
   docWin?.addEventListener('mouseup', onMouseUp);
+  docWin?.addEventListener('mousemove', onDragMove);
   el.addEventListener('mousemove', onMouseMove);
   el.addEventListener('mouseleave', onMouseLeave);
   // Non-passive so the preventDefaults take: touchstart's suppresses the
@@ -480,6 +494,7 @@ export function createChart(
       el.removeEventListener('touchstart', onUserInput, { capture: true });
       el.removeEventListener('mousedown', onMouseDown);
       docWin?.removeEventListener('mouseup', onMouseUp);
+      docWin?.removeEventListener('mousemove', onDragMove);
       el.removeEventListener('mousemove', onMouseMove);
       el.removeEventListener('mouseleave', onMouseLeave);
       el.removeEventListener('touchstart', onTouchStart, { capture: true });
