@@ -263,7 +263,7 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
 - iOS PWA push constraints — same family as the ntfy iOS caveat; verify before
   promising parity.
 
-## D3 migration — evaluation + plan (2026-11-30; Phases A–B done 2026-12-01 — awaiting user go for Phase C; sequencing: before P2 step 6)
+## D3 migration — evaluation + plan (2026-11-30; Phases A–C done 2026-12-01 — Phase D (tests + acceptance) next; sequencing: before P2 step 6)
 
 > Written 2026-11-30 at the user's request: an evaluation of switching the web app's
 > charting from ECharts to D3, plus a phased migration plan. The user intends to
@@ -488,6 +488,46 @@ Renderer-agnostic spec extraction, ECharts still shipping — executed as planne
   **152/152**, svelte-check 0/0. Phase C (D3 view behind `ChartHandle`)
   not started — awaiting the user's go.
 
+### Phase C results (done 2026-12-01; branch `d3/phase-c-view`, stacked on main)
+
+D3 view wired behind the unchanged `ChartHandle` seam — ECharts is out of the
+runtime bundle:
+
+- **`bsocChartView.ts` rewritten over `d3-scale`/`d3-shape`/`d3-selection`/
+  `d3-axis`** (~490 lines): `setSpec(spec: BsocSpec)` replaces `setOption`
+  (window rides in the spec); SVG lines with null-breaks, dashed EV segments +
+  session edge lines under a clip-path, session band rects, `d3-axis` from the
+  spec's baked tick labels (visible-window filtered, as ECharts clipped
+  `customValues`); HTML down-only cursor rule + intersection dots (no
+  `getBBox` — jsdom-testable). Gestures: wheel path untouched in
+  `Then.svelte`; **new** mouse drag-scrub, single-finger touch scrub (with the
+  ported `touchReadout` pin/freeze/reset), and two-pointer pinch
+  (`zoomAt` anchored at the midpoint timestamp — 2 h–1 yr clamps free);
+  non-passive `touchmove` + `preventDefault` replaces zrender's gesture
+  consumption. `animateTo` keeps `startTransition`; `resize()` clears the
+  rule; `dispose()` removes every listener/node.
+- **`Then.svelte` minimal touch:** `buildBsocSpec` + `view.setSpec(...)`,
+  `rebuildOption` → `rebuildSpec`, dead `createChart` null branch dropped,
+  stale ECharts comments updated. Wheel/readout/refetch/`specKey` guard
+  unchanged.
+- **Kept until Phase E:** `buildBsocOption`/`specToEcharts` + the adapter
+  golden (unused by the app, tree-shaken from the bundle).
+- **Bundle: 188,064 raw / 64,041 gz — −153,992 gz (−70.6 %)** vs the 218,033
+  baseline; no echarts/zrender markers (spike was 63,068 gz — +1 kB for
+  pinch/drag/band code).
+- **Tests:** `then.test.ts` mock ported to `setSpec`; new
+  `web/tests/bsocView.test.ts` (3 smoke tests: scene render incl. ticks/band/
+  dashes, cursor anchor holds through `zoomAt`→`applyWindow`, scale
+  re-domains on pan). Gate green — root **1183 passed / 3 skipped**
+  (`tesla-command-proxy` self-skips in this env; root code untouched),
+  web **155/155**, svelte-check 0/0.
+- **Parity checklist note:** "nested session outer/inner bands" is P2
+  **step 5b**, not shipped (no `sessions[].charging` on the API yet) — Phase C
+  renders today's single band; `BsocSpec.bands` stays additive for step 5b.
+- **Next: Phase D** — parity render suite (SVG structure, tick placement, band
+  geometry, no `getBBox`) + rebuilt headless-Chrome interaction checks
+  (the step-4 harness was throwaway and must be recreated).
+
 ### Risks to watch
 
 - **Touch gesture feel** (pinch inertia/anchoring) is the least testable part —
@@ -546,6 +586,19 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 ## Log
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
+
+### 2026-12-01 (5) — D3 migration Phase C: D3 view behind ChartHandle (branch `d3/phase-c-view`)
+
+`bsocChartView.ts` rewritten over `d3-scale`/`d3-shape`/`d3-selection`/
+`d3-axis` consuming `BsocSpec` (`setSpec` replaces `setOption`); `Then.svelte`
+touched minimally (`buildBsocSpec` + `setSpec`, `rebuildSpec` rename, stale
+ECharts comments). Wheel path untouched; drag-scrub + two-finger pinch +
+ported touch readout are new in the view. Adapter + golden kept until
+Phase E. Bundle **64,041 gz (−70.6 % vs 218,033)**, no echarts markers.
+Tests: mock ported, 3 new view smoke tests — gate green (root 1183/3 skipped
+[env self-skip], web 155/155, svelte-check 0/0). "Nested bands" checklist
+item deferred to P2 step 5b (API not shipped). Phase D (parity render suite +
+rebuilt headless-Chrome checks) next.
 
 ### 2026-12-01 (4) — notifiers: decouple push routing from the ntfy priority label (branch `notifiers/decouple-push-routing`, PR #106)
 
