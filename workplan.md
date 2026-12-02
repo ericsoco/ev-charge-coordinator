@@ -547,7 +547,7 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
-### 2026-12-01 (3) — ntfy title reformat: `[evcc] <message>` (branch `fix/ntfy-title-plain-ascii`)
+### 2026-12-01 (3) — ntfy title reformat: `[evcc] <message>` (branch `fix/ntfy-title-plain-ascii`, PR #105)
 
 The `·` separator in the ntfy `Title` header renders incorrectly in the iOS
 ntfy app. `notificationTitle()` now emits `[evcc] <message>` for every event
