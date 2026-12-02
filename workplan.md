@@ -263,7 +263,7 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
 - iOS PWA push constraints — same family as the ntfy iOS caveat; verify before
   promising parity.
 
-## D3 migration — evaluation + plan (2026-11-30; Phases A–D done 2026-12-01 — Phase E (remove ECharts) next; sequencing: before P2 step 6)
+## D3 migration — evaluation + plan (2026-11-30; **Phases A–E COMPLETE 2026-12-01** — ECharts removed; sequencing: before P2 step 6)
 
 > Written 2026-11-30 at the user's request: an evaluation of switching the web app's
 > charting from ECharts to D3, plus a phased migration plan. The user intends to
@@ -570,6 +570,36 @@ real Chrome:
 - Gate: `npm run check` green — root **1184 passed / 3 skipped**, web
   **166/166**, svelte-check 0/0.
 
+### Phase E results (done 2026-12-01; branch `d3/phase-d-e`)
+
+ECharts removed + housekeeping — **Phases A–E complete:**
+
+- **`npm uninstall -w evcc-web echarts`** — zero `echarts` references remain
+  anywhere under `web/` (source, tests, package.json). The adapter
+  (`buildBsocOption`/`specToEcharts`) and its dataZoom-era helpers
+  (`windowToPercent`/`percentToWindow`, the series-name constants) went with
+  their tests: **−422 lines**, web tests 166 → **159**. The `BsocSpec` doc no
+  longer mentions ECharts.
+- **Attributions:** `NOTICE` — the Apache ECharts entry is replaced by
+  **D3/ISC** (the four shipped modules); `AGENTS.md`'s web bullet now says the
+  Then chart is hand-rolled SVG over four D3 modules and its NOTICE bullet
+  points at D3/ISC; `docs/charts-research.md` gains an addendum with the
+  measured before/after table and the accepted trade-offs (canvas perf
+  headroom given up; the API's auto-bucket made client decimation moot;
+  customizability — the primary criterion — beat uPlot's smaller floor).
+- **Final bundle: 188,581 raw / 64,284 gz vs the 218,033 gz baseline =
+  −153,749 gz (−70.5 %)**, zero `echarts`/`zrender` markers. Byte-identical to
+  the pre-E build (the adapter was already tree-shaken from the runtime
+  bundle — only tests/package.json changed in E).
+- `docs/TODO.md` untouched, per plan — the user's "Consider dropping echarts
+  in favor of d3?" item can now be ticked by the user.
+- **For step-9 device QA:** pinch/drag feel (inertia/anchoring — the least
+  testable part), tick density/labels on real screens, touch-readout
+  pin/freeze/reset cadence, wheel-scrub direction feel, and general
+  load/interaction perf at 64 kB gz.
+- Gate: `npm run check` green — root **1184 passed / 3 skipped**, web
+  **159/159**, svelte-check 0/0.
+
 ### Risks to watch
 
 - **Touch gesture feel** (pinch inertia/anchoring) is the least testable part —
@@ -628,6 +658,21 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 ## Log
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
+
+### 2026-12-01 (8) — D3 migration Phase E: ECharts removed + housekeeping (branch `d3/phase-d-e`)
+
+- `npm uninstall -w evcc-web echarts`; the ECharts adapter + dataZoom-era
+  helpers (`windowToPercent`/`percentToWindow`, series-name constants) and
+  their tests removed (−422 lines; web 166 → 159 tests). Zero `echarts`
+  references left under `web/`.
+- `NOTICE`: Apache ECharts → **D3/ISC**; `AGENTS.md` web + NOTICE bullets
+  updated; `docs/charts-research.md` addendum with the measured before/after
+  (218,033 → 64,284 gz, −70.5 %) and accepted trade-offs.
+- `docs/TODO.md` untouched (user's "drop echarts?" item left to the user).
+- Final bundle **188,581 raw / 64,284 gz** (zero echarts/zrender markers);
+  gate green — root 1184 passed / 3 skipped, web 159/159, svelte-check 0/0.
+- **Phases A–E complete.** Step-9 device-QA items recorded in the Phase E
+  results above (pinch/drag feel, tick density, readout cadence).
 
 ### 2026-12-01 (7) — D3 migration Phase D: parity tests + headless-Chrome acceptance (branch `d3/phase-d-e`)
 
