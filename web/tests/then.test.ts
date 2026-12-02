@@ -4,13 +4,13 @@ import Then from '../src/pages/Then.svelte';
 import { session } from '../src/lib/apiSession.svelte';
 import type { SeriesResult, SessionSummary } from '../../src/api/types';
 
-// The ECharts view is a canvas binding (null in jsdom by design) — mock it so
-// selection wiring (animateTo focus window) is observable. Everything below
-// the view seam (options, readout, catalog/pagination) is the real component.
+// The view is mocked so selection wiring (animateTo focus window) is
+// observable and the test doesn't depend on jsdom layout. Everything below
+// the view seam (specs, readout, catalog/pagination) is the real component.
 const chart = vi.hoisted(() => ({
   animateTo: vi.fn(),
   applyWindow: vi.fn(),
-  setOption: vi.fn(),
+  setSpec: vi.fn(),
   dispose: vi.fn(),
 }));
 vi.mock('../src/pages/bsocChartView', () => ({
