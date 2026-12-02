@@ -547,7 +547,7 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
-### 2026-12-01 (4) — notifiers: decouple push routing from the ntfy priority label (branch `notifiers/decouple-push-routing`)
+### 2026-12-01 (4) — notifiers: decouple push routing from the ntfy priority label (branch `notifiers/decouple-push-routing`, PR #106)
 
 Fixes the side effect of the 2026-11-28 signal-reduction work: with push
 gated to `high` only, the ntfy `Priority` header (which echoed the event's
