@@ -263,7 +263,7 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
 - iOS PWA push constraints — same family as the ntfy iOS caveat; verify before
   promising parity.
 
-## D3 migration — evaluation + plan (2026-11-30; Phases A–C done 2026-12-01 — Phase D (tests + acceptance) next; sequencing: before P2 step 6)
+## D3 migration — evaluation + plan (2026-11-30; Phases A–D done 2026-12-01 — Phase E (remove ECharts) next; sequencing: before P2 step 6)
 
 > Written 2026-11-30 at the user's request: an evaluation of switching the web app's
 > charting from ECharts to D3, plus a phased migration plan. The user intends to
@@ -528,6 +528,48 @@ runtime bundle:
   geometry, no `getBBox`) + rebuilt headless-Chrome interaction checks
   (the step-4 harness was throwaway and must be recreated).
 
+### Phase D results (done 2026-12-01; branch `d3/phase-d-e`)
+
+Test migration + acceptance — the shipped chart is now pinned from jsdom to
+real Chrome:
+
+- **jsdom parity render tests** (`web/tests/bsocView.test.ts`, 6 → **14**;
+  web total **166**): band geometry in plot coordinates, the ≤1-week edge-line
+  rule at render level, null-break subpaths + dashed bridges, hidden-series
+  empty path, x-tick placement inside the plot with the baked labels, resize
+  re-render, `animateTo(…, 0)` immediate apply, and dispose teardown (svg +
+  rule/dots removed; element **and** window listeners silent afterward). No
+  `getBBox` anywhere — jsdom-safe by construction.
+- **Headless-Chrome interaction suite — 13/13 in real Chrome** (step-4
+  precedent: throwaway harness `/tmp/evcc-d3-harness/harness.mjs`, raw CDP
+  over Node's global WebSocket + in-process static server with mocked `/api`
+  and a planted 3 h EV data hole — **not landed**):
+  1. SVG scene renders (4 paths, ticks, band tint, edge line)
+  2. EV line splits over the 3 h hole with dashed bridges (2 runs + 2 dashes)
+  3. hover pins the readout to the sample under the cursor
+  4. wheel zoom-in ×1.25 measured exactly (21.6 h → 17.3 h)
+  5. cursor anchor: the timestamp under the wheel pixel is unchanged across
+     the zoom
+  6. horizontal wheel scrubs (left edge −4.0 h) with the span stable
+  7. zoom-out past the loaded bounds refetches (+2 requests) then goes quiet
+     (loop-freedom)
+  8. deep zoom-in triggers the coarseness refetch (3.9 h narrow fetch), quiet
+  9. readout tap toggles a series off and back on
+  10. two-finger pinch zooms, readout freezes mid-pinch, resets on release —
+      and the span clamps at the 2 h floor (the harness's first run missed
+      the clamp; the floor itself worked as designed)
+  11. resize re-sizes the SVG to the chart box (1152 → 872 px)
+  12. tab round-trip disposes and remounts exactly one chart (1 svg + 3
+      overlays — no leaks)
+  13. zero page/console errors across the whole run
+- **Parity-checklist disposition:** every shipped item is covered by jsdom
+  (structure/geometry) or headless Chrome (interaction); the step-4 suite's
+  ECharts-root-cause probes (wheel zrender stop, `convertFromPixel` NaN) are
+  obsolete by construction. "Nested session outer/inner bands" stays deferred
+  to P2 step 5b (API not shipped).
+- Gate: `npm run check` green — root **1184 passed / 3 skipped**, web
+  **166/166**, svelte-check 0/0.
+
 ### Risks to watch
 
 - **Touch gesture feel** (pinch inertia/anchoring) is the least testable part —
@@ -586,6 +628,23 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 ## Log
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
+
+### 2026-12-01 (7) — D3 migration Phase D: parity tests + headless-Chrome acceptance (branch `d3/phase-d-e`)
+
+- jsdom parity render suite in `bsocView.test.ts` (6 → 14 tests; web 166):
+  band geometry, edge-line rule, null-break subpaths, hidden series, tick
+  placement, resize, `animateTo(0)`, dispose teardown (no `getBBox`).
+- Rebuilt the throwaway step-4-style harness (raw CDP over Node's global
+  WebSocket, in-process static + mocked `/api`, planted 3 h EV hole; lives at
+  `/tmp/evcc-d3-harness/`, **not landed**): **13/13 checks in real Chrome** —
+  scene/gap/band structure, hover readout, wheel ×1.25 (exact), cursor anchor
+  unchanged, horizontal scrub (−4.0 h, span stable), zoom-out refetch +
+  loop-freedom, coarseness refetch (3.9 h), series toggle, pinch
+  freeze/reset with the 2 h floor clamp (first run caught the clamp — the
+  floor works), resize (1152 → 872), tab round-trip leak check (1 svg +
+  3 overlays), clean console. Full item list in the Phase D results above.
+- Gate green: root 1184 passed / 3 skipped, web 166/166, svelte-check 0/0.
+  Phase E (remove ECharts) next on this branch.
 
 ### 2026-12-01 (6) — D3 migration: multitouch-article review fixes (branch `fix/web-then-touch-gestures`)
 
