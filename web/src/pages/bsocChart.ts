@@ -494,25 +494,52 @@ export function xTicksMs(visible: TimeWindow, widthPx: number): number[] {
 }
 
 /**
- * The full chart option: dual BSoC lines over one time axis spanning the
- * DOMAIN (the visible window rides the dataZoom), inside dataZoom clamped to
- * 2 h–1 yr, session markers (tinted band; faint start/end lines only at
- * spans of a week or less — see `sessionEdgesVisible`) for every session
- * overlapping the loaded window, and dashed EV gap segments. No tooltip/
- * legend — the page renders a static readout row below the chart, whose
- * label/value taps toggle each BSoC line via `shown` (a hidden series keeps
- * its name/color slot but renders no line and no dashed gap segments).
+ * Renderer-neutral scene description of the Then chart (Phase B seam): every
+ * fact a renderer needs — window, ticks with labels, series points + gap
+ * segments, session bands/edge lines, colors — and nothing ECharts-shaped.
+ * `specToEcharts` adapts it for the shipping ECharts view; the D3 view (Phase
+ * C) consumes it directly. Pinned by the `buildBsocSpec` block + the adapter
+ * golden in bsoc.test.ts.
  */
-export function buildBsocOption(
+export interface BsocSpec {
+  /** Displayed window and the DOMAIN (axis extent / percent base). */
+  window: { visible: TimeWindow; domain: TimeWindow };
+  /** X calendar ticks: epoch-ms positions + preformatted labels. */
+  xTicks: Array<{ ts: number; label: string }>;
+  /** Y value ticks: percent values + preformatted labels. */
+  yTicks: Array<{ value: number; label: string }>;
+  /** Dual BSoC lines: null-broken solid runs + dashed EV gap segments. */
+  series: {
+    ev: { points: Array<BsocPoint | null>; dashed: BsocSegment[] };
+    home: { points: BsocPoint[] };
+  };
+  /** Tinted session bands (plug → unplug; open sessions run to `nowMs`). */
+  bands: Array<{ from: number; to: number }>;
+  /** Session start/end lines (epoch ms; empty when the span exceeds a week). */
+  edgeLines: number[];
+  /** Series/marker colors — same values as the module exports. */
+  colors: { ev: string; home: string; sessionLine: string; sessionTint: string };
+}
+
+/** Y tick ladder: 0–100 % at 25 % steps (the option's `interval: 25`). */
+const Y_TICK_VALUES = [0, 25, 50, 75, 100];
+
+/**
+ * The renderer-neutral scene: dual BSoC lines (EV split at gaps > 2.5 × bucket
+ * into solid runs + dashed bridges/edge extensions), calendar x ticks for the
+ * visible window, 0–100 % y ticks, session bands for every session overlapping
+ * the loaded window (start/end lines only at spans ≤ a week — see
+ * `sessionEdgesVisible`), and the exported colors. A hidden series keeps its
+ * slot but carries no points (and no dashed segments).
+ */
+export function buildBsocSpec(
   data: BsocData,
   visible: TimeWindow,
   domain: TimeWindow,
   nowMs: number,
   widthPx: number,
   shown: SeriesVisibility = { ev: true, home: true }
-): EChartsCoreOption {
-  const pct = windowToPercent(visible, domain);
-  const ticks = xTicksMs(visible, widthPx);
+): BsocSpec {
   const evGaps = evGapLine(
     data.ev.points,
     EV_GAP_RATIO * data.ev.bucketMs,
@@ -520,44 +547,61 @@ export function buildBsocOption(
     domain.to
   );
   const sessions = sessionsInWindow(data.sessions, data.bounds, nowMs);
-  const markLineData = sessionEdgesVisible(visible)
-    ? sessions.flatMap((s) => {
-        const marks = [{ xAxis: s.plugTsMs }];
-        // An open session has no end yet — start line + band to now only.
-        if (s.unplugTsMs !== null) marks.push({ xAxis: s.unplugTsMs });
-        return marks;
-      })
-    : [];
-  const markAreaData = sessions.map((s) => [
-    { xAxis: s.plugTsMs },
-    { xAxis: s.unplugTsMs ?? nowMs },
-  ]);
+  return {
+    window: { visible, domain },
+    xTicks: xTicksMs(visible, widthPx).map((ts) => ({ ts, label: formatXTick(ts) })),
+    yTicks: Y_TICK_VALUES.map((value) => ({ value, label: `${value}%` })),
+    series: {
+      ev: {
+        points: shown.ev ? evGaps.solid : [],
+        dashed: shown.ev ? evGaps.dashed : [],
+      },
+      home: { points: shown.home ? data.home.points : [] },
+    },
+    bands: sessions.map((s) => ({ from: s.plugTsMs, to: s.unplugTsMs ?? nowMs })),
+    edgeLines: sessionEdgesVisible(visible)
+      ? sessions.flatMap((s) =>
+          s.unplugTsMs !== null ? [s.plugTsMs, s.unplugTsMs] : [s.plugTsMs]
+        )
+      : [],
+    colors: {
+      ev: EV_COLOR,
+      home: HOME_COLOR,
+      sessionLine: SESSION_LINE_COLOR,
+      sessionTint: SESSION_TINT,
+    },
+  };
+}
 
-  const option: EChartsCoreOption = {
+
+/**
+ * Thin ECharts adapter over a `BsocSpec` — reproduces the historical
+ * `buildBsocOption` output field for field (the adapter golden in bsoc.test.ts
+ * pins it), so the shipping canvas view keeps rendering exactly as before.
+ */
+export function specToEcharts(spec: BsocSpec): EChartsCoreOption {
+  const { visible, domain } = spec.window;
+  const pct = windowToPercent(visible, domain);
+  const tickTs = spec.xTicks.map((t) => t.ts);
+  return {
     animation: false,
-    color: [EV_COLOR, HOME_COLOR],
+    color: [spec.colors.ev, spec.colors.home],
     grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
     xAxis: {
       type: 'time',
-      // The DOMAIN, not the loaded bounds: the visible window must be able to
-      // ride past loaded data (lazy loading refetches it promptly).
       min: domain.from,
       max: domain.to,
-      // Tick look: spacing + label style/format — tweak X_TICK_MIN_INTERVAL_MS,
-      // X_TICK_MIN_GAP_PX, X_TICK_EDGE_MARGIN_PX, AXIS_TICK_LENGTH, and
-      // AXIS_LABEL_COLOR at the top of this module. Ticks render at exactly
-      // `customValues` (the xTicksMs calendar grid); ECharts' own nice ticks
-      // interleave levels too closely in pixels.
-      // No bottom axis line; half-length ticks in the label color.
+      // No bottom axis line; half-length ticks in the label color; ticks
+      // render at exactly the spec's xTicks (no nice-tick level interleave).
       axisLine: { show: false },
       axisTick: {
         length: AXIS_TICK_LENGTH,
         lineStyle: { color: AXIS_LABEL_COLOR },
-        customValues: ticks,
+        customValues: tickTs,
       },
       axisLabel: {
         color: AXIS_LABEL_COLOR,
-        customValues: ticks,
+        customValues: tickTs,
         formatter: (value: unknown) => formatXTick(Number(value)),
       },
     },
@@ -565,11 +609,10 @@ export function buildBsocOption(
       type: 'value',
       min: 0,
       max: 100,
-      // Y-axis line stays suppressed; same half-length label-colored ticks as x.
       axisLine: { show: false },
       axisTick: { length: AXIS_TICK_LENGTH, lineStyle: { color: AXIS_LABEL_COLOR } },
       axisLabel: { color: AXIS_LABEL_COLOR, formatter: '{value}%' },
-      interval: 25
+      interval: 25,
     },
     dataZoom: [
       {
@@ -595,15 +638,15 @@ export function buildBsocOption(
         // markLine below bridges them and extends to the chart edges.
         connectNulls: false,
         lineStyle: { width: 2 },
-        data: shown.ev ? evGaps.solid : [],
+        data: spec.series.ev.points,
         markLine: {
           silent: true,
           symbol: ['none', 'none'],
           animation: false,
-          lineStyle: { color: EV_COLOR, type: 'dashed', width: 2 },
+          lineStyle: { color: spec.colors.ev, type: 'dashed', width: 2 },
           label: { show: false },
           // Point→point segments: each entry is a [from, to] marker-item pair.
-          data: shown.ev ? evGaps.dashed.map(([from, to]) => [{ coord: from }, { coord: to }]) : [],
+          data: spec.series.ev.dashed.map(([from, to]) => [{ coord: from }, { coord: to }]),
         },
       },
       {
@@ -612,7 +655,7 @@ export function buildBsocOption(
         showSymbol: false,
         connectNulls: false,
         lineStyle: { width: 2 },
-        data: shown.home ? data.home.points : [],
+        data: spec.series.home.points,
       },
       {
         // Marker carrier: no data of its own.
@@ -623,17 +666,29 @@ export function buildBsocOption(
           silent: true,
           symbol: ['none', 'none'],
           animation: false,
-          lineStyle: { color: SESSION_LINE_COLOR, type: 'dashed', width: 1, opacity: 0.6 },
+          lineStyle: { color: spec.colors.sessionLine, type: 'dashed', width: 1, opacity: 0.6 },
           label: { show: false },
-          data: markLineData,
+          data: spec.edgeLines.map((ts) => ({ xAxis: ts })),
         },
         markArea: {
-          itemStyle: { color: SESSION_TINT },
+          itemStyle: { color: spec.colors.sessionTint },
           label: { show: false },
-          data: markAreaData,
+          data: spec.bands.map((b) => [{ xAxis: b.from }, { xAxis: b.to }]),
         },
       },
     ],
   };
-  return option;
 }
+
+/** The full chart option (ECharts): `buildBsocSpec` + `specToEcharts`. */
+export function buildBsocOption(
+  data: BsocData,
+  visible: TimeWindow,
+  domain: TimeWindow,
+  nowMs: number,
+  widthPx: number,
+  shown: SeriesVisibility = { ev: true, home: true }
+): EChartsCoreOption {
+  return specToEcharts(buildBsocSpec(data, visible, domain, nowMs, widthPx, shown));
+}
+
