@@ -257,12 +257,13 @@ interface Notifier {
   fallback. Config selects a list; all are invoked; failures isolated and
   logged. Webhook URLs/topic tokens are stored as secrets in the credential
   store, not in `config.json`.
-- Every event carries a priority (`high` / `default` / `low`, mapped in
-  `src/notifiers/priority.ts`); push clients gate on the entry's
-  `minPriority`, the log client records all (the README's
+- Push routing is a curated set (`shouldPush` in `src/notifiers/routing.ts`),
+  deliberately independent of presentation: push clients gate on it, the log
+  client records all (the README's
   [Notifications](../README.md#notifications-ntfy-slack) section carries the
-  push-vs-log matrix). Failure pushes are throttled to one per component per
-  hour.
+  push-vs-log matrix). The ntfy `Priority` header is a separate code-curated
+  display map (`high` for failures, `default` otherwise). Failure pushes are
+  throttled to one per component per hour.
 
 ### 3.8 Secrets and credentials
 

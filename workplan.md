@@ -547,6 +547,41 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-12-01 (4) — notifiers: decouple push routing from the ntfy priority label (branch `notifiers/decouple-push-routing`)
+
+Fixes the side effect of the 2026-11-28 signal-reduction work: with push
+gated to `high` only, the ntfy `Priority` header (which echoed the event's
+own priority) labeled every delivered push `high` — the phone stream looked
+urgent end-to-end. Selection and presentation were the same value; they are
+now orthogonal (user-approved plan: curated routing predicate + code-curated
+display map, no new config knob):
+
+- **Routing** (`src/notifiers/routing.ts`, replaces `priority.ts`):
+  `shouldPush(event)` — the curated actionable stream (same membership as
+  the old `high` set: real decisions, `charging-stopped` completion,
+  `session-released` hand-overs, `failure` components `decision`/`ev-poll`,
+  and the CLI `test`; dry-run verdicts, preambles, re-target churn, and
+  transient failures stay log-only). `createPushGate` (was
+  `createPriorityGate`) wraps the ntfy + Slack clients; `DEFAULT_PUSH_MIN_PRIORITY`
+  and `meetsMinPriority` are gone.
+- **Presentation** (`ntfy.ts`): `ntfyDisplayPriority(event)` — `failure` →
+  `high`, everything else → `default` — feeds the ntfy `Priority` header,
+  independent of routing. (`NotificationPriority` stays as the ntfy wire
+  vocabulary only.)
+- **Config:** `minPriority` parsing removed; `ENTRY_KEYS` shrink to
+  `ntfy: ['type','server']` / `slack: ['type']`; both `priority` and
+  `minPriority` hard-error (`knob removed — delete it; push selection is
+  curated in code`), same refuse-and-stay-byte-untouched posture as the
+  earlier knob removals. **Deploy note:** a live `daemon-config.json` still
+  carrying `minPriority` will refuse at daemon start until the knob is
+  deleted — the error names the fix. Dry-run validation guidance moved from
+  the old `minPriority: "default"` escape hatch to watching `daemon.log` /
+  the Messages tab.
+- **Tests:** `priority.test.ts` → `routing.test.ts` (membership pins,
+  unchanged contract); build/clients/config/daemon-config suites retargeted
+  (header pins now `default` for non-failures; removed-knob rejection pins).
+- Docs: README Notifications + daemon-config table, design.md §3.7.
+
 ### 2026-12-01 (3) — ntfy title reformat: `[evcc] <message>` (branch `fix/ntfy-title-plain-ascii`, PR #105)
 
 The `·` separator in the ntfy `Title` header renders incorrectly in the iOS
