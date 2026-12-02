@@ -17,7 +17,7 @@
     sessionReadout,
   } from './sessionsSelector';
   import {
-    buildBsocOption,
+    buildBsocSpec,
     classifyWheel,
     clampWindow,
     EV_COLOR,
@@ -190,8 +190,8 @@
   let boundEl: HTMLDivElement | null = null;
   /** The window the user is looking at; preserved across refetches. */
   let lastVisible: TimeWindow | null = null;
-  /** Window + width of the last applied option (see rebuildOption). */
-  let optionKey = '';
+  /** Window + width of the last applied scene (see rebuildSpec). */
+  let specKey = '';
   let refreshTimer: ReturnType<typeof setTimeout> | null = null;
   let observer: ResizeObserver | null = null;
 
@@ -210,23 +210,20 @@
   }
 
   /**
-   * Rebuild + re-apply the full option from the current data/window/width/
+   * Rebuild + re-apply the full scene from the current data/window/width/
    * series visibility. The tick set and session-edge lines derive from the
    * window, so pan/zoom calls this too (debounced via scheduleRefresh);
    * `force` re-applies for fresh data even when the key inputs are unchanged.
-   * The key guard (window + width + visibility) keeps a setOption-echoed
-   * datazoom event from looping rebuilds.
+   * The key guard (window + width + visibility) skips redundant rebuilds when
+   * a window change already re-derived the same scene.
    */
-  function rebuildOption(force = false): void {
+  function rebuildSpec(force = false): void {
     const current = loader.state.data;
     if (view === null || current === null || lastVisible === null) return;
     const key = `${lastVisible.from}:${lastVisible.to}:${view.width()}:${shown.ev}:${shown.home}`;
-    if (!force && key === optionKey) return;
-    optionKey = key;
-    view.setOption(
-      buildBsocOption(current, lastVisible, domain, Date.now(), view.width(), shown),
-      domain
-    );
+    if (!force && key === specKey) return;
+    specKey = key;
+    view.setSpec(buildBsocSpec(current, lastVisible, domain, Date.now(), view.width(), shown));
   }
 
   function scheduleRefresh(): void {
@@ -237,7 +234,7 @@
       if (current === null || lastVisible === null) return;
       // The window changed under a pan/zoom gesture — re-derive the baked-in
       // ticks/edges (debounced, so never mid-gesture).
-      rebuildOption();
+      rebuildSpec();
       if (!needsRefetch(lastVisible, current.bounds, domain)) return;
       requested = fetchWindowFor(lastVisible, domain);
       void loader.refresh();
@@ -254,11 +251,8 @@
     if (view === null || lastVisible === null || current === null) return;
     const gesture = classifyWheel(event.deltaX, event.deltaY);
     if (gesture.kind === 'none') return;
-    // Capture phase + stop: ECharts' dataZoom roam controller calls
-    // preventDefault/stopPropagation on every wheel over the grid even with
-    // wheel zoom disabled (its zrender listener sits on an inner div), so a
-    // bubble listener on the chart element never fires. Owning the wheel here
-    // keeps classifyWheel/zoomAt/panBy as the single wheel path.
+    // Capture phase + stop: own the wheel so chart zoom never scrolls the
+    // page and classifyWheel/zoomAt/panBy stay the single wheel path.
     event.preventDefault();
     event.stopPropagation();
     if (gesture.kind === 'zoom') {
@@ -276,7 +270,7 @@
     }
   }
 
-  // Chart lifecycle: init once per chart element, then re-apply the option
+  // Chart lifecycle: init once per chart element, then re-apply the scene
   // whenever data (re)loads — preserving the user's window, clamped into the
   // domain (never back into the loaded bounds; lazy refetch fills the view).
   $effect(() => {
@@ -295,19 +289,18 @@
     if (current === null || el === null) return;
     if (view === null) {
       view = createChart(el, handleZoomWindow);
-      if (view === null) return;
       el.addEventListener('wheel', onWheel, { passive: false, capture: true });
       // The tick interval derives from the chart width — rebuild on resize too.
       observer = new ResizeObserver(() => {
         view?.resize();
-        rebuildOption();
+        rebuildSpec();
       });
       observer.observe(el);
     }
     lastVisible = lastVisible === null ? current.bounds : clampWindow(lastVisible, domain);
     view.onDataZoom(handleZoomWindow);
     view.onPointerMove(handlePointerMove);
-    rebuildOption(true);
+    rebuildSpec(true);
   });
 
   onMount(() => {
@@ -451,8 +444,8 @@
     cursor: pointer;
   }
 
-  /* ECharts needs an explicit box; width is the full container. The chart
-     element also anchors the view's down-only cursor rule overlay. */
+  /* Chart box: full container width; the view sizes its SVG to it and the
+     down-only cursor rule overlay anchors here. */
   .chart {
     position: relative;
     width: 100%;
