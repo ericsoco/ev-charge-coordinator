@@ -104,8 +104,9 @@ export type NotifierType = (typeof NOTIFIER_TYPES)[number];
 
 /**
  * Runtime list — the single source `NotificationPriority` is derived from.
- * Every event carries one (see priority.ts for the mapping): the log client
- * records all of them, push clients gate on `minPriority`.
+ * The ntfy display vocabulary (its `Priority` header), curated per event in
+ * ntfy.ts — deliberately not a routing concept (routing.ts owns which events
+ * reach push channels).
  */
 export const NOTIFICATION_PRIORITIES = ['low', 'default', 'high'] as const;
 export type NotificationPriority = (typeof NOTIFICATION_PRIORITIES)[number];
@@ -116,11 +117,6 @@ export type NotificationPriority = (typeof NOTIFICATION_PRIORITIES)[number];
  */
 export interface NotifierConfigEntry {
   type: NotifierType;
-  /**
-   * Push channels only (ntfy, Slack): the lowest event priority sent,
-   * default 'high'. The log client ignores this — it records every event.
-   */
-  minPriority?: NotificationPriority;
   /** ntfy only: self-hosted server URL. Default https://ntfy.sh. */
   server?: string;
 }

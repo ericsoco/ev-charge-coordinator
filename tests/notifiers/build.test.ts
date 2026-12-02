@@ -41,10 +41,10 @@ describe('buildNotifiers', () => {
     expect(log).toHaveBeenCalledWith(expect.stringContaining('evcc notify set slack --webhook-url'));
   });
 
-  it('builds ntfy with its secret (server knob forwarded; priority rides the event)', async () => {
+  it('builds ntfy with its secret (server knob forwarded; display priority is code-curated)', async () => {
     const { calls, fetchImpl } = fakeFetch();
     const targets = buildNotifiers({
-      entries: [{ type: 'ntfy', server: 'https://ntfy.example.com', minPriority: 'high' }],
+      entries: [{ type: 'ntfy', server: 'https://ntfy.example.com' }],
       secrets: { ntfyTopic: 'evcc-secret' },
       log: vi.fn(),
       fetchImpl,
@@ -52,15 +52,15 @@ describe('buildNotifiers', () => {
     expect(targets.map((target) => target.name)).toEqual(['ntfy']);
     await targets[0].notifier.notify(event);
     expect(calls[0].url).toBe('https://ntfy.example.com/evcc-secret');
-    // The test event is high; the header reflects the event, not the config.
-    expect((calls[0].init?.headers as Record<string, string>).Priority).toBe('high');
+    // The test event is not a failure; the curated display map labels it default.
+    expect((calls[0].init?.headers as Record<string, string>).Priority).toBe('default');
   });
 
-  it('push clients gate below-minPriority events; the log client records everything', async () => {
+  it('push clients gate non-curated events; the log client records everything', async () => {
     const { calls, fetchImpl } = fakeFetch();
     const log = vi.fn();
     const targets = buildNotifiers({
-      entries: [{ type: 'log' }, { type: 'ntfy', minPriority: 'high' }],
+      entries: [{ type: 'log' }, { type: 'ntfy' }],
       secrets: { ntfyTopic: 'evcc-secret' },
       log,
       fetchImpl,
@@ -74,14 +74,14 @@ describe('buildNotifiers', () => {
       detail: 're-target 45% → 63%',
     };
     await targets[0].notifier.notify(retarget); // log: always
-    await targets[1].notifier.notify(retarget); // ntfy: low < high → skipped
+    await targets[1].notifier.notify(retarget); // ntfy: not curated → skipped
     expect(log).toHaveBeenCalledWith('[notify] 📈 re-target 45% → 63%');
     expect(calls).toHaveLength(0);
-    await targets[1].notifier.notify(event); // high passes
+    await targets[1].notifier.notify(event); // curated passes
     expect(calls).toHaveLength(1);
   });
 
-  it('gates slack the same way; minPriority defaults to high', async () => {
+  it('gates slack the same way (curated stream only)', async () => {
     const { calls, fetchImpl } = fakeFetch();
     const targets = buildNotifiers({
       entries: [{ type: 'slack' }],
@@ -92,7 +92,7 @@ describe('buildNotifiers', () => {
     await targets[0].notifier.notify({
       type: 'failure',
       tsMs: 1_000,
-      component: 'battery-sample', // transient → low → skipped by default
+      component: 'battery-sample', // transient → log-only → skipped
       message: 'Franklin 502',
     });
     expect(calls).toHaveLength(0);
