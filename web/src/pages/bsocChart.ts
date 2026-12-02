@@ -23,16 +23,36 @@ export const INITIAL_SPAN_MS = 24 * 60 * 60 * 1000;
 export const ZOOM_PER_NOTCH = 1.25;
 /** Cap on a single wheel event's zoom factor (fast trackpad flings). */
 export const MAX_EVENT_ZOOM = 4;
-/** Refetch when loaded span exceeds visible span by more than this. */
-export const REFRESH_COARSENESS_RATIO = 16;
-/** Padding added to the visible window when (re)fetching. */
-export const FETCH_PAD_RATIO = 0.25;
+/**
+ * Refetch when the loaded span exceeds this multiple of the visible span —
+ * i.e. zooming in has thinned the visible view to ≈
+ * AUTO_MAX_POINTS × (1 + 2·FETCH_PAD_RATIO) / R loaded points (≈150 at the
+ * defaults; R = 16 used to wait until ≈38). Must stay above
+ * 1 + 2·FETCH_PAD_RATIO (the ratio right after a fetch) or a fetch would
+ * re-trigger itself.
+ */
+export const REFRESH_COARSENESS_RATIO = 8;
+/**
+ * Preload window: every (re)fetch expands the visible window by this
+ * fraction of the visible span on each side, so the loaded window is
+ * visible × (1 + 2·pad) (pad = 1 → 3× visible), clamped into the DOMAIN.
+ * The server auto-buckets, but Then pins the bucket to the VISIBLE span
+ * (fetchSeries' bucketMs) so a wider preload never coarsens the on-screen
+ * resolution. Points per fetch ≈ AUTO_MAX_POINTS × (1 + 2·pad) — keep
+ * pad ≤ ~4.5 under the server's MAX_POINTS (4000) cap — and keep
+ * pad ≥ EDGE_BUFFER_RATIO so the fresh runway outlasts the trigger
+ * (loop-freedom).
+ */
+export const FETCH_PAD_RATIO = 1;
 /**
  * Refetch when a visible edge comes within this fraction of the visible span
  * of a loaded edge (or exceeds it) — smaller than FETCH_PAD_RATIO so a refetch
  * loads ahead of the view and cannot loop (the fresh bounds restore the gap).
+ * With the defaults a fetch leaves a full span of runway and loading starts
+ * once half of it is spent — on a good network the preload usually lands
+ * before a blank edge is ever reached.
  */
-export const EDGE_BUFFER_RATIO = 0.1;
+export const EDGE_BUFFER_RATIO = 0.5;
 /** EV samples further apart than this multiple of the bucket width are a gap. */
 export const EV_GAP_RATIO = 2.5;
 /** Session start/end lines hide once the visible span exceeds one week. */
@@ -44,7 +64,7 @@ export const SESSION_LINE_COLOR = '#9aa0a6';
 export const SESSION_TINT = 'rgba(76, 110, 245, 0.10)';
 /** Axis tick label color (medium-dark grey). Tweak here to restyle the ticks. */
 export const AXIS_LABEL_COLOR = '#909090';
-/** Axis tick length — half the ECharts default (5 px). */
+/** Axis tick length (px). */
 export const AXIS_TICK_LENGTH = 2.5;
 /**
  * Floor on the spacing between x-axis ticks, ms (30 min). Tweak here to change

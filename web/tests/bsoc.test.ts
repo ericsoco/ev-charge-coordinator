@@ -205,7 +205,7 @@ describe('needsRefetch / fetchWindowFor (lazy loading)', () => {
 
   it('refetches when the view moves within the buffer of a loadable edge', () => {
     const loaded = { from: T0, to: T0 + DAY };
-    // 18 h visible → 1.8 h buffer; 1 h of headroom on the left is inside it.
+    // 18 h visible → 9 h buffer (0.5); 1 h of headroom on the left is inside it.
     expect(needsRefetch({ from: T0 + 1 * HOUR, to: T0 + 19 * HOUR }, loaded, DOMAIN)).toBe(true);
   });
 
@@ -243,20 +243,20 @@ describe('needsRefetch / fetchWindowFor (lazy loading)', () => {
   it('pads the fetch window and clamps it into the domain', () => {
     const visible = { from: T0 + 6 * HOUR, to: T0 + 18 * HOUR };
     const win = fetchWindowFor(visible, DOMAIN);
-    expect(win.from).toBe(T0 + 3 * HOUR); // −25% of the 12 h span
-    expect(win.to).toBe(T0 + 21 * HOUR);
+    expect(win.from).toBe(T0 - 6 * HOUR); // −100% of the 12 h span (preload ×3)
+    expect(win.to).toBe(T0 + 30 * HOUR);
 
     const old = { from: DOMAIN.from + DAY, to: DOMAIN.from + 11 * DAY };
     const clamped = fetchWindowFor(old, DOMAIN);
     expect(clamped.from).toBe(DOMAIN.from);
-    expect(clamped.to).toBe(DOMAIN.from + 15 * DAY); // padded span shifts in, span preserved
+    expect(clamped.to).toBe(DOMAIN.from + 30 * DAY); // padded span shifts in, span preserved
   });
 
   it('rounds a fractional visible window to integer bounds (API contract)', () => {
-    // dataZoom percent→time math yields fractions; the API 400s on them.
+    // Wheel-zoom/scale math yields fractions; the API 400s on them.
     const visible = { from: T0 + 6 * HOUR + 0.4, to: T0 + 18 * HOUR + 0.4 };
     const win = fetchWindowFor(visible, DOMAIN);
-    expect(win).toEqual({ from: T0 + 3 * HOUR, to: T0 + 21 * HOUR });
+    expect(win).toEqual({ from: T0 - 6 * HOUR, to: T0 + 30 * HOUR });
     expect(Number.isInteger(win.from)).toBe(true);
     expect(Number.isInteger(win.to)).toBe(true);
   });
