@@ -263,7 +263,7 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
 - iOS PWA push constraints — same family as the ntfy iOS caveat; verify before
   promising parity.
 
-## D3 migration — evaluation + plan (2026-11-30; Phase A measured 2026-12-01 — GO recommended, awaiting user go for Phase B; sequencing: before P2 step 6)
+## D3 migration — evaluation + plan (2026-11-30; Phases A–B done 2026-12-01 — awaiting user go for Phase C; sequencing: before P2 step 6)
 
 > Written 2026-11-30 at the user's request: an evaluation of switching the web app's
 > charting from ECharts to D3, plus a phased migration plan. The user intends to
@@ -465,6 +465,29 @@ tests prove the testability argument. Touch pinch/drag feel remains the step-9
 device-QA risk as planned. Phase B (spec extraction, ECharts still shipping) can
 start on the user's explicit go.
 
+### Phase B results (done 2026-12-01; branch `d3/phase-b-spec`, stacked on the Phase A docs commit)
+
+Renderer-agnostic spec extraction, ECharts still shipping — executed as planned:
+
+- **`buildBsocSpec(data, visible, domain, nowMs, widthPx, shown) → BsocSpec`**:
+  `window` (visible + DOMAIN), `xTicks` (epoch ms + baked `formatXTick` labels),
+  `yTicks` (0–100 % at 25 % steps), `series.ev` (null-broken solid runs +
+  dashed gap segments) / `series.home`, `bands` (plug→unplug, open → now),
+  `edgeLines` (empty past a week's span), `colors`. A hidden series keeps its
+  slot with emptied points/dashes (same semantics as the option).
+- **`specToEcharts(spec)`** reproduces the historical option field-for-field;
+  **`buildBsocOption` is now the one-line composition** (`specToEcharts
+  (buildBsocSpec(...))`) — `Then.svelte`, the `ChartHandle` seam, and ECharts
+  rendering untouched. Bundle ~unchanged: 218,137 gz vs 218,033 (+104 B).
+- **Tests retargeted** (`web/tests/bsoc.test.ts`, block 14 → 16 tests, file
+  80 → 82): 11 pin the spec; a **golden** pins the full adapter output
+  field-for-field (fixture: partial window, EV gap, closed + open sessions);
+  4 ECharts-specific tests kept (dataZoom clamps + percent mapping, formatter
+  wiring, legend/tooltip absence).
+- Gate: `npm run check` green — root **1184 passed / 2 skipped**, web
+  **152/152**, svelte-check 0/0. Phase C (D3 view behind `ChartHandle`)
+  not started — awaiting the user's go.
+
 ### Risks to watch
 
 - **Touch gesture feel** (pinch inertia/anchoring) is the least testable part —
@@ -523,6 +546,24 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 ## Log
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
+
+### 2026-12-01 (2) — D3 migration Phase B: renderer-neutral spec extraction (branch `d3/phase-b-spec`)
+
+Stacked on the Phase A docs commit. ECharts still shipping; `Then.svelte` and
+the `ChartHandle` seam untouched (`buildBsocOption` kept as a one-line
+composition of `buildBsocSpec` + `specToEcharts`).
+
+- **Shipped:** `BsocSpec` (window, x/y ticks with baked labels, series points +
+  dashed EV gap segments, session bands/edge lines, colors) + `buildBsocSpec`
+  + `specToEcharts` reproducing the historical option field-for-field.
+- **Tests:** the `buildBsocOption` block retargeted — 11 spec tests, an adapter
+  golden pinning the full option (partial window + EV gap + closed/open
+  sessions fixture), 4 ECharts-specific tests kept; file 80 → 82 tests.
+- Bundle ~unchanged (218,137 gz vs 218,033 — pure refactor, +104 B).
+- Gate: `npm run check` green — root 1184 passed / 2 skipped, web 152/152,
+  svelte-check 0/0.
+- **Stopped for review; Phase C (D3 view behind `ChartHandle`) awaits the
+  user's go** per the phase sequencing (C→E strictly sequential).
 
 ### 2026-12-01 (1) — D3 migration Phase A: spike + measurements, GO recommended
 
