@@ -360,7 +360,12 @@ export function createChart(
     lastTouchAt = Date.now();
     const next = touchReadout(touchPhase, kind, event.touches.length);
     touchPhase = next.phase;
-    if (kind !== 'end' && event.touches.length === 2) {
+    // Re-anchor the pinch baseline whenever the touch set changes (any
+    // start/end): an added or lifted finger must never zoom against a stale
+    // distance (the article re-inits on touchstart; nulling on both events
+    // also covers lifts and 3+-finger resumes).
+    if (kind === 'start' || kind === 'end') pinchDist = null;
+    if (kind !== 'end' && event.touches.length >= 2) {
       const [a, b] = pointers(event, el);
       const dist = Math.hypot(b[0] - a[0], b[1] - a[1]);
       if (pinchDist !== null && pinchDist > 0 && dist > 0 && currentWindow !== null && spec !== null) {
@@ -371,9 +376,8 @@ export function createChart(
       }
       pinchDist = dist;
       lastTouchX = null;
-      return; // two fingers down: readout frozen (touchReadout 'freeze')
+      return; // two or more fingers down: readout frozen (touchReadout 'freeze')
     }
-    if (event.touches.length < 2) pinchDist = null;
     if (next.action === 'freeze') return; // still down: rule stays put
     if (next.action !== 'pin') setRule(null); // lifted: the rule is down-only
     if (next.action === 'keep') {
