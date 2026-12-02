@@ -1,15 +1,18 @@
 /**
- * D3 view smoke tests (Phase C): the SVG scene renders from a real spec
- * (lines, calendar ticks, session band, dashed EV segments/edge line) and
- * the cursor anchor holds through a wheel-style zoom — the exact
- * pixelToTs → zoomAt → applyWindow path Then.svelte drives. The full parity
- * render suite lands in Phase D.
+ * D3 view render tests (Phase C smoke + Phase D parity): the SVG scene
+ * renders from a real spec — lines with null breaks, calendar ticks inside
+ * the plot, session band geometry, dashed EV segments, the edge-line
+ * visibility rule — plus cursor-anchor zoom, gesture handling, resize, and
+ * dispose teardown. No `getBBox` anywhere (jsdom-safe by construction).
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { SeriesResult, SessionSummary } from '../../src/api/types';
 import { createChart } from '../src/pages/bsocChartView';
 import {
   buildBsocSpec,
+  EV_COLOR,
+  HOME_COLOR,
+  SESSION_LINE_COLOR,
   SESSION_TINT,
   zoomAt,
   zoomFactorFor,
@@ -248,6 +251,146 @@ describe('d3 chart view (ChartHandle)', () => {
     );
     expect(sink).toHaveBeenCalledTimes(2);
     view.dispose();
+    el.remove();
+  });
+
+  it('positions the session band in plot coordinates', () => {
+    const el = mount();
+    const view = createChart(el, () => {});
+    view.setSpec(buildBsocSpec(data([session()]), BOUNDS, BOUNDS, NOW, WIDTH));
+    const rect = el.querySelector('g rect');
+    // Fallback box 600×300; MARGIN {top 16, right 16, bottom 26, left 46}.
+    const innerW = 600 - 46 - 16;
+    expect(Number(rect!.getAttribute('x'))).toBeCloseTo(46 + (14 / 24) * innerW, 1);
+    expect(Number(rect!.getAttribute('width'))).toBeCloseTo((3 / 24) * innerW, 1);
+    expect(Number(rect!.getAttribute('y'))).toBe(16);
+    expect(Number(rect!.getAttribute('height'))).toBe(300 - 16 - 26);
+    view.dispose();
+    el.remove();
+  });
+
+  it('draws session edge lines only at spans of a week or less', () => {
+    const el = mount();
+    const view = createChart(el, () => {});
+    view.setSpec(buildBsocSpec(data([session()]), BOUNDS, BOUNDS, NOW, WIDTH));
+    const edge = el.querySelector(`path[stroke="${SESSION_LINE_COLOR}"]`);
+    expect(edge?.getAttribute('d')).toContain('M');
+    expect(edge?.getAttribute('stroke-dasharray')).toBe('5 5');
+    // Past a week the spec drops the edge lines but keeps the band.
+    const wide: TimeWindow = { from: T0, to: T0 + 8 * DAY };
+    const wideDomain: TimeWindow = { from: T0, to: T0 + 30 * DAY };
+    view.setSpec(buildBsocSpec(data([session()]), wide, wideDomain, NOW, WIDTH));
+    expect(el.querySelector(`path[stroke="${SESSION_LINE_COLOR}"]`)?.getAttribute('d')).toBe('');
+    expect(el.querySelector('g rect')).not.toBeNull();
+    view.dispose();
+    el.remove();
+  });
+
+  it('breaks the EV line at nulls and bridges the gap with dashes', () => {
+    const el = mount();
+    const view = createChart(el, () => {});
+    const evPoints: Array<[number, number]> = [
+      [T0 + 2 * HOUR, 50],
+      [T0 + 2 * HOUR + 5 * MINUTE, 51],
+      [T0 + 6 * HOUR, 60],
+    ];
+    const base = data([]);
+    view.setSpec(
+      buildBsocSpec({ ...base, ev: { ...base.ev, points: evPoints } }, BOUNDS, BOUNDS, NOW, WIDTH)
+    );
+    const paths = [...el.querySelectorAll('svg path')]; // [ev, home, ev-dashes, edge]
+    const [evSolid, homeSolid, evDashed] = paths;
+    // Two solid runs around the null break → two subpaths.
+    expect((evSolid!.getAttribute('d')!.match(/M/g) ?? []).length).toBe(2);
+    expect(evDashed!.getAttribute('d')).toContain('M');
+    expect(homeSolid!.getAttribute('d')).toBeTruthy();
+    view.dispose();
+    el.remove();
+  });
+
+  it('empties the hidden series path while the visible one stays', () => {
+    const el = mount();
+    const view = createChart(el, () => {});
+    view.setSpec(buildBsocSpec(data([]), BOUNDS, BOUNDS, NOW, WIDTH, { ev: false, home: true }));
+    const paths = [...el.querySelectorAll('svg path')]; // [ev, home, ev-dashes, edge]
+    expect(paths[0]!.getAttribute('d')).toBe(''); // ev line
+    expect(paths[2]!.getAttribute('d')).toBe(''); // its dashes
+    expect(paths[1]!.getAttribute('d')).toBeTruthy(); // home line
+    view.dispose();
+    el.remove();
+  });
+
+  it('places every x tick inside the plot with the baked spec label', () => {
+    const el = mount();
+    const view = createChart(el, () => {});
+    const spec = buildBsocSpec(data([]), BOUNDS, BOUNDS, NOW, WIDTH);
+    view.setSpec(spec);
+    const labels = new Set(spec.xTicks.map((t) => t.label));
+    const xGroup = [...el.querySelectorAll('g')].find((g) =>
+      (g.getAttribute('transform') ?? '').startsWith('translate(0,')
+    );
+    const ticks = [...xGroup!.querySelectorAll('g.tick')];
+    expect(ticks.length).toBe(spec.xTicks.length);
+    for (const tick of ticks) {
+      const match = /^translate\(([^,]+),/.exec(tick.getAttribute('transform') ?? '');
+      const x = Number(match?.[1]);
+      expect(x).toBeGreaterThanOrEqual(46); // MARGIN.left
+      expect(x).toBeLessThanOrEqual(600 - 16); // width − MARGIN.right
+      expect(labels.has(tick.querySelector('text')?.textContent ?? '')).toBe(true);
+    }
+    view.dispose();
+    el.remove();
+  });
+
+  it('re-renders at the new size on resize', () => {
+    const el = mount();
+    Object.defineProperty(el, 'clientWidth', { value: 900, configurable: true });
+    const view = createChart(el, () => {});
+    view.setSpec(buildBsocSpec(data([]), BOUNDS, BOUNDS, NOW, WIDTH));
+    expect(el.querySelector('svg')?.getAttribute('width')).toBe('900');
+    Object.defineProperty(el, 'clientWidth', { value: 700, configurable: true });
+    view.resize();
+    expect(el.querySelector('svg')?.getAttribute('width')).toBe('700');
+    view.dispose();
+    el.remove();
+  });
+
+  it('applies an animateTo target at once when duration is 0', () => {
+    const el = mount();
+    const sink = vi.fn();
+    const view = createChart(el, sink);
+    view.setSpec(buildBsocSpec(data([]), BOUNDS, BOUNDS, NOW, WIDTH));
+    const target: TimeWindow = { from: T0 + 6 * HOUR, to: T0 + 18 * HOUR };
+    view.animateTo(target, 0);
+    expect(sink).toHaveBeenCalledWith(target);
+    expect(view.pixelToTs(PLOT_LEFT)).toBeCloseTo(target.from, 2);
+    view.dispose();
+    el.remove();
+  });
+
+  it('dispose removes every node and stops callbacks', () => {
+    const el = mount();
+    const windowSink = vi.fn();
+    const pointerSpy = vi.fn();
+    const view = createChart(el, windowSink);
+    view.setSpec(buildBsocSpec(data([]), BOUNDS, BOUNDS, NOW, WIDTH));
+    view.onPointerMove(pointerSpy);
+    el.dispatchEvent(new MouseEvent('mousemove', { clientX: 120, bubbles: true }));
+    expect(pointerSpy).toHaveBeenCalledTimes(1);
+    view.dispose();
+    expect(el.querySelector('svg')).toBeNull();
+    expect(el.querySelector('div[aria-hidden]')).toBeNull(); // rule + dots
+    el.dispatchEvent(new MouseEvent('mousemove', { clientX: 120, bubbles: true }));
+    expect(pointerSpy).toHaveBeenCalledTimes(1); // element listener gone
+    // The window-level drag listeners are gone too: a fresh press + move
+    // must not reach the window sink.
+    el.dispatchEvent(
+      new MouseEvent('mousedown', { clientX: 120, button: 0, buttons: 1, bubbles: true })
+    );
+    window.dispatchEvent(
+      new MouseEvent('mousemove', { clientX: 200, buttons: 1, bubbles: true })
+    );
+    expect(windowSink).not.toHaveBeenCalled();
     el.remove();
   });
 });
