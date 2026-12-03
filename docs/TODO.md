@@ -31,12 +31,11 @@ FEATURES
             but slow down counter tick animation, since numbers will change infrequently
 
 CHART/APP REFINEMENTS
-[ ] Loading on mobile via LAN: often displays blank page for a while / until refresh? Just witnessed this at ~10:40am.
 [X] Consider dropping echarts in favor of d3?
     Smaller bundle size, more control, less API + bundle bloat?
-[ ] display window should extend beyond screen edges (prob one full viewport to left and right? or even more, maybe all loaded content?) for better visual continuity; currently e.g. the EV BSOC path is truncated at screen edges when the next measured point is at all off-screen.
-[ ] add interia to horizontal pan on mobile
+[X] display window should extend beyond screen edges (prob one full viewport to left and right? or even more, maybe all loaded content?) for better visual continuity; currently e.g. the EV BSOC path is truncated at screen edges when the next measured point is at all off-screen.
 [X] two-finger pinch-zoom increments are too small on desktop + trackpad, too large on mobile (is it a viewport size issue?)
+[ ] add inertia to horizontal pan on mobile
 [ ] Panning is backwards from what I expected (after d3 migration) -- but is this actually better?
 [ ] Tick spacing (x-axis) still not ideal
 [ ] Session selector refinements
