@@ -72,10 +72,10 @@ beforeAll(async () => {
       gridW: -50,
     });
   }
-  for (const [tsMs, soc, chargingState] of [
-    [NOW - 600_000, 50, 'Charging'],
-    [NOW - 300_000, 55, 'Charging'],
-    [NOW - 50_000, 60, 'Stopped'],
+  for (const [tsMs, soc, chargingState, chargeEnergyAddedKwh] of [
+    [NOW - 600_000, 50, 'Charging', 1.5],
+    [NOW - 300_000, 55, 'Charging', 4.0],
+    [NOW - 50_000, 60, 'Stopped', 6.5],
   ] as const) {
     evStore.insertSample(db, {
       vehicleId: VIN,
@@ -84,8 +84,21 @@ beforeAll(async () => {
       chargingState,
       socPercent: soc,
       chargeLimitSoc: 80,
+      chargeEnergyAddedKwh,
     });
   }
+  // Baseline inside the open session's in-progress charging episode (the
+  // NOW-50s sample above stays the latest sample; soc matches it so the
+  // open session's evSocStartPercent assertion is unchanged).
+  evStore.insertSample(db, {
+    vehicleId: VIN,
+    tsMs: NOW - 80_000,
+    state: 'online',
+    chargingState: 'Charging',
+    socPercent: 60,
+    chargeLimitSoc: 80,
+    chargeEnergyAddedKwh: 6.0,
+  });
 
   // Closed session with tooltip data, then a still-open one (newest first).
   const closedId = sessionStore.openSession(db, {
@@ -103,6 +116,13 @@ beforeAll(async () => {
     vehicleId: VIN, homeBatteryId: GW, plugTsMs: NOW - 100_000,
   });
   sessionStore.appendSessionOwner(db, openId, 'manual', NOW - 90_000);
+
+  // Charging episodes (step 5b): the closed session charged mid-window; the
+  // open one is charging since before its baseline sample (no stop yet —
+  // clamps to the server's injected now).
+  sessionStore.insertEvent(db, { vehicleId: VIN, tsMs: NOW - 600_000, kind: 'charging_start' });
+  sessionStore.insertEvent(db, { vehicleId: VIN, tsMs: NOW - 300_000, kind: 'charging_stop' });
+  sessionStore.insertEvent(db, { vehicleId: VIN, tsMs: NOW - 80_000, kind: 'charging_start' });
 
   handle = await startApiServer({
     db,
@@ -301,6 +321,24 @@ describe('GET /api/sessions', () => {
     expect(closed.owners).toEqual([
       { owner: 'evcc', from: NOW - 640_000 },
       { owner: 'scheduled', from: NOW - 300_000 },
+    ]);
+  });
+
+  it('derives charging spans from events with interval energy from samples', async () => {
+    const body = await json(await get('/api/sessions'));
+    const open = body.sessions[0];
+    const closed = body.sessions[1];
+
+    // Closed: [start, stop] inside the band; energy = monotonic delta
+    // across the span's samples (1.5 → 4.0).
+    expect(closed.charging).toEqual([
+      { startTsMs: NOW - 600_000, endTsMs: NOW - 300_000, energyKwh: 2.5 },
+    ]);
+
+    // Open: an unclosed start clamps to the injected now; baseline + latest
+    // sample inside the span (6.0 → 6.5).
+    expect(open.charging).toEqual([
+      { startTsMs: NOW - 80_000, endTsMs: NOW, energyKwh: 0.5 },
     ]);
   });
 

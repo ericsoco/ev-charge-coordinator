@@ -7,12 +7,13 @@
  * caller's clock so tests can pin it.
  */
 import type { DatabaseSync } from 'node:sqlite';
-import { HOME_SITE, type SessionStopReason, type SiteId } from '../store/types.js';
+import { HOME_SITE, type EventKind, type SessionStopReason, type SiteId } from '../store/types.js';
 import * as evStore from '../store/EvStore.js';
 import * as homeBattery from '../store/HomeBatteryStore.js';
 import * as sessionStore from '../store/SessionStore.js';
 import { formatLocalTimestamp } from '../utils/time.js';
 import { ApiError } from './ApiError.js';
+import { deriveChargingSpans, intervalEnergyKwh } from './charging.js';
 import { intParamOr } from './params.js';
 import type {
   MessagesResponse,
@@ -131,7 +132,8 @@ function socEdge(
 export function readSessions(
   db: DatabaseSync,
   query: Record<string, unknown>,
-  siteId: SiteId = HOME_SITE
+  siteId: SiteId = HOME_SITE,
+  nowMs: () => number = Date.now
 ): SessionsResponse {
   const limit = intParamOr(query, 'limit', SESSIONS_DEFAULT_LIMIT);
   if (limit < 1 || limit > SESSIONS_MAX_LIMIT) {
@@ -161,6 +163,39 @@ export function readSessions(
 
   const sessions: SessionSummary[] = rows.map((row) => {
     const open = row.unplugTsMs === null;
+    // Step 5b: charging spans inside the band, derived from raw events
+    // (never pruned, so always derivable). Samples are queried only when a
+    // span exists — their energy ages out with retention, spans do not.
+    const clampEndMs = row.unplugTsMs ?? nowMs();
+    const chargingEvents = db
+      .prepare(
+        `SELECT kind, ts_ms AS tsMs FROM events
+          WHERE site_id = ? AND vehicle_id = ? AND ts_ms >= ? AND ts_ms <= ?
+            AND kind IN ('charging_start', 'charging_stop')
+          ORDER BY ts_ms, id`
+      )
+      .all(siteId, row.vehicleId, row.plugTsMs, clampEndMs) as unknown as Array<{
+      kind: EventKind;
+      tsMs: number;
+    }>;
+    let charging = deriveChargingSpans(chargingEvents, clampEndMs);
+    if (charging.length > 0) {
+      const samples = db
+        .prepare(
+          `SELECT ts_ms AS tsMs, charge_energy_added_kwh AS kwh FROM ev_samples
+            WHERE site_id = ? AND vehicle_id = ? AND ts_ms >= ? AND ts_ms <= ?
+              AND charge_energy_added_kwh IS NOT NULL
+            ORDER BY ts_ms`
+        )
+        .all(siteId, row.vehicleId, row.plugTsMs, clampEndMs) as unknown as Array<{
+        tsMs: number;
+        kwh: number | null;
+      }>;
+      charging = charging.map((span) => ({
+        ...span,
+        energyKwh: intervalEnergyKwh(samples, span.startTsMs, span.endTsMs),
+      }));
+    }
     return {
       id: row.id,
       // Seconds dropped: the selector labels with date+time, not clock precision.
@@ -173,6 +208,7 @@ export function readSessions(
       targetChangeReason: row.targetChangeReason,
       stopReason: row.stopReason,
       energyKwh: row.energyKwh,
+      charging,
       energyPercent: row.energyPercent,
       efficiency: row.efficiency,
       evSocStartPercent: socEdge(db, 'ev_samples', row.plugTsMs, row.unplugTsMs, row.vehicleId, 'first', siteId),

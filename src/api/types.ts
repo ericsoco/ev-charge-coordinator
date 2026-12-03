@@ -95,6 +95,20 @@ export function autoBucketMs(spanMs: number): number {
   return BUCKET_LADDER_MS[BUCKET_LADDER_MS.length - 1];
 }
 
+/** A charging episode inside a session's band (step 5b), from charging_start/stop events. */
+export interface ChargingSpan {
+  /** First charging_start of the episode (>= the session's plugTsMs). */
+  startTsMs: number;
+  /** charging_stop, or the session edge while unclosed (unplug, or read time for an open session). */
+  endTsMs: number;
+  /**
+   * charge_energy_added_kwh delta across the episode's samples — same
+   * monotonic-delta method as the session-level energyKwh. null once
+   * samples age out of retention (events never do).
+   */
+  energyKwh: number | null;
+}
+
 /**
  * A GET /api/sessions row — selector label plus the tooltip data the charts
  * show for a charging session. The stop-reason union mirrors
@@ -112,6 +126,8 @@ export interface SessionSummary {
   targetChangeReason: string | null;
   stopReason: 'target_reached' | 'battery_buffer' | null;
   energyKwh: number | null;
+  /** Charging episodes inside the plug→unplug band; empty = no charging observed. */
+  charging: ChargingSpan[];
   energyPercent: number | null;
   efficiency: number | null;
   /** First EV sample SoC at/after plug; null when the car left no samples. */
