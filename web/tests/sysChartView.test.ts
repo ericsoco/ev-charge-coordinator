@@ -1,0 +1,169 @@
+/**
+ * System-monitor D3 view tests (step 6a): the SVG scene renders from a real
+ * spec — four area fills + edges around a centered zero line, gap breaks,
+ * down-only cursor rule with markers, window/pointer sinks, resize and
+ * dispose. No `getBBox` anywhere (jsdom-safe by construction).
+ */
+import { describe, expect, it, vi } from 'vitest';
+import type { SeriesResult } from '../../src/api/types';
+import { createSysChart } from '../src/pages/sysChartView';
+import { buildSysSpec, SOLAR_COLOR, type SysData } from '../src/pages/sysChart';
+import type { TimeWindow } from '../src/pages/bsocChart';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const T0 = Date.UTC(2026, 10, 10, 0, 0, 0);
+const BOUNDS: TimeWindow = { from: T0, to: T0 + DAY };
+/** jsdom has no layout — the view falls back to 600 px wide (FALLBACK_*). */
+const WIDTH = 600;
+const PLOT_LEFT = 46;
+/** Fallback height 300 → top 16, bottom 274 → symmetric zero at 145. */
+const ZERO_Y = 145;
+
+function series(points: Array<[number, number]>): SeriesResult {
+  return {
+    metric: 'solar',
+    unit: 'kwh',
+    aggregation: 'integrate',
+    from: T0,
+    to: T0 + DAY,
+    bucketMs: 5 * MINUTE,
+    points,
+  };
+}
+
+function data(overrides: Partial<SysData> = {}): SysData {
+  return {
+    solar: series([
+      [T0 + HOUR, 3],
+      [T0 + 2 * HOUR, 2],
+    ]),
+    gridExport: series([[T0 + HOUR, 0.5]]),
+    gridImport: series([[T0 + HOUR, -1.2]]),
+    homeLoad: series([[T0 + HOUR, -2.4]]),
+    bounds: BOUNDS,
+    ...overrides,
+  };
+}
+
+function mount(): HTMLDivElement {
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  return el;
+}
+
+/** All `y` coordinates in a path `d` (the edge paths are M/L pairs). */
+function ys(d: string | null | undefined): number[] {
+  return [...(d ?? '').matchAll(/[ML][\d.-]+,([\d.-]+)/g)].map((m) => Number(m[1]));
+}
+
+describe('sys chart view (SysChartHandle)', () => {
+  it('renders four area fills, edges, and a centered zero line', () => {
+    const el = mount();
+    const view = createSysChart(el, () => {});
+    view.setSpec(buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH));
+    const svg = el.querySelector('svg');
+    expect(svg).not.toBeNull();
+
+    const fills = [...svg!.querySelectorAll('path.area')];
+    expect(fills).toHaveLength(4);
+    expect(fills.find((p) => p.classList.contains('area-solar'))?.getAttribute('fill')).toBe(
+      SOLAR_COLOR
+    );
+    for (const fill of fills) {
+      expect((fill.getAttribute('d') ?? '').length).toBeGreaterThan(0);
+    }
+    expect(svg!.querySelectorAll('path.area-edge')).toHaveLength(4);
+
+    // Zero line: full plot width, dead center of the symmetric domain.
+    const zero = svg!.querySelector('path.zero-line');
+    expect(zero?.getAttribute('d')).toBe(`M${PLOT_LEFT},${ZERO_Y}L${WIDTH - 16},${ZERO_Y}`);
+    expect(zero?.getAttribute('stroke')).toBe('#9aa0a6');
+
+    const tickTexts = [...svg!.querySelectorAll('g.tick text')];
+    expect(tickTexts.length).toBeGreaterThan(0);
+    view.dispose();
+    el.remove();
+  });
+
+  it('places positive series above the zero line and negative below', () => {
+    const el = mount();
+    const view = createSysChart(el, () => {});
+    view.setSpec(buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH));
+    const svg = el.querySelector('svg');
+    const solarYs = ys(svg!.querySelector('path.area-edge-solar')?.getAttribute('d'));
+    expect(solarYs.length).toBeGreaterThan(0);
+    expect(solarYs.every((y) => y < ZERO_Y)).toBe(true);
+    const importYs = ys(svg!.querySelector('path.area-edge-gridImport')?.getAttribute('d'));
+    expect(importYs.length).toBeGreaterThan(0);
+    expect(importYs.every((y) => y > ZERO_Y)).toBe(true);
+    view.dispose();
+    el.remove();
+  });
+
+  it('splits a gapped series into subpaths (null break)', () => {
+    const el = mount();
+    const view = createSysChart(el, () => {});
+    const gapped = data({
+      solar: series([
+        [T0 + HOUR, 1],
+        [T0 + HOUR + 20 * MINUTE, 2], // 20 min > 2.5 × 5 min bucket
+      ]),
+    });
+    view.setSpec(buildSysSpec(gapped, BOUNDS, BOUNDS, WIDTH));
+    const d =
+      el.querySelector('svg')!.querySelector('path.area-edge-solar')?.getAttribute('d') ?? '';
+    expect((d.match(/M/g) ?? []).length).toBe(2);
+    view.dispose();
+    el.remove();
+  });
+
+  it('shows the down-only cursor rule on mousedown, clears it on leave', () => {
+    const el = mount();
+    const view = createSysChart(el, () => {});
+    view.setSpec(buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH));
+    // First aria-hidden overlay = the rule (appended before the dots/spinner).
+    const rule = el.querySelector<HTMLDivElement>('div[aria-hidden]');
+    expect(rule).not.toBeNull();
+    expect(rule!.style.display).toBe('none');
+    el.dispatchEvent(
+      new MouseEvent('mousedown', { clientX: 120, button: 0, buttons: 1, bubbles: true })
+    );
+    expect(rule!.style.display).toBe('block');
+    expect(rule!.style.left).toBe('120px');
+    el.dispatchEvent(new MouseEvent('mouseleave', { bubbles: true }));
+    expect(rule!.style.display).toBe('none');
+    view.dispose();
+    el.remove();
+  });
+
+  it('applyWindow fires the sink; pixelToTs round-trips the x scale', () => {
+    const el = mount();
+    const sink = vi.fn();
+    const view = createSysChart(el, sink);
+    view.setSpec(buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH));
+    const win: TimeWindow = { from: T0 + HOUR, to: T0 + 3 * HOUR };
+    view.applyWindow(win);
+    expect(sink).toHaveBeenCalledWith(win);
+    // The spec's window rides along: the x scale now spans the new window.
+    const mid = view.pixelToTs(PLOT_LEFT + (WIDTH - 16 - PLOT_LEFT) / 2);
+    expect(mid).toBeCloseTo((win.from + win.to) / 2, -3);
+    expect(view.width()).toBe(WIDTH);
+    view.dispose();
+    el.remove();
+  });
+
+  it('resize re-renders and dispose tears the whole scene down', () => {
+    const el = mount();
+    const view = createSysChart(el, () => {});
+    view.setSpec(buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH));
+    expect(el.querySelector('svg')).not.toBeNull();
+    view.resize();
+    expect(el.querySelector('svg')).not.toBeNull();
+    view.dispose();
+    expect(el.querySelector('svg')).toBeNull();
+    expect(el.querySelector('div[aria-hidden]')).toBeNull(); // rule + dots + spinner
+    el.remove();
+  });
+});

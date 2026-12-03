@@ -1,0 +1,176 @@
+/**
+ * System-monitor spec (step 6a): symmetric bipolar domain over shown
+ * series, gap breaks, visibility, adaptive kWh labels, shared x ticks, and
+ * the readout helpers. Pure — no DOM.
+ */
+import { describe, expect, it } from 'vitest';
+import type { SeriesResult } from '../../src/api/types';
+import { formatXTick, xTicksMs, type TimeWindow } from '../src/pages/bsocChart';
+import {
+  buildSysSpec,
+  formatKwh,
+  newestSysTs,
+  SOLAR_COLOR,
+  sysReadoutAt,
+  ZERO_LINE_COLOR,
+  type SysData,
+} from '../src/pages/sysChart';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const T0 = Date.UTC(2026, 10, 10, 0, 0, 0);
+const BOUNDS: TimeWindow = { from: T0, to: T0 + 24 * HOUR };
+const WIDTH = 600;
+
+function series(points: Array<[number, number]>, bucketMs = 5 * MINUTE): SeriesResult {
+  return {
+    metric: 'solar',
+    unit: 'kwh',
+    aggregation: 'integrate',
+    from: T0,
+    to: T0 + 24 * HOUR,
+    bucketMs,
+    points,
+  };
+}
+
+function data(overrides: Partial<SysData> = {}): SysData {
+  return {
+    solar: series([[T0 + HOUR, 3]]),
+    gridExport: series([[T0 + HOUR, 0.5]]),
+    gridImport: series([[T0 + HOUR, -1.2]]),
+    homeLoad: series([[T0 + HOUR, -2.4]]),
+    bounds: BOUNDS,
+    ...overrides,
+  };
+}
+
+describe('formatKwh', () => {
+  it('adapts precision: 0.05, 1.2, 12 (zero is `0`, ASCII minus)', () => {
+    expect(formatKwh(0)).toBe('0');
+    expect(formatKwh(0.05)).toBe('0.05');
+    expect(formatKwh(-0.75)).toBe('-0.75');
+    expect(formatKwh(1.2)).toBe('1.2');
+    expect(formatKwh(12)).toBe('12');
+    expect(formatKwh(-42)).toBe('-42');
+  });
+});
+
+describe('buildSysSpec', () => {
+  it('builds a symmetric domain around zero from the shown series', () => {
+    const spec = buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH);
+    // Max |value| across series = 3 (solar); nice([-3, 3]) stays [-3, 3].
+    expect(spec.yDomain).toEqual({ min: -3, max: 3 });
+    expect(spec.yDomain.min).toBe(-Math.abs(spec.yDomain.max));
+    expect(spec.yTicks.some((t) => t.value === 0 && t.label === '0')).toBe(true);
+    expect(spec.yTicks.every((t) => t.label !== '')).toBe(true);
+  });
+
+  it('excludes hidden series from points AND the domain', () => {
+    const bigSolar = data({ solar: series([[T0 + HOUR, 50]]) });
+    const shownSpec = buildSysSpec(bigSolar, BOUNDS, BOUNDS, WIDTH);
+    expect(shownSpec.yDomain.max).toBeGreaterThanOrEqual(50);
+    const spec = buildSysSpec(bigSolar, BOUNDS, BOUNDS, WIDTH, {
+      solar: false,
+      gridExport: false,
+      gridImport: true,
+      homeLoad: true,
+    });
+    expect(spec.series.solar).toEqual([]);
+    expect(spec.shown.solar).toBe(false);
+    // Remaining max |value| = 2.4 → domain far below solar's 50.
+    expect(spec.yDomain.max).toBeLessThan(10);
+  });
+
+  it('breaks a series with nulls at gaps beyond 2.5 × bucket', () => {
+    const gapped = data({
+      solar: series(
+        [
+          [T0 + HOUR, 1],
+          [T0 + HOUR + 20 * MINUTE, 2], // 20 min > 2.5 × 5 min
+        ],
+        5 * MINUTE
+      ),
+    });
+    const spec = buildSysSpec(gapped, BOUNDS, BOUNDS, WIDTH);
+    expect(spec.series.solar).toEqual([[T0 + HOUR, 1], null, [T0 + HOUR + 20 * MINUTE, 2]]);
+    // A within-threshold gap stays connected.
+    const tight = data({
+      solar: series(
+        [
+          [T0 + HOUR, 1],
+          [T0 + HOUR + 10 * MINUTE, 2], // 10 min < 12.5 min
+        ],
+        5 * MINUTE
+      ),
+    });
+    expect(buildSysSpec(tight, BOUNDS, BOUNDS, WIDTH).series.solar).toHaveLength(2);
+  });
+
+  it('shares the BSoC calendar x ticks and the module colors', () => {
+    const spec = buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH);
+    expect(spec.xTicks).toEqual(
+      xTicksMs(BOUNDS, WIDTH).map((ts) => ({ ts, label: formatXTick(ts) }))
+    );
+    expect(spec.colors.solar).toBe(SOLAR_COLOR);
+    expect(spec.colors.zeroLine).toBe(ZERO_LINE_COLOR);
+    expect(spec.window).toEqual({ visible: BOUNDS, domain: BOUNDS });
+  });
+
+  it('falls back to a small symmetric domain when every series is empty', () => {
+    const spec = buildSysSpec(
+      {
+        solar: series([]),
+        gridExport: series([]),
+        gridImport: series([]),
+        homeLoad: series([]),
+        bounds: BOUNDS,
+      },
+      BOUNDS,
+      BOUNDS,
+      WIDTH
+    );
+    expect(spec.yDomain).toEqual({ min: -1, max: 1 });
+    expect(spec.xTicks.length).toBeGreaterThan(0);
+  });
+});
+
+describe('newestSysTs / sysReadoutAt', () => {
+  it('newestSysTs is the max last-sample across the four series', () => {
+    expect(newestSysTs(data())).toBe(T0 + HOUR);
+    expect(
+      newestSysTs({
+        solar: series([]),
+        gridExport: series([]),
+        gridImport: series([]),
+        homeLoad: series([[T0 + 2 * HOUR, -1]]),
+        bounds: BOUNDS,
+      })
+    ).toBe(T0 + 2 * HOUR);
+    expect(
+      newestSysTs({
+        solar: series([]),
+        gridExport: series([]),
+        gridImport: series([]),
+        homeLoad: series([]),
+        bounds: BOUNDS,
+      })
+    ).toBeNull();
+  });
+
+  it('renders values at the cursor with kWh units, — when absent', () => {
+    const d = data();
+    const at = sysReadoutAt(d, T0 + HOUR);
+    expect(at.solarLabel).toBe('3.0 kWh');
+    expect(at.gridImportLabel).toBe('-1.2 kWh');
+    expect(at.tsLabel).not.toBe('—');
+    // Before the first sample: values — but the ts still formats.
+    const before = sysReadoutAt(d, T0);
+    expect(before.solarLabel).toBe('—');
+    expect(before.tsLabel).not.toBe('—');
+    // Null cursor: everything —.
+    const none = sysReadoutAt(d, null);
+    expect(none.tsLabel).toBe('—');
+    expect(none.homeLoadLabel).toBe('—');
+  });
+});

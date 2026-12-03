@@ -13,16 +13,54 @@ const chart = vi.hoisted(() => ({
   setSpec: vi.fn(),
   setLoadingWindow: vi.fn(),
   dispose: vi.fn(),
+  /** Page-registered sinks, captured so tests can drive view events. */
+  dataZoom: undefined as ((win: { from: number; to: number }) => void) | undefined,
+  pointerMove: undefined as ((ts: number | null) => void) | undefined,
 }));
 vi.mock('../src/pages/bsocChartView', () => ({
-  createChart: () => ({
-    ...chart,
-    onDataZoom: vi.fn(),
-    onPointerMove: vi.fn(),
-    pixelToTs: () => null,
-    width: () => 800,
-    resize: vi.fn(),
-  }),
+  createChart: (_el: unknown, onDataZoom: (win: { from: number; to: number }) => void) => {
+    chart.dataZoom = onDataZoom;
+    return {
+      ...chart,
+      onDataZoom: (handler: (win: { from: number; to: number }) => void) => {
+        chart.dataZoom = handler;
+      },
+      onPointerMove: (handler: (ts: number | null) => void) => {
+        chart.pointerMove = handler;
+      },
+      pixelToTs: () => null,
+      width: () => 800,
+      resize: vi.fn(),
+    };
+  },
+}));
+
+// The system monitor's view (step 6a) — same spy treatment, own handle.
+const sysChart = vi.hoisted(() => ({
+  animateTo: vi.fn(),
+  applyWindow: vi.fn(),
+  setSpec: vi.fn(),
+  setLoadingWindow: vi.fn(),
+  dispose: vi.fn(),
+  dataZoom: undefined as ((win: { from: number; to: number }) => void) | undefined,
+  pointerMove: undefined as ((ts: number | null) => void) | undefined,
+}));
+vi.mock('../src/pages/sysChartView', () => ({
+  createSysChart: (_el: unknown, onDataZoom: (win: { from: number; to: number }) => void) => {
+    sysChart.dataZoom = onDataZoom;
+    return {
+      ...sysChart,
+      onDataZoom: (handler: (win: { from: number; to: number }) => void) => {
+        sysChart.dataZoom = handler;
+      },
+      onPointerMove: (handler: (ts: number | null) => void) => {
+        sysChart.pointerMove = handler;
+      },
+      pixelToTs: () => null,
+      width: () => 800,
+      resize: vi.fn(),
+    };
+  },
 }));
 
 const MINUTE = 60_000;
@@ -113,6 +151,10 @@ beforeEach(() => {
   window.localStorage.clear();
   session.needsToken = false;
   chart.animateTo.mockClear();
+  chart.applyWindow.mockClear();
+  sysChart.animateTo.mockClear();
+  sysChart.applyWindow.mockClear();
+  sysChart.setSpec.mockClear();
   sessionsServed = [OPEN, CLOSED];
   sessionsTotal = 2;
   fetchMock = vi.fn().mockImplementation((url: string) => {
@@ -271,5 +313,77 @@ describe('Then sessions pagination', () => {
     fireEvent.scroll(menuScrolledTo(true));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(sessionFetches()).toBe(2); // coverage fetch + one page
+  });
+});
+
+describe('System monitor (step 6a)', () => {
+  it('renders the sync toggle, the kWh readout, and the sys scene', async () => {
+    await renderThen();
+    await waitFor(() => expect(sysChart.setSpec).toHaveBeenCalled());
+    expect(screen.getByText('Sync zoom with BSoC')).toBeTruthy();
+    expect(screen.queryByText('Loading energy flows…')).toBeNull();
+    // Newest sample across the stub series lands on all four readout items.
+    expect(screen.getByText('☀️: 42 kWh')).toBeTruthy();
+    expect(screen.getByText('⬆️: 42 kWh')).toBeTruthy();
+    expect(screen.getByText('⬇️: 42 kWh')).toBeTruthy();
+    expect(screen.getByText('🏠: 42 kWh')).toBeTruthy();
+  });
+
+  it('a sys-chart zoom fans out to the BSoC view while linked', async () => {
+    await renderThen();
+    await waitFor(() => expect(sysChart.setSpec).toHaveBeenCalled());
+    const win = { from: 10_000, to: 20_000 };
+    sysChart.dataZoom!(win);
+    expect(chart.applyWindow).toHaveBeenCalledWith(win);
+  });
+
+  it('unlinking stops the fan-out; re-linking snaps the sys chart to the BSoC window', async () => {
+    await renderThen();
+    await waitFor(() => expect(sysChart.setSpec).toHaveBeenCalled());
+    // Drive the BSoC view to a known window — fans out while linked.
+    const winA = { from: 10_000, to: 20_000 };
+    chart.dataZoom!(winA);
+    await waitFor(() => expect(sysChart.applyWindow).toHaveBeenCalledWith(winA));
+
+    // Unlink: no snap, and a sys gesture leaves the BSoC view alone.
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
+    chart.applyWindow.mockClear();
+    sysChart.dataZoom!({ from: 30_000, to: 40_000 });
+    expect(chart.applyWindow).not.toHaveBeenCalled();
+
+    // Re-link: the sys chart snaps to the BSoC window; BSoC never moves.
+    sysChart.applyWindow.mockClear();
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(sysChart.applyWindow).toHaveBeenCalledWith(winA);
+    expect(chart.applyWindow).not.toHaveBeenCalled();
+  });
+
+  it('the BSoC cursor drives both readouts while linked; independent when unlinked', async () => {
+    await renderThen();
+    await waitFor(() => expect(chart.pointerMove).toBeTruthy());
+    chart.pointerMove!(PLUG7 - HOUR);
+    await waitFor(() => expect(screen.getByText('🚗: 32.0%')).toBeTruthy());
+    expect(screen.getByText('☀️: 32 kWh')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('checkbox')); // unlink
+    sysChart.pointerMove!(PLUG8 + HOUR);
+    await waitFor(() => expect(screen.getByText('☀️: 42 kWh')).toBeTruthy());
+    // The BSoC readout kept its own cursor across the sys move.
+    expect(screen.getByText('🚗: 32.0%')).toBeTruthy();
+  });
+
+  it('toggling a sys series empties it in the spec', async () => {
+    await renderThen();
+    await waitFor(() => expect(sysChart.setSpec).toHaveBeenCalled());
+    fireEvent.click(screen.getByLabelText('Toggle solar series, currently 42 kWh'));
+    await waitFor(() => {
+      const last = sysChart.setSpec.mock.calls.at(-1)?.[0] as {
+        series: { solar: unknown[] };
+        shown: { solar: boolean };
+      };
+      expect(last.series.solar).toEqual([]);
+      expect(last.shown.solar).toBe(false);
+    });
   });
 });
