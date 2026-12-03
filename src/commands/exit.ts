@@ -77,7 +77,7 @@ export function createExitCommand(deps: { session: Session }): Command {
       try {
         await axios.post(`http://127.0.0.1:${state.port}/shutdown`, undefined, {
           timeout: 5000,
-          // A state file from before Phase 3 carries no token; the proxy then
+          // An older state file carries no token; the proxy then
           // 401s and the SIGTERM path performs the same clean shutdown anyway.
           ...(state.token ? { headers: { 'X-Proxy-Token': state.token } } : {}),
         });

@@ -78,7 +78,7 @@ export interface DaemonConfig {
   /**
    * Extra house-battery reserve (percent) added to the charge-limit buffer
    * when the next-24h daylight integral falls below the threshold (design
-   * §3.6.2, P1c step 3). 0 = off — the shipped default, so upgrades never
+   * §3.6.2). 0 = off — the shipped default, so upgrades never
    * change behavior; opt in by hand-editing (no CLI setter).
    */
   weatherBufferAdjPercent: number;

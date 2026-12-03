@@ -290,7 +290,7 @@ async function confirmStartNow(ctx: CommandContext, targetPercent: number): Prom
  * and `--dry-run`.
  */
 /**
- * Measured-efficiency overlay (P1c step 2): read-only store beside a running
+ * Measured-efficiency overlay: read-only store beside a running
  * daemon (never migrates). Missing or unreadable history falls back to the
  * config — the printed clause always says which value shaped the math.
  */
@@ -325,7 +325,7 @@ function observedEfficiencyFor(
 }
 
 /**
- * Low-solar reserve for the CLI (P1c step 3): the newest vintage from the
+ * Low-solar reserve for the CLI: the newest vintage from the
  * same read-only store, the policy from daemon-config.json (injected by
  * tests). No store, no vintage, or an unreadable anything → null: the base
  * plan runs and nothing extra is printed.
@@ -400,10 +400,10 @@ export async function chargeFromBattery(
     const outcome = await requireEnergyConfig(ctx);
     if ('error' in outcome) return { ok: false, error: outcome.error };
     const cfg = outcome.config;
-    // Measured efficiency (P1c step 2): overlay first — the math below runs on
+    // Measured efficiency: overlay first — the math below runs on
     // the observed value, and the clause line reports which one that was.
     const { observed, problem } = observedEfficiencyFor(cfg, options.dbPath);
-    // Weather-adjusted reserve (P1c step 3): same read-only store; no vintage
+    // Weather-adjusted reserve: same read-only store; no vintage
     // or an off policy means no adjustment and no extra line.
     const weather = cliWeatherAdjustment(options.dbPath, options.weatherPolicy);
     const effBufferPercent =
@@ -686,7 +686,7 @@ export function createGetBatterySocCommand(deps: { session: Session }): Command 
       try {
         await deps.session.runCommand(getBatterySoc);
       } finally {
-        // Phase 2 fixes the teardown bug: this stops a proxy this command started,
+        // Teardown note: this stops a proxy this command started,
         // but today it also stops one an earlier `start` owns.
         await deps.session.getFranklin()!.disconnect();
       }

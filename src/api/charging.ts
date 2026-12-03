@@ -1,5 +1,5 @@
 /**
- * Pure derivation for step 5b: charging spans inside a session's band.
+ * Pure derivation: charging spans inside a session's band.
  *
  * Inputs are store rows already filtered to the session window (oldest
  * first); the caller supplies the clamp edge (unplug, or now for an open

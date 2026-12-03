@@ -33,10 +33,10 @@ export interface DecisionInput {
   homeBatterySocPercent: number | null;
   /** Resolved energy config; null = missing/invalid (denies loudly). */
   energyConfig: EnergyConfig | null;
-  /** Low-solar reserve in effect (P1c step 3); null = none. */
+  /** Low-solar reserve in effect; null = none. */
   weather: WeatherAdjustment | null;
   autoStart: AutoStartConfig;
-  /** Forced true until actuation lands (step 5); `daemon --dry-run` sets it. */
+  /** Forced true until actuation lands; `daemon --dry-run` sets it. */
   dryRun: boolean;
   /** Home secret; null = not set (geofence declines). */
   home: HomeLocation | null;
@@ -119,7 +119,7 @@ export function evaluateDecision(input: DecisionInput): DecisionOutcome {
       'energy config.json missing or invalid — cannot verify the battery buffer'
     );
   }
-  // Weather-adjusted reserve (P1c step 3): one-sided — only an adjustment
+  // Weather-adjusted reserve: one-sided — only an adjustment
   // greater than zero acts, so no edge can ever lower the base plan.
   const weatherAdj =
     input.weather && input.weather.adjustmentPercent > 0 ? input.weather : null;

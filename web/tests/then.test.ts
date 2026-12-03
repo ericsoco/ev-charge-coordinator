@@ -35,7 +35,7 @@ vi.mock('../src/pages/bsocChartView', () => ({
   },
 }));
 
-// The system monitor's view (step 6a) — same spy treatment, own handle.
+// The system monitor's view — same spy treatment, own handle.
 const sysChart = vi.hoisted(() => ({
   animateTo: vi.fn(),
   applyWindow: vi.fn(),
@@ -316,7 +316,7 @@ describe('Then sessions pagination', () => {
   });
 });
 
-describe('System monitor (step 6a)', () => {
+describe('System monitor', () => {
   it('renders the sync toggle, the kWh readout, and the sys scene', async () => {
     await renderThen();
     await waitFor(() => expect(sysChart.setSpec).toHaveBeenCalled());

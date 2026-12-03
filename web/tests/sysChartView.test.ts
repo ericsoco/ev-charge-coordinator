@@ -1,5 +1,5 @@
 /**
- * System-monitor D3 view tests (step 6a): the SVG scene renders from a real
+ * System-monitor D3 view tests: the SVG scene renders from a real
  * spec — four area fills + edges around a centered zero line, gap breaks,
  * down-only cursor rule with markers, window/pointer sinks, resize and
  * dispose. No `getBBox` anywhere (jsdom-safe by construction).

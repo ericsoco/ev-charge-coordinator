@@ -11,7 +11,7 @@
 
 /**
  * The site enum. Storage enforces the same set via CHECK (site_id = 'home');
- * Phase 3 widens both together.
+ * a future migration widens both together.
  */
 export type SiteId = 'home';
 
@@ -87,7 +87,7 @@ export interface EvSampleRow {
   chargeRateKw: number | null;
   minutesToFull: number | null;
   chargeEnergyAddedKwh: number | null;
-  /** 1/0/NULL; NULL until the P1b geofence evaluates it. Raw GPS is never stored. */
+  /** 1/0/NULL; NULL until the geofence evaluates it. Raw GPS is never stored. */
   atHome: number | null;
 }
 
@@ -156,7 +156,7 @@ export interface SessionRow {
   homeBatteryId: string;
   plugTsMs: number;
   unplugTsMs: number | null;
-  /** Closing aggregates — all NULL while the session is open (P1a). */
+  /** Closing aggregates — all NULL while the session is open. */
   energyKwh: number | null;
   energyPercent: number | null;
   elapsedMs: number | null;

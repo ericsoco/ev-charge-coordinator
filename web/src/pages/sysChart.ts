@@ -1,5 +1,5 @@
 /**
- * Pure chart logic for the Then tab's system-monitor chart (P2 step 6a):
+ * Pure chart logic for the Then tab's system-monitor chart:
  * the bipolar kWh scene + readout helpers. No DOM here (d3-scale's `nice`
  * is pure), so the rules — symmetric domain over shown series, gap breaks,
  * visibility, adaptive kWh labels — are unit-testable. Window/gesture math

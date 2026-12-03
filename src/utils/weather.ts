@@ -1,5 +1,5 @@
 /**
- * Weather-adjusted reserve (design §3.6.2, P1c step 3): a binary low-solar
+ * Weather-adjusted reserve (design §3.6.2): a binary low-solar
  * rule — when the next-24h daylight integral (shortwave radiation, Wh/m²)
  * falls below a threshold, the charge-limit math keeps more reserve in the
  * house pack. One-sided by design: a low outlook raises the buffer; a bright

@@ -53,7 +53,7 @@ export function formatStopReason(reason: 'target_reached' | 'battery_buffer'): s
 }
 
 /**
- * Charging duration for the readout meta (step 5b): floored to minutes —
+ * Charging duration for the readout meta: floored to minutes —
  * `45 m`, `3 h`, `1 h 05 m` (hours drop a zero minute count; sub-minute → `0 m`).
  */
 export function formatChargingDuration(ms: number): string {
@@ -99,7 +99,7 @@ export function sessionReadout(
     );
   }
   if (session.stopReason !== null) meta.push(`stopped: ${formatStopReason(session.stopReason)}`);
-  // Charging-vs-plugged-in distinction (step 5b): spans are events-derived.
+  // Charging-vs-plugged-in distinction: spans are events-derived.
   // No spans + real session energy means events said nothing — make no claim.
   if (session.charging.length > 0) {
     const spanMs = session.charging.reduce(

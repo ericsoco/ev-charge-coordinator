@@ -5,12 +5,12 @@
  * Spike-verified shape (2026-10-20): `hourly.{time,shortwave_radiation,
  * temperature_2m}` with `timezone=UTC` requested so `time` values are naive
  * ISO-UTC ("2026-10-21T00:00") — parsed with an appended ":00Z". Fits the
- * step-1 weather columns as provisioned; no migration was needed.
+ * weather columns as provisioned; no migration was needed.
  *
  * Without the home-location secret the task skips with a one-time notice —
- * collection degrades gracefully until `set-home-location` runs (step 5).
+ * collection degrades gracefully until `set-home-location` runs.
  *
- * Resiliency (step-4 addendum): transient failures (network, timeout, 5xx)
+ * Resiliency: transient failures (network, timeout, 5xx)
  * are retried with axios-retry — modest backoff, never on 4xx. A per-attempt
  * timeout is set because axios's default is *no* timeout: a hung connection
  * would otherwise never fail and never retry.

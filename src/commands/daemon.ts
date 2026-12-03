@@ -165,7 +165,7 @@ export function createDaemonCommand(deps: { session: Session }): Command {
           return;
         }
 
-        // P2 step 2: the read API rides the continuous daemon only — defaults
+        // The read API rides the continuous daemon only — defaults
         // (ECC_API_PORT ?? 3002, credential-store token, web/dist) live in
         // startDaemon; `--once` never starts a server.
         const handle = await startDaemon({ ...daemonOptions, api: {} });

@@ -163,7 +163,7 @@ export function readSessions(
 
   const sessions: SessionSummary[] = rows.map((row) => {
     const open = row.unplugTsMs === null;
-    // Step 5b: charging spans inside the band, derived from raw events
+    // Charging spans inside the band, derived from raw events
     // (never pruned, so always derivable). Samples are queried only when a
     // span exists — their energy ages out with retention, spans do not.
     const clampEndMs = row.unplugTsMs ?? nowMs();
@@ -232,7 +232,7 @@ export function readSessions(
   return { total: Number(totalRow.n), limit, offset, sessions };
 }
 
-/** Always empty until the notifications table lands (P2 step 7). */
+/** Always empty until the notifications table lands. */
 export function readMessages(): MessagesResponse {
   return { messages: [] };
 }

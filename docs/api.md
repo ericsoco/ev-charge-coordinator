@@ -1,8 +1,8 @@
 # ev-charge-coordinator read API
 
-Display-only HTTP API hosted **inside the daemon** (design §7 HTTP seam,
-P2 step 2). It serves the web app's data and, when `web/dist` has been
-built, the app itself. There are **no control endpoints** in this step —
+Display-only HTTP API hosted **inside the daemon** (design §7 HTTP seam).
+It serves the web app's data and, when `web/dist` has been
+built, the app itself. There are **no control endpoints** —
 the actuator stays wrapped for the start/stop fast-follow.
 
 ## Base URL, port, binding
@@ -15,7 +15,7 @@ the actuator stays wrapped for the start/stop fast-follow.
 | Started by | `ev-charge-coordinator daemon` (continuous mode; `daemon --once` never starts it) |
 | Stopped by | daemon shutdown — the server closes before the store, in-process |
 
-The step-1 Vite dev proxy targets `/api → http://127.0.0.1:3002`; the
+The Vite dev proxy targets `/api → http://127.0.0.1:3002`; the
 default port is fixed to match.
 
 ## Authentication
@@ -63,11 +63,11 @@ and needs none.
 | GET | `/api/now` | Current vehicle + home-battery state, active session, sample freshness |
 | GET | `/api/series` | Downsampled time series for the charts |
 | GET | `/api/sessions` | Paginated charging-session list with tooltip data |
-| GET | `/api/messages` | Notification history (empty until P2 step 7) |
+| GET | `/api/messages` | Notification history (empty until the notifications table lands) |
 | GET | `/` | The built web app (`web/dist`) or a placeholder page |
 
 Anything else under `/api` — unknown paths **and** non-GET verbs — is a
-JSON `404` (`{"error":"no such endpoint: <METHOD> <path>"}`): step 2 is
+JSON `404` (`{"error":"no such endpoint: <METHOD> <path>"}`): the API is
 GET-only by construction.
 
 ### Errors
@@ -139,7 +139,7 @@ the chart zooms (2 h → ~120 pts, 1 y → ~365 pts).
 | `home_load` | `home_load_w` clamped ≥ 0 | kWh per bucket | trapezoid integration |
 
 Energy metrics integrate the sampled W columns **on the server**
-(P2 step 6: "kWh buckets integrated server-side"): each consecutive sample
+("kWh buckets integrated server-side"): each consecutive sample
 pair contributes `avg(W) × Δt`, attributed to the **later** sample's
 bucket. Pairs further apart than **15 minutes** are skipped (a daemon
 outage is an unobserved window, not energy), and the first sample inside
@@ -224,7 +224,7 @@ are kWh per bucket.
 ## GET /api/messages
 
 Final response shape now; the list is **always empty** until the
-`notifications` table lands in P2 step 7 (out of scope for step 2):
+`notifications` table lands (out of scope for this read-only API):
 
 ```json
 { "messages": [] }
@@ -253,7 +253,7 @@ app can be built against it):
 - If `<repo>/web/dist/index.html` exists, it is served at `/` with an
   SPA fallback (any non-`/api` GET returns the app shell for
   client-side routing). `/api` routes keep their JSON contract.
-- If not (step 1 not built yet), `GET /` returns a plain placeholder
+- If not (web/dist not built yet), `GET /` returns a plain placeholder
   page saying the UI is not built. The API never depends on `web/`.
 
 ## Actuator seam (design §7) — no control endpoints yet

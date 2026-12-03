@@ -95,7 +95,7 @@ export function autoBucketMs(spanMs: number): number {
   return BUCKET_LADDER_MS[BUCKET_LADDER_MS.length - 1];
 }
 
-/** A charging episode inside a session's band (step 5b), from charging_start/stop events. */
+/** A charging episode inside a session's band, from charging_start/stop events. */
 export interface ChargingSpan {
   /** First charging_start of the episode (>= the session's plugTsMs). */
   startTsMs: number;
@@ -154,8 +154,8 @@ export interface SessionsResponse {
 }
 
 /**
- * A future Messages-tab row (P2 step 7 lands the `notifications` table and
- * the notifier-fanout writes). Documented now so the app can bind to the
+ * A future Messages-tab row (the `notifications` table and notifier-fanout
+ * writes land first). Documented now so the app can bind to the
  * final shape; the list is empty until then.
  */
 export interface ApiMessage {

@@ -4,7 +4,7 @@
  *
  * Buckets are epoch-aligned multiples of bucketMs. `avg` metrics take a
  * per-bucket AVG; `integrate` metrics trapezoid-integrate the instantaneous
- * W columns into kWh server-side (P2 step 6: kWh buckets from the sampled W
+ * W columns into kWh server-side (kWh buckets from the sampled W
  * columns), attributing each sample pair to the LATER sample's bucket. Pairs
  * further apart than MAX_GAP_MS are skipped — a daemon outage is an
  * unobserved window, not energy.

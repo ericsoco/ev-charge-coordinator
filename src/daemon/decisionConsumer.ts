@@ -52,7 +52,7 @@ export interface DecisionConsumerDeps {
   vehicleId: string;
   homeBatteryId: string;
   autoStart: AutoStartConfig;
-  /** Low-solar reserve knobs (P1c step 3); omitted = adjustment off. */
+  /** Low-solar reserve knobs; omitted = adjustment off. */
   weatherPolicy?: WeatherPolicy;
   /**
    * `daemon --dry-run`; the engine derives the mode (dry = !enabled || flag).
@@ -185,7 +185,7 @@ export function createDecisionConsumer(
       }
 
       const getEnergyConfig = deps.getEnergyConfig ?? (() => resolveEnergyConfig().config);
-      // Measured efficiency (P1c step 2): overlay the rolling estimate onto the
+      // Measured efficiency: overlay the rolling estimate onto the
       // config before the math runs; below the gate the config stands. The
       // clause appended to reasonDetail audits which value shaped the target.
       const cfg = getEnergyConfig();
@@ -198,7 +198,7 @@ export function createDecisionConsumer(
                 sessionStore.recentEfficiencySamples(deps.db, EFFICIENCY_FETCH_LIMIT)
               )
             );
-      // Weather-adjusted reserve (P1c step 3): newest vintage → pure policy;
+      // Weather-adjusted reserve: newest vintage → pure policy;
       // the clock lives at this edge, the engine only applies the verdict.
       const weather: WeatherAdjustment | null = weatherAdjustment(
         weatherStore.latestVintage(deps.db),

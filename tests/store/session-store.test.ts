@@ -100,7 +100,7 @@ describe('sessions lifecycle', () => {
       homeBatteryId: BATTERY,
       plugTsMs: 1_000,
       unplugTsMs: null,
-      // aggregates stay NULL while open (P1a never computes them)
+      // aggregates stay NULL while open
       energyKwh: null,
       energyPercent: null,
       elapsedMs: null,

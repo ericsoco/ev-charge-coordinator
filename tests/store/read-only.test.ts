@@ -93,7 +93,7 @@ it('refuses a stale schema with restart guidance, writing nothing', () => {
     )
   );
 
-  // The refusal is read-only: still v3, still without the step-1 columns.
+  // The refusal is read-only: still v3, still without the newer session columns.
   const check = new DatabaseSync(dbPath, { readOnly: true });
   try {
     const version = check.prepare('PRAGMA user_version').get() as { user_version: number };

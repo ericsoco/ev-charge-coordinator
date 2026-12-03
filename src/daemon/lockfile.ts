@@ -1,7 +1,7 @@
 /**
  * Single-instance guard: exactly one daemon per config dir.
  *
- * Why it exists: two daemons would race signed charge commands (P1b), break
+ * Why it exists: two daemons would race signed charge commands, break
  * the store's single-writer rule, and double API usage — so `runDaemon`
  * acquires this BEFORE opening the store. The lock is daemon-vs-daemon only:
  * CLI readers never take it (WAL + the read-only connection cover them).

@@ -425,7 +425,7 @@ export class FranklinWHService implements BatteryService {
 
     if (await this.isProxyHealthy()) {
       // Present the recorded token when there is one. When there is not (an
-      // orphan, or a state file from before Phase 3), send nothing and let
+      // orphan, or an older state file), send nothing and let
       // /auth's 401 speak -- initialize() maps it to guidance. The proxy is
       // the judge; a client-side pre-check would just duplicate it.
       const state = readRuntimeState();

@@ -1,5 +1,5 @@
 /**
- * Session monitor columns (P1c step 1): the stop target the monitor enforces
+ * Session monitor columns: the stop target the monitor enforces
  * and why it stopped charging. Both nullable — sessions that predate the
  * monitor (and non-charging ones) simply never set them.
  *

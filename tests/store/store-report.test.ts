@@ -161,8 +161,8 @@ describe('store-report', () => {
   });
 
   it('fails cleanly on a stale store instead of a raw SQL error', () => {
-    // The regression: a v3 store (pre-step-1 columns) + a current dist's
-    // SESSION_COLUMNS used to crash the script with `no such column`.
+    // The regression: a v3 store (missing the newer session columns) + a
+    // current dist's SESSION_COLUMNS used to crash the script with `no such column`.
     const stalePath = path.join(dir, 'stale.sqlite');
     makeLegacyStoreAt(stalePath, 3);
 

@@ -1,8 +1,8 @@
 /**
  * EvPoller's chain seams: onVehiclePlugIn fires once per vehicle plug-in
- * with the fresh session id; onChargingProgress (P1c step 1, the session
+ * with the fresh session id; onChargingProgress (the session
  * monitor) fires on every rich read. Neither ever breaks sampling, and both
- * are optional (absent = the P1a collect-only behavior).
+ * are optional (absent = the collect-only behavior).
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as fs from 'fs';
@@ -117,7 +117,7 @@ describe('EvPoller decision seam', () => {
     expect(evStore.latestSample(db, 'VIN')).not.toBeNull();
   });
 
-  it('runs collect-only when no consumer is wired (P1a behavior)', async () => {
+  it('runs collect-only when no consumer is wired', async () => {
     const fake = evFake(['Disconnected', 'Stopped']);
     const { task } = poller(fake);
 

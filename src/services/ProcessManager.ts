@@ -8,10 +8,10 @@
  * success it had not achieved. A PID on disk is the minimum needed to make that
  * command honest.
  *
- * Note on the stored fields: there is deliberately no token hash here. A secret
- * is not introduced until Phase 3 adds the shared proxy token, and storing a
- * hash of a credential nobody can yet authenticate against would be a field
- * with no reader and a needless thing to reason about.
+ * Note on the stored fields: there is deliberately no token hash here —
+ * a hash would be a field with no reader (the token must be *presented* by
+ * `exit`/attach, never verified locally) and a needless thing to reason
+ * about.
  */
 
 import * as fs from 'fs';
@@ -32,7 +32,7 @@ export interface RuntimeState {
   /** Unix ms, so a stale file can be recognised as stale. */
   startedAt: number;
   /**
-   * X-Proxy-Token of the recorded proxy (Phase 3).
+   * X-Proxy-Token of the recorded proxy.
    *
    * Raw rather than a hash: `exit` and the attach flow must *present* the
    * token, and a hash has no reader that could authenticate with it (the
@@ -41,7 +41,7 @@ export interface RuntimeState {
    * read it, and a same-user process could read the token from the proxy's
    * environment anyway, so this adds no exposure.
    *
-   * Optional so a state file written before Phase 3 still parses; callers
+   * Optional so an older state file still parses; callers
    * degrade honestly -- `exit` falls back to SIGTERM, attach lets the proxy's
    * 401 speak.
    */

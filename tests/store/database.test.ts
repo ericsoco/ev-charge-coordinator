@@ -153,8 +153,9 @@ describe('legacy stores (stale-schema recovery)', () => {
   });
 
   it('migration 005 backfills initial_target_percent from an armed target', () => {
-    // v4: the step-1 columns exist, the changeset-8 pair does not yet — the
-    // deliberately-old store this backfill was written for but never tested on.
+    // v4: the newer session columns exist, the initial-target pair does not
+    // yet — the deliberately-old store this backfill was written for but
+    // never tested on.
     makeLegacyStoreAt(dbPath, 4);
     const legacy = new DatabaseSync(dbPath);
     legacy

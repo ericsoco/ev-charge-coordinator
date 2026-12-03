@@ -56,7 +56,7 @@ describe('insertSample / latestSample', () => {
     expect(row?.id).toBe(id);
   });
 
-  it('maps absent fields to null (at_home stays null until P1b)', () => {
+  it('maps absent fields to null (at_home stays null until the geofence evaluates it)', () => {
     ev.insertSample(db, { vehicleId: 'VIN-TEST', tsMs: 1 });
     const row = ev.latestSample(db, 'VIN-TEST');
     expect(row?.state).toBeNull();

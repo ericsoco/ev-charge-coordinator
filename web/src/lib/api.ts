@@ -2,7 +2,7 @@
  * Typed transport for the daemon's read API (docs/api.md). Same-origin in
  * both environments: the Vite dev proxy folds /api to the daemon in
  * development, the daemon serves the built app in production. The bearer
- * token is stored per device (P2 decision) — localStorage under evcc.apiToken.
+ * token is stored per device — localStorage under evcc.apiToken.
  *
  * Response shapes are NOT declared here: they live in src/api/types.ts, the
  * single definition shared with the server, and are re-exported below so web

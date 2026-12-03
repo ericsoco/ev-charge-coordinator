@@ -117,7 +117,7 @@ beforeAll(async () => {
   });
   sessionStore.appendSessionOwner(db, openId, 'manual', NOW - 90_000);
 
-  // Charging episodes (step 5b): the closed session charged mid-window; the
+  // Charging episodes: the closed session charged mid-window; the
   // open one is charging since before its baseline sample (no stop yet —
   // clamps to the server's injected now).
   sessionStore.insertEvent(db, { vehicleId: VIN, tsMs: NOW - 600_000, kind: 'charging_start' });
@@ -351,7 +351,7 @@ describe('GET /api/sessions', () => {
 });
 
 describe('GET /api/messages and /api 404s', () => {
-  it('returns the final envelope with an empty list (notifications land in step 7)', async () => {
+  it('returns the final envelope with an empty list (notifications land later)', async () => {
     const body = await json(await get('/api/messages'));
     expect(body).toEqual({ messages: [] });
   });
@@ -367,7 +367,7 @@ describe('GET /api/messages and /api 404s', () => {
   });
 });
 
-describe('static serving (graceful without step 1)', () => {
+describe('static serving (graceful without web/dist)', () => {
   it('serves a plain placeholder when web/dist is missing', async () => {
     const res = await get('/');
     expect(res.status).toBe(200);

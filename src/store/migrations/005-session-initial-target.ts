@@ -5,9 +5,9 @@
  *
  * - `initial_target_percent` is write-once (seeded by setSessionTarget's
  *   first write); backfilled from `target_percent` so sessions armed by the
- *   already-landed step-1 code keep a truthful initial.
+ *   already-landed code keep a truthful initial.
  * - `target_change_reason` is free text set by whoever re-targets; phrasing
- *   convention (step 4): reference the initial and the new current value, so
+ *   convention: reference the initial and the new current value, so
  *   initial→final stays derivable from one string. NULL = never re-targeted.
  *
  * Plain ADD COLUMN — no CHECK (free text), same as 004.

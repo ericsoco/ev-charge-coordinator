@@ -1,5 +1,5 @@
 /**
- * Phase 0 characterization suite: CredentialStore.
+ * Characterization suite: CredentialStore.
  *
  * These tests PIN CURRENT BEHAVIOR so later refactors can prove they did not change it.
  * Where the current behavior is questionable the test says so in its name rather than
@@ -289,7 +289,7 @@ describe('CredentialStore - home location secret', () => {
   });
 });
 
-describe('CredentialStore - read API bearer token (P2 step 2)', () => {
+describe('CredentialStore - read API bearer token', () => {
   it('mints a 32-byte hex token on first use and returns it thereafter', async () => {
     const store = new mod.CredentialStore();
     const token = await store.ensureApiToken();

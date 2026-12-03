@@ -1,5 +1,5 @@
 /**
- * Migration 1 — initial schema: all seven P1a tables + indexes.
+ * Migration 1 — initial schema: all seven tables + indexes.
  *
  * This file is the storage source of truth; src/store/types.ts mirrors it with
  * TS row interfaces and tests/store round-trips pin the two together. Plain
@@ -8,7 +8,7 @@
  *
  * Conventions (workplan "Storage design (schema v1)"):
  * - surrogate `id INTEGER PRIMARY KEY` (rowid alias) on every table
- * - `site_id` carries a CHECK enum ('home' only) — Phase 3 widens by migration
+ * - `site_id` carries a CHECK enum ('home' only) — a future migration widens it
  * - timestamps are INTEGER epoch-ms UTC; booleans INTEGER 1/0
  * - unit suffixes: _percent, _kwh, _w, _kw, _ms, _wm2, _c
  */

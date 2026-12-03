@@ -119,7 +119,7 @@ describe('FranklinWHService command reads', () => {
   });
 });
 
-describe('proxy token rejection (Phase 3)', () => {
+describe('proxy token rejection', () => {
   it("maps the proxy's token 401 to startup guidance, not a credentials failure", async () => {
     // A healthy listener rejecting our token is an orphan or a stale state
     // file -- sending the user to retype their FranklinWH password would be

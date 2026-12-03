@@ -1,5 +1,5 @@
 /**
- * Phase 0 characterization suite: FranklinWHService <-> Python proxy wire contract.
+ * Characterization suite: FranklinWHService <-> Python proxy wire contract.
  *
  * The service talks to a local Flask proxy over axios. These tests swap the axios
  * instance for a recorder so the mapping from the proxy's snake_case payload to the
@@ -158,7 +158,7 @@ describe('FranklinWHService - state of charge', () => {
 
   it('resolves undefined (not 0) when the proxy omits battery_soc', async () => {
     // Characterization: index.ts feeds this straight into `Math.max(0, batterySoc - buffer)`,
-    // where undefined yields NaN. Pinned so Phase 4 energy math has to handle it.
+    // where undefined yields NaN. Pinned so the energy math has to handle it.
     const service = new FranklinWHService();
     withFakeClient(service, { '/soc': {} });
 
