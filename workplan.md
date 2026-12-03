@@ -853,6 +853,34 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-12-03 (13) — PR #112 review: transient sequencing refs swept (branch `chore/drop-transient-step-refs`)
+
+Addresses comment `4791825693` — user chose a repo-wide sweep on a
+separate branch, stacked on `refactor/chart-view-core` so both land clean:
+
+- **Rule added** (AGENTS.md → Comments): no step/phase numbers
+  ("step 4", "Phase A", "P2 step 2") in code or comments — they describe
+  build order, not behavior; state the enduring fact instead, sequencing
+  lives in workplan.md. AGENTS.md's own step reference cleaned in the
+  same commit.
+- **Sweep** (62 files changed, ~90 sites): `src/`, `web/`, `tests/`,
+  `AGENTS.md`, `docs/*.md` — both families: step refs (`step 5b`,
+  `step-1 columns`, `P2 step 7`) and execution-phase tokens
+  (`Phase 0…4`, `P1a/P1b/P1c`, `P2 decision`). Every comment keeps its
+  logical context ("(P1c step 4) so both derive it identically" → "so
+  both derive it identically"). One coupled behavior change: the Messages
+  placeholder now says "arrive in a future update" (App.test matches).
+- **Intentionally kept**: pair-tesla-key's user-facing "Step N of 3"
+  wizard copy and VirtualKeyService's protocol-flow steps (durable
+  process steps, not workplan refs); design.md's roadmap phase vocabulary
+  (the definition site — other docs now describe it in enduring terms
+  instead of pointing at phase numbers); charts-design.md P1/P2 (priority
+  tiers); planning docs (workplan / TODO / requirements /
+  charts-research).
+- Gate green: root **1193 passed / 2 skipped**, web **189/189**,
+  svelte-check 0/0. Verification grep: zero transient refs outside the
+  intentional keeps.
+
 ### 2026-12-03 (12) — PR #112 review: shared chart view core (branch `refactor/chart-view-core`)
 
 Addresses the three DRY comments from the pending review on PR #112:
