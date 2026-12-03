@@ -40,6 +40,18 @@
     type TimeWindow,
   } from './bsocChart';
   import { createChart, type ChartHandle } from './bsocChartView';
+  import {
+    buildSysSpec,
+    GRID_EXPORT_COLOR,
+    GRID_IMPORT_COLOR,
+    HOME_LOAD_COLOR,
+    newestSysTs,
+    SOLAR_COLOR,
+    sysReadoutAt,
+    type SysData,
+    type SysVisibility,
+  } from './sysChart';
+  import { createSysChart, type SysChartHandle } from './sysChartView';
 
   /** Newest-first page size (the server's max) for session markers. */
   const SESSIONS_PAGE = 200;
@@ -206,6 +218,30 @@
   let refreshTimer: ReturnType<typeof setTimeout> | null = null;
   let observer: ResizeObserver | null = null;
 
+  // ---- System monitor (step 6a): second chart, linked to the BSoC chart
+  // by default — one shared window + cursor; the sync toggle unlinks it.
+  let sysEl = $state<HTMLDivElement | null>(null);
+  let sysView: SysChartHandle | null = null;
+  let boundSysEl: HTMLDivElement | null = null;
+  /** The sys chart's window: mirrors the BSoC window while linked. */
+  let sysLastVisible: TimeWindow | null = null;
+  /** Window the next sys fetch loads — the visible view preloaded ×3. */
+  let sysRequested: TimeWindow = fetchWindowFor(initialVisible, domain);
+  /** Per-series sys visibility — toggled by tapping the sys readout items. */
+  let sysShown = $state<SysVisibility>({
+    solar: true,
+    gridExport: true,
+    gridImport: true,
+    homeLoad: true,
+  });
+  /** Unlinked cursor; while linked the BSoC `hoverTs` drives both readouts. */
+  let sysHoverTs = $state<number | null>(null);
+  /** Sync-zoom toggle (default linked). */
+  let linked = $state(true);
+  let sysSpecKey = '';
+  let sysRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+  let sysObserver: ResizeObserver | null = null;
+
   /** Timestamp under the pointer; null (initial / pointer leave / post-pinch) = newest sample. */
   let hoverTs = $state<number | null>(null);
   /** Per-series chart visibility — toggled by tapping the readout label/value. */
@@ -253,7 +289,18 @@
   }
 
   function handleZoomWindow(win: TimeWindow): void {
+    // Echo guard: the linked fan-out below round-trips through this sink.
+    if (lastVisible !== null && lastVisible.from === win.from && lastVisible.to === win.to) {
+      return;
+    }
     lastVisible = win;
+    if (linked) {
+      sysLastVisible = win;
+      sysView?.applyWindow(win);
+      scheduleRefresh();
+      scheduleSysRefresh();
+      return;
+    }
     scheduleRefresh();
   }
 
@@ -278,6 +325,117 @@
       // the signed scrub distance in pixels.
       const deltaMs = panMsFor(event.deltaX, view.width(), spanOf(lastVisible));
       view.applyWindow(panBy(lastVisible, domain, deltaMs));
+    }
+  }
+
+  // ---------------- System monitor (step 6a) ----------------
+  /** Load the four integrate metrics over `win` at the visible rung's bucket. */
+  async function loadSys(win: TimeWindow, bucketMs: number): Promise<SysData> {
+    const [solar, gridExport, gridImport, homeLoad] = await Promise.all([
+      fetchSeries('solar', win.from, win.to, bucketMs),
+      fetchSeries('grid_export', win.from, win.to, bucketMs),
+      fetchSeries('grid_import', win.from, win.to, bucketMs),
+      fetchSeries('home_load', win.from, win.to, bucketMs),
+    ]);
+    return { solar, gridExport, gridImport, homeLoad, bounds: win };
+  }
+  // Separate loader so unlinking never re-plumbs state and each chart
+  // refreshes/fails independently (the window rides shared while linked).
+  const sysLoader = createApiLoader(() =>
+    loadSys(sysRequested, autoBucketMs(spanOf(sysLastVisible ?? initialVisible)))
+  );
+  const sysData = $derived(sysLoader.state.data);
+  /** Sys readout cursor: shared with the BSoC chart while linked. */
+  const sysCursorTs = $derived(linked ? hoverTs : sysHoverTs);
+  const sysReadout = $derived.by(() => {
+    const current = sysData;
+    if (current === null) return null;
+    return sysReadoutAt(current, sysCursorTs ?? newestSysTs(current));
+  });
+
+  /**
+   * Rebuild + re-apply the sys scene from data/window/width/visibility.
+   * The key guard skips redundant rebuilds when a window change already
+   * re-derived the same scene (mirrors rebuildSpec).
+   */
+  function rebuildSysSpec(force = false): void {
+    const current = sysLoader.state.data;
+    if (sysView === null || current === null || sysLastVisible === null) return;
+    const key = `${sysLastVisible.from}:${sysLastVisible.to}:${sysView.width()}:${sysShown.solar}:${sysShown.gridExport}:${sysShown.gridImport}:${sysShown.homeLoad}`;
+    if (!force && key === sysSpecKey) return;
+    sysSpecKey = key;
+    sysView.setSpec(buildSysSpec(current, sysLastVisible, domain, sysView.width(), sysShown));
+  }
+
+  function scheduleSysRefresh(): void {
+    if (sysRefreshTimer !== null) clearTimeout(sysRefreshTimer);
+    sysRefreshTimer = setTimeout(() => {
+      sysRefreshTimer = null;
+      const current = sysLoader.state.data;
+      if (current === null || sysLastVisible === null) return;
+      rebuildSysSpec();
+      if (!needsRefetch(sysLastVisible, current.bounds, domain)) return;
+      sysRequested = fetchWindowFor(sysLastVisible, domain);
+      void sysLoader.refresh();
+    }, REFRESH_DEBOUNCE_MS);
+  }
+
+  function handleSysZoomWindow(win: TimeWindow): void {
+    // Echo guard: the linked fan-out below round-trips through this sink.
+    if (
+      sysLastVisible !== null &&
+      sysLastVisible.from === win.from &&
+      sysLastVisible.to === win.to
+    ) {
+      return;
+    }
+    sysLastVisible = win;
+    if (linked) {
+      lastVisible = win;
+      view?.applyWindow(win);
+      scheduleRefresh();
+      scheduleSysRefresh();
+      return;
+    }
+    scheduleSysRefresh();
+  }
+
+  function handleSysPointerMove(tsMs: number | null): void {
+    // Linked: the BSoC cursor drives BOTH readouts; unlinked: own cursor.
+    if (linked) hoverTs = tsMs;
+    else sysHoverTs = tsMs;
+  }
+
+  function onSysWheel(event: WheelEvent): void {
+    const current = sysLoader.state.data;
+    if (sysView === null || sysLastVisible === null || current === null) return;
+    const gesture = classifyWheel(event.deltaX, event.deltaY);
+    if (gesture.kind === 'none') return;
+    // Own the wheel so chart zoom never scrolls the page (same as onWheel).
+    event.preventDefault();
+    event.stopPropagation();
+    if (gesture.kind === 'zoom') {
+      const el = event.currentTarget as HTMLElement;
+      const px = event.clientX - el.getBoundingClientRect().left;
+      const anchor = sysView.pixelToTs(px) ?? (sysLastVisible.from + sysLastVisible.to) / 2;
+      sysView.applyWindow(zoomAt(sysLastVisible, domain, anchor, zoomFactorFor(event.deltaY)));
+    } else {
+      const deltaMs = panMsFor(event.deltaX, sysView.width(), spanOf(sysLastVisible));
+      sysView.applyWindow(panBy(sysLastVisible, domain, deltaMs));
+    }
+  }
+
+  /** Sync-zoom toggle: re-link snaps the sys chart to the session chart. */
+  function onSyncToggle(event: Event): void {
+    linked = (event.currentTarget as HTMLInputElement).checked;
+    if (linked) {
+      // The session chart is the reference and never moves from toggling.
+      const target = lastVisible;
+      sysHoverTs = null;
+      if (target !== null) {
+        sysLastVisible = target;
+        sysView?.applyWindow(target); // echo guarded by handleSysZoomWindow
+      }
     }
   }
 
@@ -328,15 +486,62 @@
     untrack(() => view?.setLoadingWindow(loading ? requested : null));
   });
 
+  // System chart lifecycle: same pattern as the BSoC chart — init once per
+  // element, preserve the user's window clamped into the domain, re-apply
+  // the scene on every (re)load.
+  $effect(() => {
+    const current = sysLoader.state.data;
+    const el = sysEl;
+    if (el !== boundSysEl) {
+      if (sysView !== null) {
+        sysView.dispose();
+        sysView = null;
+      }
+      sysObserver?.disconnect();
+      sysObserver = null;
+      boundSysEl?.removeEventListener('wheel', onSysWheel, { capture: true });
+      boundSysEl = el;
+    }
+    if (current === null || el === null) return;
+    if (sysView === null) {
+      sysView = createSysChart(el, handleSysZoomWindow);
+      el.addEventListener('wheel', onSysWheel, { passive: false, capture: true });
+      sysObserver = new ResizeObserver(() => {
+        sysView?.resize();
+        rebuildSysSpec();
+      });
+      sysObserver.observe(el);
+    }
+    sysLastVisible =
+      sysLastVisible === null ? initialVisible : clampWindow(sysLastVisible, domain);
+    sysView.onDataZoom(handleSysZoomWindow);
+    sysView.onPointerMove(handleSysPointerMove);
+    untrack(() => sysView?.setLoadingWindow(sysLoader.state.refreshing ? sysRequested : null));
+    rebuildSysSpec(true);
+  });
+
+  // Sys preload spinner (same wiring as the BSoC one above).
+  $effect(() => {
+    const loading = sysLoader.state.refreshing;
+    untrack(() => sysView?.setLoadingWindow(loading ? sysRequested : null));
+  });
+
   onMount(() => {
     const stop = loader.start();
+    const stopSys = sysLoader.start();
     return () => {
       stop();
+      stopSys();
       if (refreshTimer !== null) clearTimeout(refreshTimer);
+      if (sysRefreshTimer !== null) clearTimeout(sysRefreshTimer);
       observer?.disconnect();
+      sysObserver?.disconnect();
       boundEl?.removeEventListener('wheel', onWheel, { capture: true });
+      boundSysEl?.removeEventListener('wheel', onSysWheel, { capture: true });
       view?.dispose();
       view = null;
+      sysView?.dispose();
+      sysView = null;
     };
   });
 </script>
@@ -419,6 +624,78 @@
               <span>🏠: {selectedReadout.homeLabel}</span>
             </span>
           </div>
+        </div>
+      {/if}
+      <div class="sync-row">
+        <label class="sync-label">
+          <input type="checkbox" checked={linked} onchange={onSyncToggle} />
+          Sync zoom with BSoC
+        </label>
+      </div>
+      <div
+        class="chart sys-chart"
+        bind:this={sysEl}
+        data-evcc-swipe-ignore
+        role="img"
+        aria-label="Home energy flows over time: solar and grid export above zero, grid import and home load below"
+      ></div>
+      {#if !sysLoader.state.loaded}
+        <p class="hint" role="status">Loading energy flows…</p>
+      {:else if sysLoader.state.error !== null}
+        <p class="warn" role="alert">
+          Energy flows refresh failed: {sysLoader.state.error} — showing the last good data.
+        </p>
+      {/if}
+      {#if sysReadout !== null}
+        <div class="readout sys-readout">
+          <span class="readout-ts">{sysReadout.tsLabel}</span>
+          <button
+            type="button"
+            class="readout-item"
+            class:off={!sysShown.solar}
+            aria-pressed={sysShown.solar}
+            aria-label="Toggle solar series, currently {sysReadout.solarLabel}"
+            onclick={() => (sysShown.solar = !sysShown.solar)}
+          >
+            <span class="swatch" style:background-color={SOLAR_COLOR}></span>
+            <span>☀️: {sysReadout.solarLabel}</span>
+          </button>
+          <span class="readout-sep" aria-hidden="true">|</span>
+          <button
+            type="button"
+            class="readout-item"
+            class:off={!sysShown.gridExport}
+            aria-pressed={sysShown.gridExport}
+            aria-label="Toggle grid export series, currently {sysReadout.gridExportLabel}"
+            onclick={() => (sysShown.gridExport = !sysShown.gridExport)}
+          >
+            <span class="swatch" style:background-color={GRID_EXPORT_COLOR}></span>
+            <span>⬆️: {sysReadout.gridExportLabel}</span>
+          </button>
+          <span class="readout-sep" aria-hidden="true">|</span>
+          <button
+            type="button"
+            class="readout-item"
+            class:off={!sysShown.gridImport}
+            aria-pressed={sysShown.gridImport}
+            aria-label="Toggle grid import series, currently {sysReadout.gridImportLabel}"
+            onclick={() => (sysShown.gridImport = !sysShown.gridImport)}
+          >
+            <span class="swatch" style:background-color={GRID_IMPORT_COLOR}></span>
+            <span>⬇️: {sysReadout.gridImportLabel}</span>
+          </button>
+          <span class="readout-sep" aria-hidden="true">|</span>
+          <button
+            type="button"
+            class="readout-item"
+            class:off={!sysShown.homeLoad}
+            aria-pressed={sysShown.homeLoad}
+            aria-label="Toggle home load series, currently {sysReadout.homeLoadLabel}"
+            onclick={() => (sysShown.homeLoad = !sysShown.homeLoad)}
+          >
+            <span class="swatch" style:background-color={HOME_LOAD_COLOR}></span>
+            <span>🏠: {sysReadout.homeLoadLabel}</span>
+          </button>
         </div>
       {/if}
     {/if}
@@ -557,6 +834,22 @@
   .session-meta {
     font-size: 0.9rem;
     opacity: 0.75;
+  }
+
+  /* Sync-zoom toggle (step 6a) — compact row above the system chart. */
+  .sync-row {
+    display: flex;
+    align-items: center;
+    font-size: 0.9rem;
+    opacity: 0.85;
+  }
+
+  .sync-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    user-select: none;
   }
 
   .skeleton {
