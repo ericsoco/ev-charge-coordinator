@@ -53,7 +53,7 @@ python3 -m venv .venv && .venv/bin/pip install -r python/requirements.txt  # Pyt
 - `web/`: Svelte 5 + Vite app (Now/Then/Messages tabs) — npm workspace `evcc-web`;
   the Then chart is hand-rolled SVG over four D3 modules (see NOTICE); tests
   live in `web/tests/` (mirroring the root `tests/` pattern); dev server
-  proxies `/api` to the daemon API (P2 step 2)
+  proxies `/api` to the daemon API
 - `NOTICE`: third-party attributions beyond the MIT `LICENSE` (D3/ISC —
   ECharts/Apache-2.0 retired in the 2026-12 D3 migration)
 
@@ -89,6 +89,10 @@ with clear reasoning and a detailed description of the proposed approach.
 Keep inline comments succinct.
 Do not clutter inline comments with information about previous implementations;
 this historical information can be left in the workplan if valuable.
+No transient sequencing references either — step/phase numbers ("step 4",
+"Phase A", "P2 step 2") describe build order, not behavior, and have no
+long-term meaning. State the enduring fact instead ("session-monitor
+stage", "so both derive it identically"); sequencing lives in workplan.md.
 
 ## Development
 - README.md scope: high-level information about installing, using, and developing the
