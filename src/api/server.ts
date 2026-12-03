@@ -19,6 +19,7 @@ import express, {
   type Response,
 } from 'express';
 import { credentialStore } from '../utils/credentials.js';
+import { HOME_SITE } from '../store/types.js';
 import { ApiError } from './ApiError.js';
 import { readMessages, readNow, readSessions } from './reads.js';
 import { parseSeriesParams, querySeries } from './series.js';
@@ -163,7 +164,7 @@ export function createApiApp(options: ApiAppOptions): Application {
   app.get(
     '/api/sessions',
     route((req, res) => {
-      res.json(readSessions(options.db, req.query));
+      res.json(readSessions(options.db, req.query, HOME_SITE, nowMs));
     })
   );
 

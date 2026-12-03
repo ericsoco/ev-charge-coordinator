@@ -185,6 +185,9 @@ are kWh per bucket.
       "targetChangeReason": "raised 60 → 62 (solar surplus, …)",
       "stopReason": null,
       "energyKwh": null,
+      "charging": [
+        { "startTsMs": 1794181440000, "endTsMs": 1794190000000, "energyKwh": 2.1 }
+      ],
       "energyPercent": null,
       "efficiency": null,
       "evSocStartPercent": 54,
@@ -209,6 +212,14 @@ are kWh per bucket.
   first). Initial owner = first entry; final owner = last entry.
 - `energyKwh` / `energyPercent` / `efficiency` are closing aggregates
   (null until the session closes; `efficiency` = EV kWh ÷ house kWh).
+- `charging` = charging episodes inside the plug→unplug band, derived
+  from the raw `charging_start` / `charging_stop` events (never pruned,
+  so always derivable): `startTsMs` → `endTsMs` — an unclosed episode
+  ends at `unplugTsMs`, or at this response's read time while the
+  session is open — plus `energyKwh`, the `charge_energy_added_kwh`
+  delta over the episode's samples (`null` once samples age out of
+  `retentionDays`). An empty array = no charging observed (a
+  zero-charge plug-in).
 
 ## GET /api/messages
 
