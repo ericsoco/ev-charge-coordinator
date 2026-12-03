@@ -109,6 +109,9 @@ export function createChart(
     .append('rect');
   const plot = svg.append('g').attr('clip-path', `url(#${clipId})`);
   const bandsG = plot.append('g');
+  // Charging spans ride in their own group so they always stack above the
+  // outer tint but below the series lines.
+  const bandsInnerG = plot.append('g');
   const linesG = plot.append('g');
   const edgesG = plot.append('g');
   const xAxisG = svg.append('g');
@@ -171,15 +174,30 @@ export function createChart(
           .join('')
       );
 
+    const bandHeight = Math.max(0, bottom - top);
     bandsG
-      .selectAll<SVGRectElement, BsocSpec['bands'][number]>('rect')
+      .selectAll<SVGRectElement, BsocSpec['bands'][number]>('rect.band-outer')
       .data(spec.bands)
       .join('rect')
+      .attr('class', 'band-outer')
       .attr('x', (d) => x!(d.from))
       .attr('width', (d) => Math.max(0, x!(d.to) - x!(d.from)))
       .attr('y', top)
-      .attr('height', Math.max(0, bottom - top))
+      .attr('height', bandHeight)
       .attr('fill', spec.colors.sessionTint);
+
+    // Nested inner tint: each charging span over its session's band.
+    const chargingSpans = spec.bands.flatMap((band) => band.charging);
+    bandsInnerG
+      .selectAll<SVGRectElement, BsocSpec['bands'][number]['charging'][number]>('rect.band-inner')
+      .data(chargingSpans)
+      .join('rect')
+      .attr('class', 'band-inner')
+      .attr('x', (d) => x!(d.from))
+      .attr('width', (d) => Math.max(0, x!(d.to) - x!(d.from)))
+      .attr('y', top)
+      .attr('height', bandHeight)
+      .attr('fill', spec.colors.sessionTintInner);
 
     // Ticks are absolute spec values; clip the set to the visible window
     // (ECharts' customValues clipped the same way at the grid).

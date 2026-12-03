@@ -62,6 +62,8 @@ export const EV_COLOR = '#4c6ef5';
 export const HOME_COLOR = '#f59e0b';
 export const SESSION_LINE_COLOR = '#9aa0a6';
 export const SESSION_TINT = 'rgba(76, 110, 245, 0.10)';
+/** Stronger same-hue tint for the charging spans nested inside a session band. */
+export const SESSION_TINT_INNER = 'rgba(76, 110, 245, 0.22)';
 /** Axis tick label color (medium-dark grey). Tweak here to restyle the ticks. */
 export const AXIS_LABEL_COLOR = '#909090';
 /** Axis tick length (px). */
@@ -504,12 +506,25 @@ export interface BsocSpec {
     ev: { points: Array<BsocPoint | null>; dashed: BsocSegment[] };
     home: { points: BsocPoint[] };
   };
-  /** Tinted session bands (plug → unplug; open sessions run to `nowMs`). */
-  bands: Array<{ from: number; to: number }>;
+  /**
+   * Tinted session bands (plug → unplug; open sessions run to `nowMs`),
+   * each carrying its charging spans (rendered as the nested inner tint).
+   */
+  bands: Array<{
+    from: number;
+    to: number;
+    charging: Array<{ from: number; to: number }>;
+  }>;
   /** Session start/end lines (epoch ms; empty when the span exceeds a week). */
   edgeLines: number[];
   /** Series/marker colors — same values as the module exports. */
-  colors: { ev: string; home: string; sessionLine: string; sessionTint: string };
+  colors: {
+    ev: string;
+    home: string;
+    sessionLine: string;
+    sessionTint: string;
+    sessionTintInner: string;
+  };
 }
 
 /** Y tick ladder: 0–100 % at 25 % steps (the option's `interval: 25`). */
@@ -549,7 +564,11 @@ export function buildBsocSpec(
       },
       home: { points: shown.home ? data.home.points : [] },
     },
-    bands: sessions.map((s) => ({ from: s.plugTsMs, to: s.unplugTsMs ?? nowMs })),
+    bands: sessions.map((s) => ({
+      from: s.plugTsMs,
+      to: s.unplugTsMs ?? nowMs,
+      charging: s.charging.map((span) => ({ from: span.startTsMs, to: span.endTsMs })),
+    })),
     edgeLines: sessionEdgesVisible(visible)
       ? sessions.flatMap((s) =>
           s.unplugTsMs !== null ? [s.plugTsMs, s.unplugTsMs] : [s.plugTsMs]
@@ -560,6 +579,7 @@ export function buildBsocSpec(
       home: HOME_COLOR,
       sessionLine: SESSION_LINE_COLOR,
       sessionTint: SESSION_TINT,
+      sessionTintInner: SESSION_TINT_INNER,
     },
   };
 }
