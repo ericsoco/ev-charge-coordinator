@@ -359,8 +359,12 @@ rule mirroring is a fast-follow if wanted.
 3. Fetcher `src/daemon/WeatherHistory.ts` (reuses `createOpenMeteoClient`
    retry policy): **recent tail** (last ~14 days) from the forecast API with
    `past_days=14&hourly=weather_code,is_day,shortwave_radiation` (archive
-   latency can blank yesterday); **older** from the archive API in monthly
-   chunks back to `now − 1 yr` (chart domain max). Idempotent upserts;
+   latency can blank yesterday); **older** from the archive API, requested
+   in ~monthly date-range chunks purely to bound each HTTP payload —
+   chunking is request batching, NOT granularity: the archive API returns
+   HOURLY rows for whatever range is asked, so every `weather_history` row
+   stays hourly back to `now − 1 yr` and a user zooming anywhere in the
+   domain gets the same resolution as the recent tail. Idempotent upserts;
    no-home-location → skip with one-time notice (same as `WeatherSampler`).
 4. Daemon task beside the weather sampler in `runDaemon.ts`: start + every
    24 h (fixed constant — no new config knob; backfill is cheap/idempotent).
@@ -848,6 +852,40 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 ## Log
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
+
+### 2026-12-03 (12) — PR #112 review: shared chart view core (branch `refactor/chart-view-core`)
+
+Addresses the three DRY comments from the pending review on PR #112:
+
+- `4791730004` + `4791741645` (consts defined once): `MARGIN`,
+  `FALLBACK_WIDTH/HEIGHT`, `DOT_SIZE/DOT_R`, and the clip-id counter now
+  live only in the new `web/src/pages/chartViewCore.ts`; both views import
+  them (the "MUST equal bsocChartView's MARGIN" comment is gone — there is
+  only one definition). One shared clip counter also removes the
+  `evcc-sys-plot-` prefix workaround.
+- `4791877102` (interaction handling duplicated): the core owns the whole
+  interaction surface — window transitions (`applyWindow`/`animateTo`),
+  the down-only cursor rule + intersection markers, the preload spinner,
+  mouse drag-scrub, two-pointer pinch, listener registration/teardown, and
+  the handle plumbing. Each view now supplies only scene rendering + scale
+  accessors via `ChartViewConfig` hooks (`window`, `render`, `tsAtX`,
+  `xAtTs`, `markerPx`, `ruleBounds`, `markers`, `teardown`) — exactly the
+  review's carve-out that rendering stays per-view.
+- Sizes: `bsocChartView.ts` 560 → 195 lines, `sysChartView.ts` 540 → 194,
+  core 442 (net −268 lines overall). Public seams unchanged
+  (`createChart`/`createSysChart` + handle shapes) so `Then.svelte` and
+  every test are untouched — the 189 web tests pass **unmodified** as the
+  parity proof. Gate green: root **1193 passed / 2 skipped**, web
+  **189/189**, svelte-check 0/0; headless harness **17/17**
+  (interaction behavior identical end to end).
+- Also on this branch: the step-6b plan's "Older: archive API" bullet is
+  reworded — monthly chunks are **request batching only**; the archive API
+  returns hourly rows for any date range, so `weather_history` stays
+  hourly back to `now − 1 yr` (zoom anywhere = full hourly resolution).
+  (Clarified after the user read "monthly chunks" as coarse granularity.)
+- Comment `4791825693` (transient step references) is addressed on the
+  stacked follow-up branch `chore/drop-transient-step-refs`, per the
+  user's instruction to keep the repo-wide sweep separate.
 
 ### 2026-12-02 (11) — P2 step 6a: system monitor chart + linked zoom (branch `p2/step6a-system-monitor`)
 
