@@ -35,6 +35,12 @@ CHART/APP REFINEMENTS
     Smaller bundle size, more control, less API + bundle bloat?
 [X] display window should extend beyond screen edges (prob one full viewport to left and right? or even more, maybe all loaded content?) for better visual continuity; currently e.g. the EV BSOC path is truncated at screen edges when the next measured point is at all off-screen.
 [X] two-finger pinch-zoom increments are too small on desktop + trackpad, too large on mobile (is it a viewport size issue?)
+[ ] take a careful look at the chart, some charging sessions appear strange.
+    e.g. Nov 23-27: marked as a session, but no actual charging during the time (darker band).
+        however, the BSoC increases during this time...what happened here?
+[ ] Is there value in shading bands for session spans (as opposed to charging spans, where energy is actually transferred)?
+    Need to take a step back and think about the value of sessions generally, as defined by plugin-to-unplug...
+    E.g. see sessionsSelector.ts::103 -- `// No spans + real session energy means events said nothing — make no claim.`
 [ ] add inertia to horizontal pan on mobile
 [ ] Panning is backwards from what I expected (after d3 migration) -- but is this actually better?
 [ ] Tick spacing (x-axis) still not ideal
@@ -44,6 +50,9 @@ CHART/APP REFINEMENTS
     [ ] Make datestamp smaller:
         - instead of YYYY-MM-DD, it's just Mmm-DD
         - instead of HH:mm, it's just <(H)H>a/p
+    [ ] Clean up SessionReadout (below selector, for selected session) --
+        it has a lot of content, and the display is cluttered.
+
 
 SCALING
 [ ] Host application online somewhere
