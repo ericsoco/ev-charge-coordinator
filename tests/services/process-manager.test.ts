@@ -62,12 +62,12 @@ describe('runtime state file', () => {
     expect(readRuntimeState()).toEqual(state);
   });
 
-  it('round-trips the proxy token when present (Phase 3)', () => {
+  it('round-trips the proxy token when present', () => {
     writeRuntimeState({ pid: 4242, port: 3001, startedAt: 1, token: 'secret-token' });
     expect(readRuntimeState()?.token).toBe('secret-token');
   });
 
-  it('still parses a state file written before Phase 3, without a token', () => {
+  it('still parses a state file written without a token', () => {
     // Transitional: an old file must not read as corrupt -- `exit` degrades to
     // SIGTERM and attach lets the proxy's 401 speak, both honest outcomes.
     fs.writeFileSync(runtimeStatePath(), JSON.stringify({ pid: 1, port: 3001, startedAt: 1 }));

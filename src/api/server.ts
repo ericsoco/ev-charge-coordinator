@@ -1,7 +1,7 @@
 /**
  * Display-only read API hosted in the daemon (design §7 HTTP seam): express
  * on loopback, bearer auth on every /api route, CORS for the Vite dev origin,
- * optional static web/dist. Read-only by construction in P2 step 2 — no
+ * optional static web/dist. Read-only by construction — no
  * control endpoints; the actuator rides app.locals for the start/stop
  * fast-follow.
  */
@@ -24,15 +24,15 @@ import { ApiError } from './ApiError.js';
 import { readMessages, readNow, readSessions } from './reads.js';
 import { parseSeriesParams, querySeries } from './series.js';
 
-/** The Vite dev origin (P2 step 1's dev server); prod is same-origin. */
+/** The Vite dev origin; prod is same-origin. */
 export const DEV_ORIGIN = 'http://localhost:5173';
-/** Port 3002 — pinned by the step-1 dev proxy (/api → 127.0.0.1:3002). */
+/** Port 3002 — pinned by the Vite dev proxy (/api → 127.0.0.1:3002). */
 export const DEFAULT_API_PORT = 3002;
 
 /**
- * Design §7 seam: the actuator surface an HTTP handler wraps. Step 2 wires it
- * through (app.locals.actuator) and registers NO control routes — start/stop
- * is the fast-follow.
+ * Design §7 seam: the actuator surface an HTTP handler wraps. The read API
+ * wires it through (app.locals.actuator) and registers NO control routes —
+ * start/stop is the fast-follow.
  */
 export interface ActuatorPort {
   setChargeLimit(percent: number): Promise<void>;
@@ -107,7 +107,7 @@ function route(handler: (req: Request, res: Response) => void): RequestHandler {
   };
 }
 
-/** Served at `/` while web/dist has not been built (step 1 lands separately). */
+/** Served at `/` while web/dist has not been built (built separately). */
 const PLACEHOLDER_HTML = `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>ev-charge-coordinator</title></head>
@@ -141,7 +141,7 @@ export function createApiApp(options: ApiAppOptions): Application {
   const nowMs = options.nowMs ?? Date.now;
 
   // Design §7: the wrapped actuator waits here for the start/stop fast-follow;
-  // step 2 registers no control routes (GET-only reads below).
+  // No control routes are registered (GET-only reads below).
   app.locals.actuator = options.actuator ?? null;
 
   app.use(devCors);
@@ -176,7 +176,7 @@ export function createApiApp(options: ApiAppOptions): Application {
   );
 
   // JSON 404 for anything else under /api — unknown paths AND non-GET verbs
-  // (POST /api/now lands here: step 2 deliberately has no control endpoints).
+  // (POST /api/now lands here: this API deliberately has no control endpoints).
   app.use('/api', (req, res) => {
     res.status(404).json({ error: `no such endpoint: ${req.method} ${req.baseUrl}${req.path}` });
   });

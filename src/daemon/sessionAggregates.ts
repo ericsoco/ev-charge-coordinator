@@ -32,8 +32,8 @@ export function monotonicDelta(values: readonly number[]): number | null {
 
 /**
  * Compute the closing aggregates for one session. Everything uncomputable
- * comes back null — never a guess (raw values throughout; P1c interprets
- * anomalies like efficiency > 1).
+ * comes back null — never a guess (raw values throughout; the decision
+ * engine interprets anomalies like efficiency > 1).
  */
 export function computeSessionAggregates(input: {
   /** ev_samples in [plug, unplug], oldest first. */

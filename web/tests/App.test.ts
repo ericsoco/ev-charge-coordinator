@@ -37,8 +37,8 @@ function sessionsPayload(): unknown {
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
-// The Now tab fetches /api/now on mount (P2 step 3) and the Then tab fetches
-// the series + sessions endpoints (P2 step 4); stub each route so the shell
+// The Now tab fetches /api/now on mount and the Then tab fetches
+// the series + sessions endpoints; stub each route so the shell
 // tests stay offline and deterministic.
 beforeEach(() => {
   window.localStorage.clear();
@@ -82,12 +82,12 @@ describe('app shell', () => {
     render(App);
     await clickTab(/Then/);
     expect(screen.getByRole('main').textContent).toContain('Then');
-    // Step 4 renders the BSoC chart container once its data arrives.
+    // The Then tab renders the BSoC chart container once its data arrives.
     expect(
       await screen.findByRole('img', { name: /state of charge over time/i })
     ).toBeDefined();
     await clickTab(/Messages/);
-    expect(screen.getByRole('main').textContent).toContain('P2 step 7');
+    expect(screen.getByRole('main').textContent).toContain('future update');
     await clickTab(/Now/);
     expect(await screen.findByText('Home battery')).toBeDefined();
   });

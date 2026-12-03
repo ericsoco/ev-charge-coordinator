@@ -1,5 +1,5 @@
 /**
- * D3 view render tests (Phase C smoke + Phase D parity): the SVG scene
+ * D3 view render tests (smoke + parity): the SVG scene
  * renders from a real spec — lines with null breaks, calendar ticks inside
  * the plot, session band geometry, dashed EV segments, the edge-line
  * visibility rule — plus cursor-anchor zoom, gesture handling, resize, and

@@ -428,7 +428,7 @@ describe('createReTargeter (edge)', () => {
     expect(events).toEqual([]);
   });
 
-  it('folds the step-3 weather reserve into the effective buffer', async () => {
+  it('folds the weather reserve into the effective buffer', async () => {
     sessionStore.setSessionTarget(db, sessionId, 50);
     homeBattery.insertSample(db, { homeBatteryId: 'GW', tsMs: 2, socPercent: 22 });
     const policy: WeatherPolicy = { ...DEFAULT_WEATHER_POLICY, bufferAdjPercent: 5 };
@@ -453,7 +453,7 @@ describe('createReTargeter (edge)', () => {
     expect(sessionStore.openSessionFor(db, 'VIN')!.targetPercent).toBe(55);
   });
 
-  it('folds the step-2 observed efficiency into the recompute', async () => {
+  it('folds the observed efficiency into the recompute', async () => {
     // Five clean sessions at 0.95 (config says 0.90): raw 63.55 vs 63.1 —
     // the stored 62 sits inside the config-only deadband but beyond the
     // measured one, so only the measured path moves (to 64, not 63).

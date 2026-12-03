@@ -4,7 +4,7 @@
  * Placement rationale: filters exist only inside the EvPoller chain — the
  * poller reads vehicle state, detects state changes (eventDetector.ts),
  * applies this chain, and acts on the outcome (sessions now; decisions +
- * actuation in the next P1b steps). Purity is a testing choice, not a bid
+ * actuation in later stages). Purity is a testing choice, not a bid
  * for other consumers: each filter is a total function over injected data —
  * no I/O, no store, no services; the poller supplies the home secret, the
  * decision-time vehicle location (geofence = Option B: fetched at plug-in,
@@ -26,7 +26,7 @@ export interface GeoPoint {
 /**
  * The decision context (design: `(event, decisionContext) → {pass, reason}`).
  * Filters read the location fields today; the battery fields are engine
- * context the step-3 interlocks read off the same object.
+ * context the interlocks read off the same object.
  */
 export interface FilterInput {
   event: EventKind;

@@ -1,5 +1,5 @@
 /**
- * Solar-surplus re-targeting (design §3.6 item 4, P1c step 4): while a
+ * Solar-surplus re-targeting (design §3.6 item 4): while a
  * session charges, recompute the charge limit from the latest home-battery
  * SoC + current EV SoC and move the session's target when the plan has moved
  * — symmetric raise/lower behind a hysteresis deadband, plus resume after a
@@ -184,7 +184,7 @@ export interface ReTargeterDeps {
   startCharging: () => Promise<void>;
   /** Injectable so tests avoid config files; default reads energy config.json. */
   getEnergyConfig?: () => EnergyConfig | null;
-  /** Low-solar reserve knobs; omitted = adjustment off (step 3 parity). */
+  /** Low-solar reserve knobs; omitted = adjustment off. */
   weatherPolicy?: WeatherPolicy;
   /** A battery sample older than this reads as missing (monitor parity). */
   batterySampleMaxAgeMs?: number;
@@ -251,9 +251,9 @@ export function createReTargeter(deps: ReTargeterDeps): ReTargeter {
       const stale = ageMs !== null && ageMs > maxAgeMs;
       const batterySoc = sample !== null && !stale ? sample.socPercent : null;
 
-      // Effective config = step-2 observed efficiency + step-3 weather
-      // reserve folded in — the recompute must see the same numbers the
-      // decision engine saw (workplan pointers).
+      // Effective config = observed efficiency + weather-adjusted reserve
+      // folded in — the recompute must see the same numbers the
+      // decision engine saw.
       const cfg = getEnergyConfig();
       let energyConfig: EnergyConfig | null = null;
       if (cfg !== null) {

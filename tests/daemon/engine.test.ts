@@ -53,7 +53,7 @@ describe('prioritize scheduled charging (scheduled_window interlock)', () => {
   });
 });
 
-describe('weather-adjusted reserve (P1c step 3)', () => {
+describe('weather-adjusted reserve', () => {
   const WEATHER = { adjustmentPercent: 5, detail: 'low solar next 24h (600 < 2000 Wh/m²)' };
 
   it('raises the buffer in the math and audits it in reasonDetail', () => {

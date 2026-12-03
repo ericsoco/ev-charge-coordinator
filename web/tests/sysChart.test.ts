@@ -1,5 +1,5 @@
 /**
- * System-monitor spec (step 6a): symmetric bipolar domain over shown
+ * System-monitor spec: symmetric bipolar domain over shown
  * series, gap breaks, visibility, adaptive kWh labels, shared x ticks, and
  * the readout helpers. Pure — no DOM.
  */

@@ -1,5 +1,5 @@
 /**
- * P2 step 2 wiring: startDaemon hosts the read API on an ephemeral port,
+ * Read-API wiring: startDaemon hosts the read API on an ephemeral port,
  * logs the URL + token, enforces auth, and shuts the server down with the
  * daemon; `--once` never starts one. Fake services throughout — offline,
  * temp store/lock, explicit token (the credential-store default path is

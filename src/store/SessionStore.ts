@@ -5,7 +5,7 @@
  * "At most one open session per vehicle" is the daemon's invariant, not the
  * schema's — closeOpenSession updates the most recently opened open session.
  * Closing aggregates (energy_kwh, efficiency, …) stay NULL until the session
- * closes; P1a never computes them (steps 3–4+ do).
+ * closes; nothing computes them before then.
  */
 import type { DatabaseSync } from 'node:sqlite';
 import {
@@ -429,7 +429,7 @@ export function clearSessionRelease(
 
 /**
  * Recent sessions with a computable efficiency, newest first — the raw feed
- * for the measured-efficiency estimator (P1c step 2). Deliberately dumb:
+ * for the measured-efficiency estimator. Deliberately dumb:
  * closed rows with a non-NULL ratio only; the clean-session policy (plausibility
  * cap, denominator floor, window, gate) lives in utils/efficiency.ts so it
  * stays fully unit-testable.

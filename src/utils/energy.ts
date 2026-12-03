@@ -171,7 +171,7 @@ export function computeChargeLimit(
  * unclamped `rawPercent` floored when the vehicle's minimum settable limit
  * masked a lower computed target, else the limit itself (the car enforces
  * it; our stop is the backstop). Shared by the plug-in engine and the
- * mid-session re-targeter (P1c step 4) so both derive it identically.
+ * mid-session re-targeter so both derive it identically.
  */
 export function stopTargetFor(limit: EnergyChargeLimit): number {
   return limit.limitedBy === 'vehicle-minimum' ? Math.floor(limit.rawPercent) : limit.targetPercent;

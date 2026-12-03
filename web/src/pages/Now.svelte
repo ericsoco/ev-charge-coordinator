@@ -5,7 +5,7 @@
   import { createApiLoader } from '../lib/apiSession.svelte';
   import { batteryCaption, formatAge, formatSocPercent, sessionLine, vehicleCaption } from './nowText';
 
-  /** Poll cadence (P2 decisions: polling, no SSE). Tests pass a short one. */
+  /** Poll cadence (polling, no SSE). Tests pass a short one. */
   let { pollMs = 10_000 }: { pollMs?: number } = $props();
 
   /**
@@ -87,7 +87,7 @@
 </section>
 
 <style>
-  /* Single-column, mobile-first stack (step-3 layout brief): vehicle card,
+  /* Single-column, mobile-first stack: vehicle card,
      battery card, session line. Centered on wide viewports. */
   .now {
     display: flex;

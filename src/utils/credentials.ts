@@ -80,7 +80,7 @@ interface StoredCredentials {
     slackWebhookUrl?: string;
   };
   /**
-   * Read API bearer token (P2 step 2): one shared secret guarding every
+   * Read API bearer token: one shared secret guarding every
    * /api route, stored like the notifier secrets — never config.json.
    * Partial updates merge, like notifiers/tesla.
    */

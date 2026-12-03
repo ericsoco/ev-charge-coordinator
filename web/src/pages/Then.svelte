@@ -218,7 +218,7 @@
   let refreshTimer: ReturnType<typeof setTimeout> | null = null;
   let observer: ResizeObserver | null = null;
 
-  // ---- System monitor (step 6a): second chart, linked to the BSoC chart
+  // ---- System monitor: second chart, linked to the BSoC chart
   // by default — one shared window + cursor; the sync toggle unlinks it.
   let sysEl = $state<HTMLDivElement | null>(null);
   let sysView: SysChartHandle | null = null;
@@ -328,7 +328,7 @@
     }
   }
 
-  // ---------------- System monitor (step 6a) ----------------
+  // ---------------- System monitor ----------------
   /** Load the four integrate metrics over `win` at the visible rung's bucket. */
   async function loadSys(win: TimeWindow, bucketMs: number): Promise<SysData> {
     const [solar, gridExport, gridImport, homeLoad] = await Promise.all([
@@ -836,7 +836,7 @@
     opacity: 0.75;
   }
 
-  /* Sync-zoom toggle (step 6a) — compact row above the system chart. */
+  /* Sync-zoom toggle — compact row above the system chart. */
   .sync-row {
     display: flex;
     align-items: center;

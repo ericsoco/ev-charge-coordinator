@@ -1,5 +1,5 @@
 /**
- * Step 5b charging-span derivation: event pairing edge cases (unclosed,
+ * Charging-span derivation: event pairing edge cases (unclosed,
  * orphan, duplicate, zero-length) and interval energy slicing (inclusive
  * boundaries, sample-count floors, meter resets). Pure — no db, no clock.
  */

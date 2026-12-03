@@ -104,7 +104,7 @@ export interface EvPollerDeps {
    */
   onVehiclePlugIn?: (ctx: VehiclePlugInContext) => Promise<void>;
   /**
-   * Session-monitor stage (P1c step 1): called on every rich read so the
+   * Session-monitor stage: called on every rich read so the
    * monitor re-reads the (mutable) session target and its own episode state
    * each tick; the charging gate lives inside the stage. Absent = no monitor.
    */
@@ -479,7 +479,7 @@ export function createEvPoller(deps: EvPollerDeps): ScheduledTask {
       // tick's monitor/re-target verdicts already see the episode's owner.
       await attributeOwner(tsMs, battery);
 
-      // Session monitor (P1c step 1): every rich read, after the transition
+      // Session monitor: every rich read, after the transition
       // loop so a same-tick plug-in's decision has already armed the session
       // target. The stage itself gates on charging and re-reads the mutable
       // target each tick.

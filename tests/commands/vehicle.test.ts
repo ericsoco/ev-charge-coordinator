@@ -1,7 +1,7 @@
 /**
  * Shared command handlers.
  *
- * These handlers are why Phase 1.5 extracted them: with the services and
+ * These handlers were extracted: with the services and
  * credential store injected through CommandContext they can be tested directly,
  * which the inline Commander actions and REPL cases could not be. Both paths call
  * these, so a test here covers the REPL and the one-shot CLI at once.

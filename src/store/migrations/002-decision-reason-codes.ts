@@ -1,5 +1,5 @@
 /**
- * Decisions reason vocabulary grows for the P1b engine: `filter_declined`
+ * Decisions reason vocabulary grows for the decision engine: `filter_declined`
  * (a configured filter failed — per-filter reasons live in
  * filter_results_json) and `config_error` (safety inputs unreadable: energy
  * config or home-battery SoC — deny loudly instead of guessing).

@@ -2,7 +2,7 @@
  * EV time series (ev_samples) — one row per poll while the car is awake.
  *
  * raw coordinates never land here: `at_home` is 1/0/NULL, evaluated at poll
- * time by the P1b geofence against the secret home location.
+ * time by the geofence against the secret home location.
  */
 import type { DatabaseSync } from 'node:sqlite';
 import {

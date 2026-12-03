@@ -71,7 +71,7 @@ export interface RunDaemonOptions {
    */
   notifier?: Notifier;
   /**
-   * Display-only read API (P2 step 2, design §7 seam). Omitted = no server
+   * Display-only read API (design §7 seam). Omitted = no server
    * (`--once`, tests); the CLI passes {} for defaults — port ECC_API_PORT ??
    * 3002, token from the credential store, static web/dist when built.
    * Continuous mode only; a bind failure fails the daemon start loudly.
@@ -242,7 +242,7 @@ async function prepare(options: RunDaemonOptions): Promise<Prepared> {
       notify: (event) => notifier.notify(event),
       log,
     });
-    // Session-monitor stage of the same chain (P1c step 1): stops charging at
+    // Session-monitor stage of the same chain: stops charging at
     // the session's computed target or the battery buffer; live actuation only
     // when autoStart.enabled holds and --dry-run is off (shadow logs would-stop).
     const monitorChargingProgress = createSessionMonitor({
@@ -257,7 +257,7 @@ async function prepare(options: RunDaemonOptions): Promise<Prepared> {
       notify: (event) => notifier.notify(event),
       log,
     });
-    // Re-target stage of the same chain (P1c step 4): symmetric raise/lower
+    // Re-target stage of the same chain: symmetric raise/lower
     // of the session target behind the hysteresis deadband + resume after a
     // monitor stop; same live gating and shadow posture as the monitor.
     const reTargetOnProgress = createReTargeter({
@@ -450,7 +450,7 @@ export async function startDaemon(options: RunDaemonOptions): Promise<DaemonHand
     try {
       const token = await resolveApiToken(options.api.token);
       const { tesla } = options.services;
-      // Design §7 seam: the wrapped actuator rides into the app; step 2
+      // Design §7 seam: the wrapped actuator rides into the app; the API
       // registers no control routes on it.
       const actuator: ActuatorPort | undefined = tesla
         ? {

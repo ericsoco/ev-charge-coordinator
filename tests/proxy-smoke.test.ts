@@ -1,10 +1,10 @@
 /**
- * Phase 3 proxy security smoke test.
+ * Proxy security smoke test.
  *
  * Builds a temp venv from python/requirements.txt (cached in the OS tmpdir so
  * only the first run pays pip -- and so the pin in that file is exactly what
  * gets installed), boots the real Flask proxy on a non-default port, and
- * asserts the Phase 3 contract end to end:
+ * asserts the proxy contract end to end:
  *
  *  - /health answers 200 without a token and without gateway_id
  *  - protected routes reject missing and wrong tokens (401 naming the token),
@@ -118,7 +118,7 @@ async function waitUntil(check: () => boolean, ms: number, what: string): Promis
 
 const suite = pythonAvailable() ? describe : describe.skip;
 
-suite('proxy security smoke (Phase 3)', () => {
+suite('proxy security smoke', () => {
   let proxy: SpawnedProxy | null = null;
 
   beforeAll(async () => {
@@ -146,7 +146,7 @@ suite('proxy security smoke (Phase 3)', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as Record<string, unknown>;
     expect(body.status).toBe('ok');
-    // Phase 3 item 2: the site id is account data no caller uses.
+    // The site id is account data no caller uses.
     expect(body).not.toHaveProperty('gateway_id');
   }, 15_000);
 

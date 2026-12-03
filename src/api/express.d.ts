@@ -1,5 +1,5 @@
 /**
- * Minimal ambient typings for express 5 — express ships none, and P2 step 2's
+ * Minimal ambient typings for express 5 — express ships none, and the
  * collision contract limits package.json changes to `dependencies`, so
  * @types/express cannot be added. Declares only the surface this codebase
  * uses; extend alongside any new express API adoption (must match express@5).

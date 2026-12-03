@@ -104,7 +104,7 @@ describe('invalid values refuse loudly (config null, one problem each)', () => {
   });
 });
 
-describe('autoStart block (P1b decision config)', () => {
+describe('autoStart block (decision config)', () => {
   it('defaults to dark: disabled with the trivial always filter', () => {
     const resolved = resolveDaemonConfig(fixture());
     expect(resolved.problems).toEqual([]);
@@ -260,7 +260,7 @@ describe('scheduledCharging block (prioritize scheduled charging, D5)', () => {
   });
 });
 
-describe('notifiers block (P1b notifications, design §3.7)', () => {
+describe('notifiers block (design §3.7)', () => {
   it('defaults to log-only: visible but harmless', () => {
     const resolved = resolveDaemonConfig(fixture());
     expect(resolved.problems).toEqual([]);
