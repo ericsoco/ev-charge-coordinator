@@ -1,0 +1,442 @@
+/**
+ * Shared view core for the D3 time charts (BSoC + system monitor): the
+ * interaction surface both charts expose identically — window transitions
+ * (applyWindow/animateTo), the down-only cursor rule + intersection
+ * markers, the preload spinner, mouse drag-scrub, two-pointer pinch, and
+ * the handle plumbing. Each view keeps its own scene rendering (scales,
+ * paths, axes) and supplies it through `ChartViewConfig` hooks.
+ *
+ * SVG + HTML overlays, no `getBBox` (jsdom-testable). MARGIN lives here
+ * and is imported by every view: stacked charts must share x-scale
+ * geometry so the linked cursor lines up across them.
+ */
+import { pointers } from 'd3-selection';
+import {
+  panBy,
+  panMsFor,
+  sampleAtOrBefore,
+  spanOf,
+  touchReadout,
+  zoomAt,
+  type TimeWindow,
+  type TouchPhase,
+} from './bsocChart';
+import {
+  FOCUS_DURATION_MS,
+  startTransition,
+  type TransitionClock,
+} from './sessionsSelector';
+
+/** Plot padding — shared by every view on the page (x-scales must align). */
+export const MARGIN = { top: 16, right: 16, bottom: 26, left: 46 };
+/** jsdom has no layout — keep tick/pan math sane when the box measures 0. */
+export const FALLBACK_WIDTH = 600;
+export const FALLBACK_HEIGHT = 300;
+/** Cursor-rule intersection marker: outer size incl. the 2 px stroke (px). */
+export const DOT_SIZE = 9;
+const DOT_R = DOT_SIZE / 2;
+
+/** Unique clip-path ids across every view sharing this module. */
+let clipSeq = 0;
+export function nextClipId(): string {
+  return `evcc-plot-${++clipSeq}`;
+}
+
+/** Chart width with the jsdom fallback (shared by views and pan math). */
+export function chartWidthOf(el: HTMLElement): number {
+  return el.clientWidth || FALLBACK_WIDTH;
+}
+
+/** The public seam a view returns — identical shape for every chart. */
+export interface CoreChartHandle<TSpec> {
+  /** Apply the renderer-neutral scene (the window rides along in the spec). */
+  setSpec(spec: TSpec): void;
+  /** Dispatch a programmatic zoom to `win` (fires the window-change handler). */
+  applyWindow(win: TimeWindow): void;
+  /**
+   * Ease the window to `win` over `durationMs` (default 1 s). Superseded by
+   * user interaction (wheel/pinch/drag) or a newer call.
+   */
+  animateTo(win: TimeWindow, durationMs?: number): void;
+  /** Replace the window-change sink (the page rebinds across effect runs). */
+  onDataZoom(handler: (win: TimeWindow) => void): void;
+  /**
+   * Replace the pointer sink: the x-axis timestamp under the cursor, or null
+   * when the cursor leaves the chart (page shows the newest sample then).
+   */
+  onPointerMove(handler: (tsMs: number | null) => void): void;
+  /** Show the preload spinner anchored to `win`, or hide it with null. */
+  setLoadingWindow(win: TimeWindow | null): void;
+  /** Chart x pixel → axis timestamp (for cursor-anchored wheel zoom). */
+  pixelToTs(px: number): number | null;
+  width(): number;
+  resize(): void;
+  dispose(): void;
+}
+
+/** What a view must supply: its scene renderer + scale accessors. */
+export interface ChartViewConfig<TSpec> {
+  /** The spec's visible window + domain (axis extent). */
+  window(spec: TSpec): { visible: TimeWindow; domain: TimeWindow };
+  /** Redraw the scene for this window — called after every window change. */
+  render(spec: TSpec, win: TimeWindow): void;
+  /** x pixel → timestamp (the view's x scale). */
+  tsAtX(px: number): number | null;
+  /** timestamp → x pixel; null before the first render. */
+  xAtTs(ts: number): number | null;
+  /** Marker position in px for (ts, value); null when either scale is absent. */
+  markerPx(ts: number, value: number): { x: number; y: number } | null;
+  /** Plot bounds for the cursor rule + spinner anchor; null before first render. */
+  ruleBounds(): { top: number; bottom: number } | null;
+  /** Marker dots along the rule — fixed set per view (color + live points). */
+  markers(): Array<{ color: string; points: Array<[number, number]> }>;
+  /** View-owned teardown (its svg); runs after the core removes overlays. */
+  teardown?(): void;
+}
+
+export function createChartViewCore<TSpec>(
+  el: HTMLElement,
+  onDataZoom: (win: TimeWindow) => void,
+  config: ChartViewConfig<TSpec>
+): CoreChartHandle<TSpec> {
+  let sink = onDataZoom;
+  let pointerSink: (tsMs: number | null) => void = () => {};
+  let spec: TSpec | null = null;
+  let currentWindow: TimeWindow | null = null;
+  /** Window whose preload is in flight (spinner anchor), null = hidden. */
+  let loadingWin: TimeWindow | null = null;
+  /** Px anchor of a held cursor rule; re-applied when data reloads. */
+  let currentPx: number | null = null;
+  const chartWidth = (): number => chartWidthOf(el);
+  const tsAtX = (px: number): number | null => config.tsAtX(px);
+
+  const draw = (): void => {
+    if (spec === null || currentWindow === null) return;
+    config.render(spec, currentWindow);
+    positionSpinner(); // scales just moved — keep the anchor on the data
+  };
+
+  // Eased focus transition (animateTo): any user input cancels it so a
+  // wheel/pinch/drag supersedes the programmatic zoom.
+  let cancelTransition: () => void = () => {};
+  const transitionClock: TransitionClock = {
+    now: () => performance.now(),
+    requestFrame: (callback) => requestAnimationFrame(callback),
+    cancelFrame: (handle) => cancelAnimationFrame(handle),
+    reducedMotion: () =>
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  };
+  const applyWin = (win: TimeWindow): void => {
+    cancelTransition();
+    currentWindow = win;
+    draw();
+    sink(win);
+  };
+  const onUserInput = (): void => cancelTransition();
+  el.addEventListener('wheel', onUserInput, { passive: true, capture: true });
+  el.addEventListener('pointerdown', onUserInput, { passive: true, capture: true });
+  el.addEventListener('touchstart', onUserInput, { passive: true, capture: true });
+
+  // Down-only cursor rule: a 1 px medium-light grey line at the pointer x —
+  // the readout's anchor — visible only while a button/finger is down, and
+  // truncated to the y-axis (plot) bounds. One intersection marker per
+  // series sits where it crosses the series edge: stroked in the series
+  // color, 60% white fill.
+  const overlay = (style: Record<string, string>): HTMLElement => {
+    const node = document.createElement('div');
+    node.setAttribute('aria-hidden', 'true');
+    Object.assign(node.style, {
+      position: 'absolute',
+      pointerEvents: 'none',
+      display: 'none',
+      ...style,
+    });
+    el.appendChild(node);
+    return node;
+  };
+  const rule = overlay({
+    top: '0',
+    height: '100%',
+    width: '1px',
+    background: '#a6a6a6',
+  });
+  const makeDot = (color: string): HTMLElement =>
+    overlay({
+      width: `${DOT_SIZE}px`,
+      height: `${DOT_SIZE}px`,
+      borderRadius: '50%',
+      border: `2px solid ${color}`,
+      background: 'rgba(255, 255, 255, 0.6)',
+      boxSizing: 'border-box',
+    });
+  const dots = config.markers().map((marker) => makeDot(marker.color));
+  // Preload spinner: a child of the chart container, anchored in data space
+  // by positionSpinner() (fixed 18 px size + spin animation live in app.css).
+  const spinner = overlay({});
+  spinner.className = 'chart-spinner';
+
+  const positionDot = (dot: HTMLElement, ts: number | null, points: Array<[number, number]>): void => {
+    const value = ts === null ? null : sampleAtOrBefore(points, ts);
+    const pos = ts === null || value === null ? null : config.markerPx(ts, value);
+    if (pos === null) {
+      dot.style.display = 'none';
+      return;
+    }
+    dot.style.left = `${pos.x - DOT_R}px`;
+    dot.style.top = `${pos.y - DOT_R}px`;
+    dot.style.display = 'block';
+  };
+  const setRule = (px: number | null): void => {
+    currentPx = px;
+    if (px === null || !Number.isFinite(px)) {
+      rule.style.display = 'none';
+      for (const dot of dots) dot.style.display = 'none';
+      return;
+    }
+    // Truncate to the y-axis (plot) bounds — the rule marks values, not margins.
+    const bounds = config.ruleBounds();
+    if (bounds !== null && bounds.bottom > bounds.top) {
+      rule.style.top = `${bounds.top}px`;
+      rule.style.height = `${bounds.bottom - bounds.top}px`;
+    }
+    rule.style.left = `${px}px`;
+    rule.style.display = 'block';
+    const ts = tsAtX(px);
+    config.markers().forEach((marker, index) => positionDot(dots[index]!, ts, marker.points));
+  };
+  /**
+   * Anchor the spinner to the midpoint of the window being fetched: it pans
+   * and zooms WITH the data (recomputed from the live scales each draw)
+   * while its size stays fixed; `.chart`'s overflow clips it when the
+   * midpoint pans offscreen.
+   */
+  const positionSpinner = (): void => {
+    const bounds = config.ruleBounds();
+    if (loadingWin === null || bounds === null) {
+      spinner.style.display = 'none';
+      return;
+    }
+    const mid = (loadingWin.from + loadingWin.to) / 2;
+    const px = config.xAtTs(mid);
+    if (px === null) {
+      spinner.style.display = 'none';
+      return;
+    }
+    spinner.style.left = `${px - 9}px`; // −half of the CSS 18 px box
+    spinner.style.top = `${(bounds.top + bounds.bottom) / 2 - 9}px`; // plot center
+    spinner.style.display = 'block';
+  };
+
+  // Mouse: down-only rule + drag-scrub pan (the wheel path stays in the
+  // page). The pan tracks on the window so the scrub survives the cursor
+  // leaving the chart mid-drag (the multitouch article's pointer capture
+  // note); the rule anchors at the exact press point (covering
+  // click-without-move) and pins the readout there; release clears it.
+  let dragging = false;
+  let lastDragX: number | null = null;
+  const onMouseDown = (event: MouseEvent): void => {
+    if (event.button !== 0) return;
+    dragging = true;
+    const px = pointers(event, el)[0][0];
+    lastDragX = px;
+    setRule(px);
+    pointerSink(tsAtX(px));
+  };
+  const panDrag = (px: number, buttons: number): void => {
+    if (!dragging) return;
+    if (buttons === 0) {
+      dragging = false; // missed mouseup
+      lastDragX = null;
+      return;
+    }
+    if (lastDragX === null || currentWindow === null || spec === null) return;
+    const dx = px - lastDragX;
+    lastDragX = px;
+    if (dx !== 0) {
+      applyWin(
+        panBy(
+          currentWindow,
+          config.window(spec).domain,
+          panMsFor(dx, chartWidth(), spanOf(currentWindow))
+        )
+      );
+    }
+  };
+  const onMouseMove = (event: MouseEvent): void => {
+    const px = pointers(event, el)[0][0];
+    // Pan first, then align the rule/dots to the scale the pan just moved.
+    panDrag(px, event.buttons);
+    // Rule is down-only: shown while a button is held, hidden on hover.
+    setRule(event.buttons > 0 ? px : null);
+    pointerSink(tsAtX(px));
+  };
+  // Window-level tracking so a drag keeps panning outside the chart; events
+  // bubbling from the chart itself are skipped (its own handler panned them,
+  // in pan-then-rule order). Touch needs no equivalent — touchmove keeps
+  // firing at the element where the touch started.
+  const onDragMove = (event: MouseEvent): void => {
+    if (!dragging) return;
+    const target = event.target;
+    if (target instanceof Node && el.contains(target)) return;
+    panDrag(pointers(event, el)[0][0], event.buttons);
+  };
+  const onMouseUp = (): void => {
+    dragging = false;
+    lastDragX = null;
+    setRule(null);
+  };
+  const onMouseLeave = (): void => {
+    setRule(null);
+    pointerSink(null);
+  };
+
+  // Touch: single-finger drag-scrub + pinned readout, two-finger pinch zoom
+  // anchored at the midpoint timestamp; `touchReadout` owns the readout's
+  // pin/freeze/reset state (mid-pinch freeze, reset on full lift).
+  let touchPhase: TouchPhase = { fingers: 0, multi: false };
+  let pinchDist: number | null = null;
+  let lastTouchX: number | null = null;
+  const handleTouch = (kind: 'start' | 'move' | 'end', event: TouchEvent): void => {
+    const next = touchReadout(touchPhase, kind, event.touches.length);
+    touchPhase = next.phase;
+    // Re-anchor the pinch baseline whenever the touch set changes (any
+    // start/end): an added or lifted finger must never zoom against a stale
+    // distance (the article re-inits on touchstart; nulling on both events
+    // also covers lifts and 3+-finger resumes).
+    if (kind === 'start' || kind === 'end') pinchDist = null;
+    if (kind !== 'end' && event.touches.length >= 2) {
+      const [a, b] = pointers(event, el);
+      const dist = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (pinchDist !== null && pinchDist > 0 && dist > 0 && currentWindow !== null && spec !== null) {
+        const midPx = (a[0] + b[0]) / 2;
+        const anchor = tsAtX(midPx) ?? (currentWindow.from + currentWindow.to) / 2;
+        // Spread (dist grows) → factor > 1 → zoom in; zoomAt clamps 2 h–1 yr.
+        applyWin(zoomAt(currentWindow, config.window(spec).domain, anchor, dist / pinchDist));
+      }
+      pinchDist = dist;
+      lastTouchX = null;
+      return; // two or more fingers down: readout frozen (touchReadout 'freeze')
+    }
+    if (next.action === 'freeze') return; // still down: rule stays put
+    if (next.action !== 'pin') setRule(null); // lifted: the rule is down-only
+    if (next.action === 'keep') {
+      lastTouchX = null;
+      return; // single-finger lift: readout persists
+    }
+    if (next.action === 'reset') {
+      lastTouchX = null;
+      pointerSink(null);
+      return;
+    }
+    // 'pin': single finger — scrub the window and pin the readout at the touch.
+    const px = pointers(event, el)[0][0];
+    if (kind === 'move' && lastTouchX !== null && currentWindow !== null && spec !== null) {
+      const dx = px - lastTouchX;
+      if (dx !== 0) {
+        applyWin(
+          panBy(
+            currentWindow,
+            config.window(spec).domain,
+            panMsFor(dx, chartWidth(), spanOf(currentWindow))
+          )
+        );
+      }
+    }
+    lastTouchX = px;
+    setRule(px);
+    pointerSink(tsAtX(px));
+  };
+  const onTouchStart = (event: TouchEvent): void => {
+    // Cancel the touch at the source (the multitouch article's "bad™"
+    // lesson): no emulated mousemove/click, no long-press callout on tick
+    // labels, no double-tap page zoom — replaces the recentTouch() clock.
+    event.preventDefault();
+    handleTouch('start', event);
+  };
+  const onTouchMove = (event: TouchEvent): void => {
+    // Chart gestures consume the touch — keep the page from scrolling or
+    // pinch-zooming underneath (the removed zrender listeners did this).
+    event.preventDefault();
+    handleTouch('move', event);
+  };
+  const onTouchEnd = (event: TouchEvent): void => handleTouch('end', event);
+
+  el.addEventListener('mousedown', onMouseDown);
+  const docWin = el.ownerDocument.defaultView;
+  docWin?.addEventListener('mouseup', onMouseUp);
+  docWin?.addEventListener('mousemove', onDragMove);
+  el.addEventListener('mousemove', onMouseMove);
+  el.addEventListener('mouseleave', onMouseLeave);
+  // Non-passive so the preventDefaults take: touchstart's suppresses the
+  // browser's emulated mouse events (above); touchmove's blocks any residual
+  // page scroll while a gesture is in flight.
+  el.addEventListener('touchstart', onTouchStart, { passive: false, capture: true });
+  el.addEventListener('touchmove', onTouchMove, { passive: false, capture: true });
+  el.addEventListener('touchend', onTouchEnd, { passive: true, capture: true });
+  el.addEventListener('touchcancel', onTouchEnd, { passive: true, capture: true });
+
+  return {
+    setSpec(next) {
+      spec = next;
+      currentWindow = config.window(next).visible;
+      draw();
+      if (currentPx !== null) setRule(currentPx); // data reloaded under a held pointer
+    },
+    applyWindow: applyWin,
+    animateTo(win, durationMs = FOCUS_DURATION_MS) {
+      cancelTransition();
+      cancelTransition = startTransition(
+        transitionClock,
+        currentWindow ?? win,
+        win,
+        (frame) => {
+          currentWindow = frame;
+          draw();
+          sink(frame);
+        },
+        durationMs
+      );
+    },
+    onDataZoom(handler) {
+      sink = handler;
+    },
+    onPointerMove(handler) {
+      pointerSink = handler;
+    },
+    setLoadingWindow(win) {
+      loadingWin = win;
+      positionSpinner();
+    },
+    pixelToTs(px) {
+      return tsAtX(px);
+    },
+    width() {
+      return chartWidth();
+    },
+    resize() {
+      setRule(null); // px anchors break across a resize; the readout re-syncs on move
+      draw();
+    },
+    dispose() {
+      cancelTransition();
+      el.removeEventListener('wheel', onUserInput, { capture: true });
+      el.removeEventListener('pointerdown', onUserInput, { capture: true });
+      el.removeEventListener('touchstart', onUserInput, { capture: true });
+      el.removeEventListener('mousedown', onMouseDown);
+      docWin?.removeEventListener('mouseup', onMouseUp);
+      docWin?.removeEventListener('mousemove', onDragMove);
+      el.removeEventListener('mousemove', onMouseMove);
+      el.removeEventListener('mouseleave', onMouseLeave);
+      el.removeEventListener('touchstart', onTouchStart, { capture: true });
+      el.removeEventListener('touchmove', onTouchMove, { capture: true });
+      el.removeEventListener('touchend', onTouchEnd, { capture: true });
+      el.removeEventListener('touchcancel', onTouchEnd, { capture: true });
+      rule.remove();
+      for (const dot of dots) dot.remove();
+      spinner.remove();
+      config.teardown?.();
+    },
+  };
+}
+
