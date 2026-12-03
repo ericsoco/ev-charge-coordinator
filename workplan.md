@@ -112,7 +112,8 @@
 ## P2 — graphical UX (active plan)
 
 > Status: **steps 1–5 complete (steps 1–4 on 2026-11-11, step 5 on 2026-11-13);
-> step 5b (session charging spans, decided 2026-11-13) next.**
+> step 5b complete (session charging spans, 2026-12-02). Next: step 6
+> (system monitor + weather bar).**
 > Design basis:
 > [requirements.md](./docs/requirements.md) 2026.Nov.07 entry, [design.md](./docs/design.md)
 > §3.9/§7 seams + §8, [charts-research.md](./docs/charts-research.md). Same discipline as
@@ -202,9 +203,11 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
    - Copy: charging-vs-plugged-in distinction on whatever surface step 5's
      selector/readout provides (the hover tooltip is gone — readout row is
      sample-value only; refine at implementation).
-   - Open micro-decisions at implementation: per-interval energy source
-     (`ev_samples` SoC delta × pack kWh vs extended aggregates); how an
-     unclosed charging interval clamps (unplug / now).
+   - Micro-decisions resolved at implementation (2026-12-02): per-interval
+     energy = monotonic delta of `ev_samples.charge_energy_added_kwh` over
+     the span's samples — the same method as session `energyKwh`, so spans
+     sum consistently with the total; an unclosed interval clamps to the
+     session edge (unplug / read-time now — the band's own edge rule).
    - Not adopted: Option C's rename/hatch affordances as its own workstream
      (cheap add-on later if the tint alone under-delivers).
    - Ordering: depends only on step 2 (API) + step 4 (chart) + the landed
@@ -658,6 +661,49 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 ## Log
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
+
+### 2026-12-02 (10) — P2 step 5b: session charging spans inside the band (branch `p2/step5b-charging-spans`)
+
+Implements the 2026-11-13 Option-B decision. Spans are derived at read
+time — no migration (events + ev_samples already carry everything):
+
+- **API** — `SessionSummary.charging: ChargingSpan[]` (`startTsMs`,
+  `endTsMs`, `energyKwh: number | null`); new pure `src/api/charging.ts`
+  (event pairing + interval energy). Pairing: an unclosed start clamps to
+  the session edge (unplug / read-time now — clock threaded from the
+  server's injected `nowMs` so tests pin it), orphan stop ignored,
+  duplicate start keeps the first, zero-length dropped. Energy = monotonic
+  `charge_energy_added_kwh` delta over inclusive span samples — the same
+  method as session `energyKwh`, so spans sum consistently with the total
+  (resolves the decision's two open micro-decisions). Events are never
+  pruned → spans always derivable; samples are → energy `null` past
+  `retentionDays` (the optional field exists for exactly that). Samples
+  queried only when a span exists (+2 queries/session row worst case,
+  same accepted N+1 style as `socEdge`).
+- **Chart** — `BsocSpec.bands` entries carry `charging` (mapped from the
+  server-clamped API values; the client does no clamping); new
+  `SESSION_TINT_INNER` (`rgba(76,110,245,0.22)` over the outer `0.10`)
+  rendered as `.band-inner` rects in their own group so they stack above
+  the outer tint and below the series lines; band rects now classed
+  `.band-outer` / `.band-inner`. Zero-charge sessions render exactly as
+  before (outer tint only).
+- **Readout copy** — `sessionReadout` meta gains the charging-vs-plugged-in
+  segment after `stopped:`: `charged <duration>` summed across spans
+  (`formatChargingDuration`: `45 m` / `3 h` / `1 h 05 m`), with `(+X.X kWh)`
+  partial span energy when the session total is still null (open
+  sessions), `plugged in, not charging` for a zero-charge plug-in, and no
+  claim at all when events are missing but session energy exists (daemon
+  gap). Per-interval energy is API-only in v1 — there is no tooltip
+  surface left to show it on.
+- Tests: new `tests/api/charging.test.ts` (pairing edge cases, inclusive
+  interval-energy boundaries, meter-reset safety), server fixtures
+  (charging events + energy samples; injected-clock clamp assertion),
+  selector copy matrix + duration units, spec band mapping, view inner
+  geometry/nesting. Gate green: root **1193 passed / 2 skipped**, web
+  **170/170**, svelte-check 0/0. Headless-Chrome harness re-run: **14/14**
+  with the extended scene check (2 inner spans, correct fill, nested
+  inside their outer bands).
+- `docs/TODO.md` untouched (user's).
 
 ### 2026-12-01 (9) — Then chart: ×3 preload, earlier triggers, loading spinner (branch `feat/web-then-preload-spinner`)
 
