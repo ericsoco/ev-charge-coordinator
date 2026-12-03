@@ -4,6 +4,7 @@ import { MIN_SPAN_MS, type TimeWindow } from '../src/pages/bsocChart';
 import {
   easeInOutCubic,
   easedWindow,
+  formatChargingDuration,
   formatLocalDateTime,
   formatSessionEnd,
   formatStopReason,
@@ -38,6 +39,7 @@ function session(overrides: Partial<SessionSummary> = {}): SessionSummary {
     targetChangeReason: null,
     stopReason: 'target_reached',
     energyKwh: 12.5,
+    charging: [{ startTsMs: PLUG, endTsMs: UNPLUG, energyKwh: 12.5 }],
     energyPercent: 18,
     efficiency: 0.87,
     evSocStartPercent: 54,
@@ -85,13 +87,22 @@ describe('date formatting', () => {
     expect(formatStopReason('target_reached')).toBe('target reached');
     expect(formatStopReason('battery_buffer')).toBe('battery buffer');
   });
+
+  it('formatChargingDuration floors to human minutes', () => {
+    expect(formatChargingDuration(45 * MINUTE)).toBe('45 m');
+    expect(formatChargingDuration(3 * HOUR)).toBe('3 h');
+    expect(formatChargingDuration(65 * MINUTE)).toBe('1 h 05 m');
+    expect(formatChargingDuration(30_000)).toBe('0 m');
+  });
 });
 
 describe('sessionReadout', () => {
   it('re-homes the removed tooltip content for a closed session', () => {
     const r = sessionReadout(session());
     expect(r.timeLabel).toBe('2026-11-10 14:03 → 17:00');
-    expect(r.metaLabel).toBe('target 60% · stopped: target reached · 12.5 kWh');
+    expect(r.metaLabel).toBe(
+      'target 60% · stopped: target reached · charged 2 h 57 m · 12.5 kWh'
+    );
     expect(r.evLabel).toBe('54.0% → 62.0%');
     expect(r.homeLabel).toBe('71.0% → 58.0%');
   });
@@ -101,11 +112,37 @@ describe('sessionReadout', () => {
     expect(r.metaLabel).toContain('target 60 → 62%');
   });
 
-  it('omits missing meta parts entirely', () => {
+  it('shows only the charging segment when the other meta parts are missing', () => {
     const r = sessionReadout(
       session({ targetPercent: null, stopReason: null, energyKwh: null })
     );
-    expect(r.metaLabel).toBe('');
+    // energyKwh null + a known span energy → duration + partial sum.
+    expect(r.metaLabel).toBe('charged 2 h 57 m (+12.5 kWh)');
+  });
+
+  it('flags a zero-charge plug-in as plugged in, not charging', () => {
+    const r = sessionReadout(session({ charging: [], energyKwh: 0 }));
+    expect(r.metaLabel).toBe(
+      'target 60% · stopped: target reached · plugged in, not charging · 0.0 kWh'
+    );
+  });
+
+  it('makes no charging claim when events are missing but energy exists', () => {
+    const r = sessionReadout(session({ charging: [] }));
+    expect(r.metaLabel).toBe('target 60% · stopped: target reached · 12.5 kWh');
+  });
+
+  it('surfaces the partial span energy for an open session', () => {
+    const r = sessionReadout(
+      session({
+        open: true,
+        unplugTsMs: null,
+        stopReason: null,
+        energyKwh: null,
+        charging: [{ startTsMs: PLUG, endTsMs: PLUG + 38 * MINUTE, energyKwh: 2.1 }],
+      })
+    );
+    expect(r.metaLabel).toBe('target 60% · charged 38 m (+2.1 kWh)');
   });
 
   it('open session reads → now 🔄 and falls back to live SoC values', () => {

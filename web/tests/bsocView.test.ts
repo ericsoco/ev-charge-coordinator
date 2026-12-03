@@ -14,6 +14,7 @@ import {
   HOME_COLOR,
   SESSION_LINE_COLOR,
   SESSION_TINT,
+  SESSION_TINT_INNER,
   zoomAt,
   zoomFactorFor,
   type BsocData,
@@ -55,6 +56,7 @@ function session(overrides: Partial<SessionSummary> = {}): SessionSummary {
     targetChangeReason: null,
     stopReason: 'target_reached',
     energyKwh: 12.5,
+    charging: [],
     energyPercent: 18,
     efficiency: 0.87,
     evSocStartPercent: 54,
@@ -107,7 +109,7 @@ describe('d3 chart view (ChartHandle)', () => {
     expect(paths[3].getAttribute('d')).toContain('M'); // session edge line
 
     // Session band carries the exported tint.
-    expect(svg!.querySelector('g rect')?.getAttribute('fill')).toBe(SESSION_TINT);
+    expect(svg!.querySelector('.band-outer')?.getAttribute('fill')).toBe(SESSION_TINT);
 
     // x calendar ticks = the spec's baked tick set (all inside the window).
     const xGroup = [...svg!.querySelectorAll('g')].find((g) =>
@@ -281,7 +283,33 @@ describe('d3 chart view (ChartHandle)', () => {
     const wideDomain: TimeWindow = { from: T0, to: T0 + 30 * DAY };
     view.setSpec(buildBsocSpec(data([session()]), wide, wideDomain, NOW, WIDTH));
     expect(el.querySelector(`path[stroke="${SESSION_LINE_COLOR}"]`)?.getAttribute('d')).toBe('');
-    expect(el.querySelector('g rect')).not.toBeNull();
+    expect(el.querySelector('.band-outer')).not.toBeNull();
+    view.dispose();
+    el.remove();
+  });
+
+  it('layers charging spans as inner tints inside the session band', () => {
+    const el = mount();
+    const view = createChart(el, () => {});
+    const span = { startTsMs: T0 + 15 * HOUR, endTsMs: T0 + 16 * HOUR, energyKwh: 3.2 };
+    view.setSpec(buildBsocSpec(data([session({ charging: [span] })]), BOUNDS, BOUNDS, NOW, WIDTH));
+    const inner = [...el.querySelectorAll('.band-inner')];
+    expect(inner).toHaveLength(1);
+    expect(inner[0]!.getAttribute('fill')).toBe(SESSION_TINT_INNER);
+    // Strictly nested inside the outer band (same y/height — a true overlay).
+    const outer = el.querySelector('.band-outer')!;
+    const outerX = Number(outer.getAttribute('x'));
+    const outerW = Number(outer.getAttribute('width'));
+    const innerX = Number(inner[0]!.getAttribute('x'));
+    const innerW = Number(inner[0]!.getAttribute('width'));
+    expect(innerX).toBeGreaterThanOrEqual(outerX);
+    expect(innerX + innerW).toBeLessThanOrEqual(outerX + outerW);
+    expect(innerW).toBeGreaterThan(0);
+    expect(inner[0]!.getAttribute('y')).toBe(outer.getAttribute('y'));
+    expect(inner[0]!.getAttribute('height')).toBe(outer.getAttribute('height'));
+    // Zero-charge session: no inner rects.
+    view.setSpec(buildBsocSpec(data([session()]), BOUNDS, BOUNDS, NOW, WIDTH));
+    expect(el.querySelectorAll('.band-inner')).toHaveLength(0);
     view.dispose();
     el.remove();
   });

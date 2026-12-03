@@ -52,10 +52,23 @@ export function formatStopReason(reason: 'target_reached' | 'battery_buffer'): s
   return reason === 'target_reached' ? 'target reached' : 'battery buffer';
 }
 
+/**
+ * Charging duration for the readout meta (step 5b): floored to minutes —
+ * `45 m`, `3 h`, `1 h 05 m` (hours drop a zero minute count; sub-minute → `0 m`).
+ */
+export function formatChargingDuration(ms: number): string {
+  const totalMinutes = Math.max(0, Math.floor(ms / 60_000));
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours === 0) return `${minutes} m`;
+  if (minutes === 0) return `${hours} h`;
+  return `${hours} h ${String(minutes).padStart(2, '0')} m`;
+}
+
 export interface SessionReadout {
   /** `2026-11-12 16:51 → 18:01`, open: `2026-11-12 16:51 → now 🔄`. */
   timeLabel: string;
-  /** `target 60 → 62% · stopped: target reached · 6.3 kWh`; '' when nothing applies. */
+  /** `target 60 → 62% · stopped: target reached · charged 3 h · 6.3 kWh`; always at least the charging segment. */
   metaLabel: string;
   /** `32.0% → 42.0%` (vehicle); open end falls back to `live` when given. */
   evLabel: string;
@@ -86,6 +99,27 @@ export function sessionReadout(
     );
   }
   if (session.stopReason !== null) meta.push(`stopped: ${formatStopReason(session.stopReason)}`);
+  // Charging-vs-plugged-in distinction (step 5b): spans are events-derived.
+  // No spans + real session energy means events said nothing — make no claim.
+  if (session.charging.length > 0) {
+    const spanMs = session.charging.reduce(
+      (total, span) => total + Math.max(0, span.endTsMs - span.startTsMs),
+      0
+    );
+    const duration = `charged ${formatChargingDuration(spanMs)}`;
+    const spanEnergy = session.charging.reduce<number | null>(
+      (sum, span) => (span.energyKwh === null ? sum : (sum ?? 0) + span.energyKwh),
+      null
+    );
+    // Open sessions have no session total yet — surface the partial sum.
+    meta.push(
+      session.energyKwh === null && spanEnergy !== null
+        ? `${duration} (+${spanEnergy.toFixed(1)} kWh)`
+        : duration
+    );
+  } else if (session.energyKwh === null || session.energyKwh === 0) {
+    meta.push('plugged in, not charging');
+  }
   if (session.energyKwh !== null) meta.push(`${session.energyKwh.toFixed(1)} kWh`);
   const evEnd = session.unplugTsMs === null ? (live?.evSoc ?? null) : session.evSocEndPercent;
   const homeEnd =

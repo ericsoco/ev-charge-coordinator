@@ -44,6 +44,7 @@ const CLOSED: SessionSummary = {
   targetChangeReason: null,
   stopReason: 'target_reached',
   energyKwh: 6.3,
+  charging: [{ startTsMs: PLUG7, endTsMs: UNPLUG7, energyKwh: 6.3 }],
   energyPercent: 10,
   efficiency: 0.87,
   evSocStartPercent: 32,
@@ -64,6 +65,7 @@ const OPEN: SessionSummary = {
   targetChangeReason: null,
   stopReason: null,
   energyKwh: null,
+  charging: [{ startTsMs: PLUG8, endTsMs: PLUG8 + 40 * 60_000, energyKwh: null }],
   energyPercent: null,
   efficiency: null,
   evSocStartPercent: 21,
@@ -200,7 +202,9 @@ describe('Then sessions selector', () => {
     await renderThen();
     fireEvent.click(optionButton('2026-11-12 16:51'));
     await waitFor(() => expect(screen.getByText('2026-11-12 16:51 → 19:51')).toBeTruthy());
-    expect(screen.getByText('target 42% · stopped: target reached · 6.3 kWh')).toBeTruthy();
+    expect(
+      screen.getByText('target 42% · stopped: target reached · charged 3 h · 6.3 kWh')
+    ).toBeTruthy();
     expect(screen.getByText('🚗: 32.0% → 42.0%')).toBeTruthy();
     expect(screen.getByText('🏠: 71.0% → 65.0%')).toBeTruthy();
   });

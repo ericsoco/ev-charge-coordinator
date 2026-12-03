@@ -23,6 +23,7 @@ import {
   SESSION_EDGE_MAX_SPAN_MS,
   SESSION_LINE_COLOR,
   SESSION_TINT,
+  SESSION_TINT_INNER,
   sessionEdgesVisible,
   sessionsInWindow,
   spanOf,
@@ -71,6 +72,7 @@ function session(overrides: Partial<SessionSummary> = {}): SessionSummary {
     targetChangeReason: null,
     stopReason: 'target_reached',
     energyKwh: 12.5,
+    charging: [],
     energyPercent: 18,
     efficiency: 0.87,
     evSocStartPercent: 54,
@@ -622,6 +624,7 @@ describe('buildBsocSpec (renderer-neutral scene, requirements 2b)', () => {
       home: HOME_COLOR,
       sessionLine: SESSION_LINE_COLOR,
       sessionTint: SESSION_TINT,
+      sessionTintInner: SESSION_TINT_INNER,
     });
     expect(s.window).toEqual({ visible: BOUNDS, domain: DOMAIN });
   });
@@ -677,8 +680,23 @@ describe('buildBsocSpec (renderer-neutral scene, requirements 2b)', () => {
     expect(s.edgeLines).toEqual([T0 + 14 * HOUR, T0 + 17 * HOUR, T0 + 19 * HOUR]);
     // Bands: closed session spans plug→unplug; open session runs to now.
     expect(s.bands).toEqual([
-      { from: T0 + 14 * HOUR, to: T0 + 17 * HOUR },
-      { from: T0 + 19 * HOUR, to: NOW },
+      { from: T0 + 14 * HOUR, to: T0 + 17 * HOUR, charging: [] },
+      { from: T0 + 19 * HOUR, to: NOW, charging: [] },
+    ]);
+  });
+
+  it('carries charging spans into the band', () => {
+    const s = spec([
+      session({
+        charging: [{ startTsMs: T0 + 15 * HOUR, endTsMs: T0 + 16 * HOUR, energyKwh: 3.2 }],
+      }),
+    ]);
+    expect(s.bands).toEqual([
+      {
+        from: T0 + 14 * HOUR,
+        to: T0 + 17 * HOUR,
+        charging: [{ from: T0 + 15 * HOUR, to: T0 + 16 * HOUR }],
+      },
     ]);
   });
 
@@ -694,7 +712,9 @@ describe('buildBsocSpec (renderer-neutral scene, requirements 2b)', () => {
     const wide: TimeWindow = { from: T0, to: T0 + 8 * DAY };
     const s = buildBsocSpec(data([session()]), wide, wideDomain, NOW, WIDTH);
     expect(s.edgeLines).toEqual([]);
-    expect(s.bands).toEqual([{ from: T0 + 14 * HOUR, to: T0 + 17 * HOUR }]);
+    expect(s.bands).toEqual([
+      { from: T0 + 14 * HOUR, to: T0 + 17 * HOUR, charging: [] },
+    ]);
   });
 
   it('keeps session edge lines at a visible span of exactly one week', () => {
@@ -726,6 +746,7 @@ describe('buildBsocSpec (renderer-neutral scene, requirements 2b)', () => {
       home: HOME_COLOR,
       sessionLine: SESSION_LINE_COLOR,
       sessionTint: SESSION_TINT,
+      sessionTintInner: SESSION_TINT_INNER,
     });
   });
 });
