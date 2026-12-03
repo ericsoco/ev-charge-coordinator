@@ -113,8 +113,8 @@
 
 > Status: **steps 1–5 complete (steps 1–4 on 2026-11-11, step 5 on 2026-11-13);
 > step 5b complete (session charging spans, 2026-12-02). Step 6 in progress —
-> sub-step plan recorded below (6a → 6b → 6c); 6a (system monitor chart)
-> next to land.**
+> sub-step plan recorded below (6a → 6b → 6c); 6a (system monitor chart +
+> linked zoom) landed 2026-12-02, next: 6b (weather history path).**
 > Design basis:
 > [requirements.md](./docs/requirements.md) 2026.Nov.07 entry, [design.md](./docs/design.md)
 > §3.9/§7 seams + §8, [charts-research.md](./docs/charts-research.md). Same discipline as
@@ -298,9 +298,12 @@ persistence is a fast-follow).
   entirely (bipolar dynamic domain vs fixed 0–100 ladder). Only tick helpers
   are shared.
 
-**Small additions to the shipped view** (not duplication): `setCursorTs(tsMs
-| null)` on `ChartHandle` so a linked sibling can drive its cursor; the
-internal pointer handler reports up *and* sets the same internal state.
+**Linked cursor without touching the shipped view** (resolved at 6a
+implementation): no `setCursorTs` after all — the shared `hoverTs` state
+carries the linked cursor to BOTH readouts, while each chart keeps its own
+pointer-driven down-only rule + intersection markers (the shipped
+semantics; `bsocChartView.ts` ends up completely untouched). Cross-chart
+rule mirroring is a fast-follow if wanted.
 
 #### Sub-step 6a — System monitor chart core (branch `p2/step6a-system-monitor`)
 
@@ -323,7 +326,8 @@ internal pointer handler reports up *and* sets the same internal state.
   paths with `defined()` null-breaking (fill-opacity ≈0.35 + 1.5 px
   top-edge stroke), per-series cursor **intersection markers** at the value
   point, kWh y labels, testable classes (`area-*`, `zero-line`). Same
-  `MARGIN`, same `ChartHandle` (+ `setCursorTs` on both views).
+  `MARGIN` as the BSoC view; own `SysChartHandle` (same shape —
+  `bsocChartView` untouched, see the cursor note above).
 - **Page** (`Then.svelte`): markup order per requirements — BSoC chart →
   readout → selector → session-readout → **sys chart + sync toggle + sys
   readout**. Shared window/cursor while linked; `applyWindow` fan-out with
@@ -409,8 +413,8 @@ final Log entry.
   `past_days` tail covers it (6b).
 - Toggle UX: compact checkbox row directly above the sys chart ("Sync zoom
   with BSoC", checked by default); colors are one-constant tweaks. Weather
-  bar lives on the **sys chart only**; the BSoC chart is untouched apart
-  from `setCursorTs`.
+  bar lives on the **sys chart only**; the BSoC chart is completely
+  untouched.
 
 ### Fast-follows (queued, not started)
 
@@ -844,6 +848,53 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 ## Log
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
+
+### 2026-12-02 (11) — P2 step 6a: system monitor chart + linked zoom (branch `p2/step6a-system-monitor`)
+
+First of the three step-6 sub-steps (plan above). A second D3 chart sits
+below the sessions selector: four kWh area series (solar + grid export
+above the centered zero line, grid import + home load below), fed by the
+integrate metrics that were already shipped server-side.
+
+- **Spec** (`web/src/pages/sysChart.ts`, pure): symmetric bipolar domain
+  (±max over SHOWN series, d3-scale `nice`, empty → ±1 fallback), shared
+  calendar x ticks (`xTicksMs`/`formatXTick` reused from `bsocChart.ts`),
+  gap breaks at the EV line's 2.5 × bucket ratio, adaptive `formatKwh`
+  (`0.05` / `1.2` / `12`), `sysReadoutAt` + `newestSysTs` mirroring the
+  BSoC readout helpers.
+- **View** (`web/src/pages/sysChartView.ts`): the `bsocChartView` shell
+  duplicated per the plan's DRY section (shipped view stays stable; the
+  scenes diverge structurally) + bipolar y scale, zero line, `d3-shape`
+  area/edge paths with null-breaking, four cursor markers, kWh y labels.
+  `MARGIN` identical to the BSoC view so both x-scales pixel-align; clip
+  ids use a separate `evcc-sys-plot-` prefix (unique across views).
+- **Page** (`Then.svelte`): second `createApiLoader` (independent
+  refresh/failure; the window rides shared while linked), lifecycle +
+  spinner effects mirroring the BSoC chart's, sys legend reusing the
+  `.readout` classes with per-series `☀️ ⬆️ ⬇️ 🏠` toggles, and the
+  **sync-zoom toggle** (default linked): gestures fan out both ways with
+  equality guards on each sink (no loops), unlink is a flag flip only
+  (no snap), re-link snaps the sys chart to the BSoC window (BSoC never
+  moves). Session focus eases both charts through the existing
+  animateTo → sink path.
+- **Deviation from the recorded plan**: no `setCursorTs` on the shipped
+  view — the shared `hoverTs` state drives BOTH readouts (the linked
+  "legend at the cursor" requirement), while each chart keeps its own
+  pointer-driven down-only rule + markers. `bsocChartView.ts` is
+  completely untouched; cross-chart rule mirroring is a fast-follow. The
+  plan section above is amended accordingly.
+- Tests: `sysChart.test.ts` (8), `sysChartView.test.ts` (6),
+  `then.test.ts` +5 (its view mocks now capture the page-registered sinks
+  so tests can drive view events; linked fan-out, unlink no-op, re-link
+  snap, cursor sharing, series toggle). Gate green: root **1193 passed /
+  2 skipped**, web **189/189** (+19), svelte-check 0/0.
+- Headless harness extended: **17/17** — second chart (4 areas + zero
+  line + kWh legend + toggle), a wheel on either chart moves BOTH x-tick
+  sets in lockstep, hovering the BSoC chart drives both legend timestamps,
+  tab round-trip now remounts 2 svgs / 10 overlays.
+- Next: sub-step **6b** (weather history data path: migration 007 + store
+  + Open-Meteo backfill + `GET /api/weather`), then **6c** (weather bar
+  overlay).
 
 ### 2026-12-02 (10) — P2 step 5b: session charging spans inside the band (branch `p2/step5b-charging-spans`)
 
