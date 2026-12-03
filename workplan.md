@@ -112,8 +112,9 @@
 ## P2 — graphical UX (active plan)
 
 > Status: **steps 1–5 complete (steps 1–4 on 2026-11-11, step 5 on 2026-11-13);
-> step 5b complete (session charging spans, 2026-12-02). Next: step 6
-> (system monitor + weather bar).**
+> step 5b complete (session charging spans, 2026-12-02). Step 6 in progress —
+> sub-step plan recorded below (6a → 6b → 6c); 6a (system monitor chart)
+> next to land.**
 > Design basis:
 > [requirements.md](./docs/requirements.md) 2026.Nov.07 entry, [design.md](./docs/design.md)
 > §3.9/§7 seams + §8, [charts-research.md](./docs/charts-research.md). Same discipline as
@@ -228,6 +229,188 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
 9. **Live validation + docs** — cross-device QA (portrait/landscape/desktop,
    gestures), load/interaction perf budget (requirements 1b priorities), README
    "Graphical UX" section, closing Log entry.
+
+### Step 6 execution plan (recorded 2026-12-02; sub-steps 6a → 6b → 6c)
+
+Full plan for step 6 (system monitor + weather bar), recorded before
+execution so the later sub-steps can be picked up cold. One branch per
+sub-step (each independently landable); `npm run check` before every commit;
+a dated Log entry per sub-step. No new npm dependencies; `docs/TODO.md`
+untouched.
+
+#### What recon found already in place
+
+- **Server-side kWh integration is done**: `SERIES_METRICS` has
+  `grid_import`, `grid_export`, `solar`, `home_load` as `integrate` metrics
+  (trapezoid over the W columns, sign-split/clamped) with tests
+  (`tests/api/series.test.ts`) and the `docs/api.md` metric table.
+- **Weather store is forecast-only**: `weather_forecasts` = 3-day vintages
+  (`shortwave_radiation`, `temperature_2m` — no `weather_code`/`is_day`),
+  fetched by `src/daemon/WeatherSampler.ts`. History is a new fetch path
+  (already flagged under Risks).
+- **Chart interaction machinery**: `ChartHandle` (window/pointer/spinner
+  seam), the pure math module (`bsocChart.ts`: `clampWindow`, `zoomAt`,
+  `classifyWheel`, `needsRefetch`, `fetchWindowFor`, `xTicksMs`,
+  `formatXTick`…), page-agnostic `createApiLoader`, per-series readout
+  toggles, cursor rule + intersection dots in `bsocChartView.ts`.
+- Migrations `001`–`006` exist → the weather-history table takes `007`
+  (allocated at merge time per AGENTS).
+
+#### Interaction decision (user, 2026-12-02) — "sync zoom" toggle, default LINKED
+
+| State | Behavior |
+|---|---|
+| **Linked (default)** | One shared window + one shared cursor. A gesture on **either** chart drives both; one vertical cursor drives both charts' rules/markers and both legends; one prefetch refreshes everything; session-focus `animateTo` eases both charts. |
+| **Toggle → unlinked** | **No snap** — neither chart's pan/zoom changes at the moment of unlinking. From the next interaction on, each chart has its own window, own cursor, own prefetch loop, own legend cursor. |
+| **Toggle → linked (re-link)** | The **system monitor snaps to the session chart's current pan+zoom** (the BSoC/sessions chart is the reference and never moves as a result of toggling). Shared cursor/prefetch resume. |
+
+Implementation shape: `linked = $state(true)`; two window vars kept equal
+while linked; re-link does `sysWin = bsocWin` + `sysView.applyWindow(bsocWin)`;
+unlink is a flag flip only. **Loop guards**: view→page→other-view dispatches
+compare windows for equality before re-dispatching (both directions). Toggle
+state resets to *linked* on tab remount (accepted; `localStorage`
+persistence is a fast-follow).
+
+#### DRY vs duplicate (user's explicit question)
+
+**Shared (no duplication):**
+
+- Pure window/gesture/bucket math + tick derivation from `bsocChart.ts` —
+  the system spec imports it as-is. No rename/move: the file is already the
+  designated pure chart-math module (cosmetic rename = fast-follow).
+- Page infrastructure: `createApiLoader`, `fetchSeries`, refresh debounce +
+  preload-window logic, readout markup/CSS classes (same Svelte file),
+  spinner plumbing.
+- `MARGIN` values must be **identical** in both views so the two SVGs'
+  x-scales pixel-align (linked cursor alignment depends on it).
+
+**Duplicated with justification:**
+
+- **The view shell** (`sysChartView.ts`, ~350–400 lines copied from
+  `bsocChartView.ts`): SVG scaffold, clip, x-axis, pointer/wheel/pinch
+  handling, cursor rule, resize/dispose/spinner. Justification: the shipped
+  view is stable (harness 14/14); a generic multi-scene refactor would put
+  working code at risk for uncertain payoff, and the scenes structurally
+  diverge (bipolar areas + weather overlay vs bands/gap-lines/sessions).
+  Consolidating the shells is an explicit fast-follow if maintenance pain
+  appears.
+- **Spec modules stay separate** (`buildSysSpec`): different y-model
+  entirely (bipolar dynamic domain vs fixed 0–100 ladder). Only tick helpers
+  are shared.
+
+**Small additions to the shipped view** (not duplication): `setCursorTs(tsMs
+| null)` on `ChartHandle` so a linked sibling can drive its cursor; the
+internal pointer handler reports up *and* sets the same internal state.
+
+#### Sub-step 6a — System monitor chart core (branch `p2/step6a-system-monitor`)
+
+- **Data & loader**: new `loadSys(win, bucketMs)` fetching the 4 integrate
+  metrics → `SysData = { gridImport, gridExport, solar, homeLoad, bounds }`.
+  **Two loaders, one page**: existing bsoc loader untouched + a second
+  `createApiLoader` for sys (toggling unlink never re-plumbs loader state;
+  each chart refreshes/fails independently). Page skeleton stays gated on
+  the bsoc loader; sys chart shows its own "Loading…" hint; sys refresh
+  failures surface in the existing `warn` line.
+- **Spec** (new `web/src/pages/sysChart.ts`, pure): `SysSpec` with
+  `window/domain`, shared `xTicks`, bipolar `yTicks`, symmetric nice
+  `yDomain` (±max over **shown** series via `scaleLinear().nice()`, empty →
+  small fallback), four null-broken point arrays, `shown` visibility map,
+  colors. `formatKwh(v)` adaptive precision (`0.05` / `1.2` / `12`) —
+  unit-tested. Gap semantics: break the series where consecutive samples
+  exceed the same bucket-ratio gap the EV line uses.
+- **View** (new `web/src/pages/sysChartView.ts`): copied shell (§DRY) + new
+  scene — bipolar y scale, **zero line** (1 px), 4 `d3-shape` `area()`
+  paths with `defined()` null-breaking (fill-opacity ≈0.35 + 1.5 px
+  top-edge stroke), per-series cursor **intersection markers** at the value
+  point, kWh y labels, testable classes (`area-*`, `zero-line`). Same
+  `MARGIN`, same `ChartHandle` (+ `setCursorTs` on both views).
+- **Page** (`Then.svelte`): markup order per requirements — BSoC chart →
+  readout → selector → session-readout → **sys chart + sync toggle + sys
+  readout**. Shared window/cursor while linked; `applyWindow` fan-out with
+  equality guards; session focus animates both; debounced `rebuildSpec` for
+  both. Sys legend reuses `.readout`/`.readout-item` classes:
+  `☀️ solar · ⬆ export · ⬇ import · 🏠 home` values at cursor (new
+  `sysReadoutAt()` mirroring `readoutAt`, newest-sample fallback) +
+  per-series toggles. Proposed colors (tweakable): solar `#f59e0b`, grid
+  export `#2f9e44`, grid import `#e03131`, home load `#868e96`, zero line
+  `#9aa0a6`.
+- **Tests**: new `web/tests/sysChart.test.ts` (domain/ticks/null-break/
+  visibility/empty/formatKwh) and `web/tests/sysChartView.test.ts`
+  (area geometry above/below zero, zero line, markers, cursor rule,
+  resize/dispose — mirroring `bsocView.test.ts`); `then.test.ts` gains a
+  `vi.mock('../src/pages/sysChartView')` hoisted-handle twin + tests for
+  linked fan-out, re-link snap, unlink no-op, sys readout at cursor, series
+  toggles. Harness: second chart mounts, areas + zero line, one wheel moves
+  both windows, cursor x aligns.
+- Gate → commit `feat(web): system monitor chart with linked zoom` → Log.
+
+#### Sub-step 6b — Weather history data path, no UI (branch `p2/step6b-weather-history`)
+
+1. Migration `007-weather-history.ts` + `schema.ts` manifest entry (the
+   open-time schema guard requires it):
+   `weather_history(site_id, hour_ts_ms, weather_code, is_day,
+   irradiance_wm2, fetched_ts_ms, UNIQUE(site_id, hour_ts_ms))` — plain
+   hourly history, **not** vintages (past hours are final; upsert-idempotent).
+2. `WeatherHistoryStore.ts` + row types: `upsertHours()` + `readRange(from, to)`.
+3. Fetcher `src/daemon/WeatherHistory.ts` (reuses `createOpenMeteoClient`
+   retry policy): **recent tail** (last ~14 days) from the forecast API with
+   `past_days=14&hourly=weather_code,is_day,shortwave_radiation` (archive
+   latency can blank yesterday); **older** from the archive API in monthly
+   chunks back to `now − 1 yr` (chart domain max). Idempotent upserts;
+   no-home-location → skip with one-time notice (same as `WeatherSampler`).
+4. Daemon task beside the weather sampler in `runDaemon.ts`: start + every
+   24 h (fixed constant — no new config knob; backfill is cheap/idempotent).
+5. `GET /api/weather?from&to` → `{ hours: [{ tsMs, weatherCode, isDay,
+   irradianceWm2 }] }` (native hourly, no bucketing), 400 on bad params,
+   span cap; `server.ts` route; `docs/api.md` section.
+6. Tests: store (upsert idempotence, range read, unique), fetcher (mocked
+   client: URL params, mapping, nulls, chunking), `server.test.ts`
+   (shape/auth/400s); schema-pin auto-covers via the manifest.
+
+Gate → commit `feat(api): weather history fetch + GET /api/weather` → Log.
+
+#### Sub-step 6c — Weather bar overlay (branch `p2/step6c-weather-bar`)
+
+- **Fetch/gating**: weather loads only while `spanOf(sysWin) ≤ 7 d`,
+  padded to day boundaries with a light coverage check (refetch only when
+  the visible window escapes the loaded weather bounds — plain `$state` +
+  debounced effect, no third loader).
+- **Spec**: `buildSysSpec` gains `weather?: { hours: [...] }` +
+  `weatherVisible: boolean` (span gate) — pure, testable.
+- **View**: reserved **24 px strip** at the plot top (inside the clip,
+  above where areas can reach — the "buffer" from the requirements);
+  **gradient** = one `<rect>` per hour (fill = irradiance → dark→light ramp,
+  `fill-opacity: 0.6`); **icons** via new pure
+  `web/src/pages/weatherIcons.ts` — `wmoIcon(code, isDay)` full WMO table
+  with day/night variants → emoji (zero deps, matches readout style);
+  **thinning** `strideHours = max(1, ceil(minSpacingPx / hourWidth))`
+  (never denser than 1/hour, evenly dropped as zoom widens); **fade** =
+  class toggle + `transition: opacity .5s` in `app.css` (Svelte can't style
+  view-created DOM — spinner precedent).
+- **Tests**: `weatherIcons` table-driven; spec gate + stride inputs; view
+  rect/icon counts + hidden class >7 d; `then.test` fetch-trigger (≤7 d
+  fetches, >7 d doesn't); harness scene check (strip + icons at ≤1 week,
+  hidden beyond).
+
+Gate → commit `feat(web): weather bar overlay on the system monitor` →
+final Log entry.
+
+#### Step-6 risks / open items
+
+- **Bucket-dependent magnitudes**: values are kWh *per bucket* (bucket
+  grows with zoom) — inherent to the requirement; the nice bipolar domain
+  adapts, legend reads `kWh`.
+- **Linked fan-out loops**: equality guards both directions, explicitly tested.
+- **Request volume while linked**: 6 series + sessions per refresh on
+  loopback — fine locally.
+- **`Then.svelte` growth** (586 → ~750 lines): acceptable; extracting page
+  logic is a fast-follow if it hurts.
+- **Archive API latency** for the most recent days — the forecast-API
+  `past_days` tail covers it (6b).
+- Toggle UX: compact checkbox row directly above the sys chart ("Sync zoom
+  with BSoC", checked by default); colors are one-constant tweaks. Weather
+  bar lives on the **sys chart only**; the BSoC chart is untouched apart
+  from `setCursorTs`.
 
 ### Fast-follows (queued, not started)
 
