@@ -344,6 +344,22 @@ describe('System monitor', () => {
     expect(screen.getByText('🏠: 42 kWh')).toBeTruthy();
   });
 
+  it('stacks the sys legend: ts row above, one item per row, no separators', async () => {
+    await renderThen();
+    await waitFor(() => expect(sysChart.setSpec).toHaveBeenCalled());
+    const legend = document.querySelector('.sys-readout') as HTMLElement;
+    expect(legend).not.toBeNull();
+    // Direct children: the timestamp row first, then one toggle button per item.
+    const kids = Array.from(legend.children);
+    expect(kids[0]?.classList.contains('readout-ts')).toBe(true);
+    expect(kids.filter((el) => el.classList.contains('readout-item'))).toHaveLength(4);
+    expect(legend.querySelectorAll('button.readout-item')).toHaveLength(4);
+    expect(legend.querySelector('.readout-sep')).toBeNull();
+    // The BSoC readout keeps its inline separators (only the sys legend stacks).
+    const bsocLegend = document.querySelector('.readout:not(.sys-readout)') as HTMLElement;
+    expect(bsocLegend.querySelector('.readout-sep')).not.toBeNull();
+  });
+
   it('a sys-chart zoom fans out to the BSoC view while linked', async () => {
     await renderThen();
     await waitFor(() => expect(sysChart.setSpec).toHaveBeenCalled());

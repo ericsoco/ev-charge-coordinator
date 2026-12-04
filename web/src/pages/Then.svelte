@@ -729,7 +729,6 @@
             <span class="swatch" style:background-color={SOLAR_COLOR}></span>
             <span>☀️: {sysReadout.solarLabel}</span>
           </button>
-          <span class="readout-sep" aria-hidden="true">|</span>
           <button
             type="button"
             class="readout-item"
@@ -741,7 +740,6 @@
             <span class="swatch" style:background-color={GRID_EXPORT_COLOR}></span>
             <span>⬆️: {sysReadout.gridExportLabel}</span>
           </button>
-          <span class="readout-sep" aria-hidden="true">|</span>
           <button
             type="button"
             class="readout-item"
@@ -753,7 +751,6 @@
             <span class="swatch" style:background-color={GRID_IMPORT_COLOR}></span>
             <span>⬇️: {sysReadout.gridImportLabel}</span>
           </button>
-          <span class="readout-sep" aria-hidden="true">|</span>
           <button
             type="button"
             class="readout-item"
@@ -832,6 +829,13 @@
     gap: var(--evcc-space-3, 16px);
     font-size: 0.95rem;
     font-variant-numeric: tabular-nums;
+  }
+
+  /* System-chart legend: timestamp row above, one item per line (no separators). */
+  .sys-readout {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--evcc-space-1, 4px);
   }
 
   .readout-ts {
