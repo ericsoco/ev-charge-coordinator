@@ -6,7 +6,7 @@
  * and x-tick derivation stay shared in bsocChart.ts.
  */
 import { scaleLinear } from 'd3-scale';
-import type { SeriesResult } from '../../../src/api/types';
+import type { SeriesResult, WeatherHour } from '../../../src/api/types';
 import {
   EV_GAP_RATIO,
   formatReadoutTs,
@@ -51,6 +51,9 @@ export const GRID_EXPORT_COLOR = '#2f9e44';
 export const GRID_IMPORT_COLOR = '#e03131';
 export const HOME_LOAD_COLOR = '#868e96';
 export const ZERO_LINE_COLOR = '#9aa0a6';
+
+/** The weather bar shows only at this span or narrower (one week). */
+export const WEATHER_MAX_SPAN_MS = 7 * 86_400_000;
 
 /** `[epochMs, value]` — reuses the BSoC point tuple (same /api/series shape). */
 export type SysPoint = BsocPoint;
@@ -110,6 +113,12 @@ export interface SysSpec {
   yDomain: { min: number; max: number };
   series: Record<SysSeriesKey, Array<SysPoint | null>>;
   shown: SysVisibility;
+  /**
+   * Weather bar data: hours already filtered to the visible window plus
+   * the one-week visibility gate (the view fades on the flag). null =
+   * nothing fetched yet.
+   */
+  weather: { hours: WeatherHour[]; visible: boolean } | null;
   colors: {
     solar: string;
     gridExport: string;
@@ -124,7 +133,8 @@ export function buildSysSpec(
   visible: TimeWindow,
   domain: TimeWindow,
   widthPx: number,
-  shown: SysVisibility = ALL_SYS_SHOWN
+  shown: SysVisibility = ALL_SYS_SHOWN,
+  weather?: { hours: WeatherHour[]; visible: boolean } | null
 ): SysSpec {
   const series = {} as Record<SysSeriesKey, Array<SysPoint | null>>;
   let maxAbs = 0;
@@ -144,6 +154,13 @@ export function buildSysSpec(
     yDomain,
     series,
     shown,
+    weather:
+      weather == null
+        ? null
+        : {
+            hours: weather.hours.filter((h) => h.tsMs >= visible.from && h.tsMs <= visible.to),
+            visible: weather.visible,
+          },
     colors: {
       solar: SOLAR_COLOR,
       gridExport: GRID_EXPORT_COLOR,
