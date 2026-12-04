@@ -35,6 +35,9 @@ CHART/APP REFINEMENTS
     Smaller bundle size, more control, less API + bundle bloat?
 [X] display window should extend beyond screen edges (prob one full viewport to left and right? or even more, maybe all loaded content?) for better visual continuity; currently e.g. the EV BSOC path is truncated at screen edges when the next measured point is at all off-screen.
 [X] two-finger pinch-zoom increments are too small on desktop + trackpad, too large on mobile (is it a viewport size issue?)
+[X] Use the icons from https://github.com/erikflowers/weather-icons instead of emoji
+
+[ ] when rotating small viewport to landscape, move the navbar to the left side
 [ ] take a careful look at the chart, some charging sessions appear strange.
     e.g. Nov 23-27: marked as a session, but no actual charging during the time (darker band).
         however, the BSoC increases during this time...what happened here?
@@ -48,15 +51,37 @@ CHART/APP REFINEMENTS
     -- check this on desktop also before changing
 [ ] system chart fixes
     [ ] x-axis + legend is below scrollable area on ipad chrome devtools emulator -- i can't see it?
-    [ ] legend spills off right edge of viewport
-    [ ] seeing "0.00 kWh", "0.01 kWh" -- just takes up horizontal space...
-    [ ] Sync zoom toggle
-        [ ] Animate system chart to new position when toggling on
-        [ ] Style as a (mobile-style) toggle instead of checkbox
+    [X] legend spills off right edge of viewport
+    [X] seeing "0.00 kWh", "0.01 kWh" -- just takes up horizontal space...
+    [X] Sync zoom toggle
+        [X] Animate system chart to new position when toggling on
+        [X] Style as a (mobile-style) toggle instead of checkbox
     [ ] Refine colors / styling on system chart
-    [ ] everything is rendering above the centerline, not both above+below
+[ ] everything is rendering above the centerline, not both above+below
+    data:
+        * 🔋⬆️ energy stored in battery (⬆️ INTO SYSTEM; 👍 positive)
+        * 🪫⬇️ energy discharged from battery (⬇️ OUT OF SYSTEM; neutral)
+        * 🏠➡️🏭 energy exported to grid (⬇️ OUT OF SYSTEM; 👍 positive)
+        * 🏭➡️🏠 energy imported from grid (⬆️ INTO SYSTEM; 👎 negative)
+        * 🏠⚡️ energy used by house (⬇️ OUT OF SYSTEM; 👎 negative)
+        * ☀️⚡️ solar energy produced (⬆️ INTO SYSTEM; 👍 positive -- closely related to energy stored?)
+    do we want above to be INTO the system, or POSITIVE connotation?
+    do we want below to be OUT OF the system, or NEGATIVE connotation?
+    FranklinWH app displays Discharged/Imported above, and Charged/Exported below.
+        This is confusing, since extra energy (charged, exported) is mostly below, but solar produced is above;
+        used energy (discharged, imported, home) is above, but solar produced is above.
+    I think we want to keep it a clean divide between into / out of system:
+    above: INTO SYSTEM
+        * solar energy produced
+        * energy stored in battery
+        * energy imported from grid
+    below: OUT OF SYSTEM
+        * energy discharged from battery
+        * energy exported to grid
+        * energy used by home
 [ ] Need to design Then page container, to make information hierarchy clearer
 [ ] can't scroll entire page when over chart, and charts take up a lot of real estate
+[ ] when scrolling while zoomed out, the weather icons flicker over the irradiance backgrounds
 [ ] Session selector refinements
     [ ] Add amount charged (% BSoC? kWh? both are shown beneath selector)
     [ ] Omit short sessions?
@@ -65,8 +90,7 @@ CHART/APP REFINEMENTS
         - instead of HH:mm, it's just <(H)H>a/p
     [ ] Clean up SessionReadout (below selector, for selected session) --
         it has a lot of content, and the display is cluttered.
-[ ] Is our app fecthing directly from OpenMeteo? If so, why not cache historical weather data instead,
-    and just fetch from our own backend?
+
 
 
 SCALING
