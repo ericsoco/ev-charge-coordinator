@@ -159,6 +159,19 @@ beforeEach(() => {
   sessionsTotal = 2;
   fetchMock = vi.fn().mockImplementation((url: string) => {
     if (url.startsWith('/api/series')) return Promise.resolve(ok(series()));
+    if (url.startsWith('/api/weather')) {
+      const now = Date.now();
+      return Promise.resolve(
+        ok({
+          hours: Array.from({ length: 48 }, (_, i) => ({
+            tsMs: now - (48 - i) * HOUR,
+            weatherCode: i % 2 === 0 ? 0 : 61,
+            isDay: 1,
+            irradianceWm2: 400,
+          })),
+        })
+      );
+    }
     if (url.startsWith('/api/sessions')) {
       const offset = Number(new URLSearchParams(url.split('?')[1]).get('offset') ?? '0');
       return Promise.resolve(
@@ -385,5 +398,30 @@ describe('System monitor', () => {
       expect(last.series.solar).toEqual([]);
       expect(last.shown.solar).toBe(false);
     });
+  });
+
+  it('fetches weather only at sub-week spans, refetching when coverage escapes', async () => {
+    await renderThen();
+    const weatherCalls = () =>
+      fetchMock.mock.calls
+        .map((call) => String(call[0]))
+        .filter((url) => url.startsWith('/api/weather'));
+    await waitFor(() => expect(weatherCalls()).toHaveLength(1));
+    const first = new URLSearchParams(weatherCalls()[0].split('?')[1]);
+    const firstSpan = Number(first.get('to')) - Number(first.get('from'));
+    expect(firstSpan).toBeGreaterThan(24 * HOUR); // padded ±1 day
+    expect(firstSpan).toBeLessThanOrEqual(9 * 24 * HOUR);
+
+    // Past the gate: no further request once the debounce window passes.
+    sysChart.dataZoom!({ from: Date.now() - 30 * 24 * HOUR, to: Date.now() });
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    expect(weatherCalls()).toHaveLength(1);
+
+    // Back inside the gate but outside the loaded coverage: refetch.
+    sysChart.dataZoom!({
+      from: Date.now() - 200 * 24 * HOUR,
+      to: Date.now() - 197 * 24 * HOUR,
+    });
+    await waitFor(() => expect(weatherCalls()).toHaveLength(2));
   });
 });

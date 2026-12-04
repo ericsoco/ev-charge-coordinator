@@ -17,6 +17,8 @@ import type {
   SeriesResult,
   SessionSummary,
   SessionsResponse,
+  WeatherHour,
+  WeatherResponse,
 } from '../../../src/api/types';
 
 export type {
@@ -28,6 +30,8 @@ export type {
   SeriesResult,
   SessionSummary,
   SessionsResponse,
+  WeatherHour,
+  WeatherResponse,
 };
 
 const TOKEN_KEY = 'evcc.apiToken';
@@ -103,4 +107,13 @@ export async function fetchSeries(
 export async function fetchSessions(limit: number, offset: number): Promise<SessionsResponse> {
   const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   return apiGet<SessionsResponse>(`/api/sessions?${query}`);
+}
+
+/** GET /api/weather hourly history for [fromMs, toMs] (epoch ms). */
+export async function fetchWeather(fromMs: number, toMs: number): Promise<WeatherResponse> {
+  const query = new URLSearchParams({
+    from: String(Math.round(fromMs)),
+    to: String(Math.round(toMs)),
+  });
+  return apiGet<WeatherResponse>(`/api/weather?${query}`);
 }
