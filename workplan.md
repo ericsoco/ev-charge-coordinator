@@ -853,6 +853,40 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-12-04 (18) — sys chart legend rework (branch `feat/web-sys-legend-stack`)
+
+Four legend changes (system-chart fixes items), one commit each:
+
+- **Stack**: `.sys-readout` is now a timestamp row above one item per
+  line; `|` separators dropped for this legend only (BSoC + session
+  readouts unchanged).
+- **Irradiance item** (fifth row): `☀️⬇️ ${val} W/m²` — the weather hour
+  covering the readout timestamp (hour rows sampled at-or-before at hour
+  resolution; a row covers `[ts, ts + 1 h)`), whole W/m². Em-dash when no
+  hour covers the timestamp (weather loads only at narrow spans) or the
+  hour has no value. Pure: `SysReadout.irradianceLabel` +
+  `sysReadoutAt(data, ts, weatherHours?)`; `sampleAtOrBefore` is now
+  generic so it can carry `WeatherHour` rows. The row is a non-toggle
+  span (no chart series) with an empty swatch placeholder to keep rows
+  aligned.
+- **Icons**: solar `☀️🔋`, export `⚡️⬆️`, import `⚡️⬇️`, home `🏠⚡️`
+  (irradiance keeps `☀️⬇️`).
+- **kWh values**: `formatKwhReadout` truncates toward zero at hundredths
+  and drops trailing zeroes (`0.004` → `0`, `0.019` → `0.01`, `0.10` →
+  `0.1`, `12.345` → `12.34`, `12` → `12`), quantized to millionths so
+  float noise cannot eat a real hundredth (`0.29` stays `0.29`).
+  `kwhAtOrBefore` consumes it; the y-axis `formatKwh` is unchanged.
+- Tests: web 199 → 205 (legend layout structure, irradiance incl. the
+  em-dash fallback, icon strings, truncation matrix end-to-end — the
+  then.test stub now serves per-metric series values and hour-aligned
+  weather rows). Gate green: root **1203 passed / 2 skipped**, web
+  **205/205**, svelte-check 0/0.
+- PR [#119](https://github.com/ericsoco/ev-charge-coordinator/pull/119)
+  issued, user-reviewed — the review note picked up (irradiance label now
+  spaces the value from its unit: `412 W/m²`) — and landed to `main` same
+  day, rebased over #117/#118 (this entry renumbered to (18) for their
+  (16)/(17)).
+
 ### 2026-12-04 (17) — Weather bar: month-wide visibility gate + coverage-only refetch (branch `feat/web-weather-month-domain`)
 
 `docs/TODO.md` item 1: the bar now stays visible (and fetches) for chart
