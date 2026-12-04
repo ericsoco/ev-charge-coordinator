@@ -2,7 +2,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Then from '../src/pages/Then.svelte';
 import { session } from '../src/lib/apiSession.svelte';
-import type { SeriesResult, SessionSummary, WeatherHour } from '../../src/api/types';
+import type {
+  SeriesMetricName,
+  SeriesResult,
+  SessionSummary,
+  WeatherHour,
+} from '../../src/api/types';
 
 // The view is mocked so selection wiring (animateTo focus window) is
 // observable and the test doesn't depend on jsdom layout. Everything below
@@ -115,17 +120,31 @@ const OPEN: SessionSummary = {
   owners: [],
 };
 
-function series(): SeriesResult {
+/**
+ * Per-metric sample values. The SoC metrics keep the percent fixtures; the
+ * sys metrics carry decimals that pin the readout's truncation end-to-end
+ * (32.004 → 32 kWh, 42.345 → 42.34 kWh, 0.019 → 0.01 kWh, 0.1 → 0.1 kWh,
+ * -0.004 → 0 kWh, -12.345 → -12.34 kWh).
+ */
+const SYS_VALUES: Partial<Record<SeriesMetricName, [number, number]>> = {
+  solar: [32.004, 42.345],
+  grid_export: [0.019, 0.1],
+  grid_import: [-1.2, -0.004],
+  home_load: [-2.4, -12.345],
+};
+
+function series(metric: SeriesMetricName = 'ev_soc'): SeriesResult {
+  const [first, last] = SYS_VALUES[metric] ?? [32, 42];
   return {
-    metric: 'ev_soc',
+    metric,
     unit: 'percent',
     aggregation: 'avg',
     from: PLUG7 - HOUR,
     to: PLUG8 + HOUR,
     bucketMs: 5 * MINUTE,
     points: [
-      [PLUG7 - HOUR, 32],
-      [PLUG8 + HOUR, 42],
+      [PLUG7 - HOUR, first],
+      [PLUG8 + HOUR, last],
     ],
   };
 }
@@ -168,7 +187,10 @@ beforeEach(() => {
   sessionsServed = [OPEN, CLOSED];
   sessionsTotal = 2;
   fetchMock = vi.fn().mockImplementation((url: string) => {
-    if (url.startsWith('/api/series')) return Promise.resolve(ok(series()));
+    if (url.startsWith('/api/series')) {
+      const metric = new URLSearchParams(url.split('?')[1]).get('metric') ?? 'ev_soc';
+      return Promise.resolve(ok(series(metric as SeriesMetricName)));
+    }
     if (url.startsWith('/api/weather')) {
       return Promise.resolve(ok({ hours: WEATHER_HOURS }));
     }
@@ -336,10 +358,12 @@ describe('System monitor', () => {
     expect(screen.getByText('Sync zoom with BSoC')).toBeTruthy();
     expect(screen.queryByText('Loading energy flows…')).toBeNull();
     // Newest sample across the stub series lands on all four readout items.
-    expect(screen.getByText('☀️🔋: 42 kWh')).toBeTruthy();
-    expect(screen.getByText('⚡️⬆️: 42 kWh')).toBeTruthy();
-    expect(screen.getByText('⚡️⬇️: 42 kWh')).toBeTruthy();
-    expect(screen.getByText('🏠⚡️: 42 kWh')).toBeTruthy();
+    // Newest sample across the stub series lands on all four readout items,
+    // truncated to hundredths (42.345 → 42.34, 0.1 → 0.1, -0.004 → 0, -12.345 → -12.34).
+    expect(screen.getByText('☀️🔋: 42.34 kWh')).toBeTruthy();
+    expect(screen.getByText('⚡️⬆️: 0.1 kWh')).toBeTruthy();
+    expect(screen.getByText('⚡️⬇️: 0 kWh')).toBeTruthy();
+    expect(screen.getByText('🏠⚡️: -12.34 kWh')).toBeTruthy();
     // Irradiance row: the weather hour covering the newest sample (Nov 13 10:30).
     await waitFor(() => expect(screen.getByText('☀️⬇️ 250W/m²')).toBeTruthy());
   });
@@ -405,11 +429,13 @@ describe('System monitor', () => {
     await waitFor(() => expect(chart.pointerMove).toBeTruthy());
     chart.pointerMove!(PLUG7 - HOUR);
     await waitFor(() => expect(screen.getByText('🚗: 32.0%')).toBeTruthy());
+    // Oldest sample: 32.004 → 32, 0.019 → 0.01 (truncation, not rounding).
     expect(screen.getByText('☀️🔋: 32 kWh')).toBeTruthy();
+    expect(screen.getByText('⚡️⬆️: 0.01 kWh')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('checkbox')); // unlink
     sysChart.pointerMove!(PLUG8 + HOUR);
-    await waitFor(() => expect(screen.getByText('☀️🔋: 42 kWh')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('☀️🔋: 42.34 kWh')).toBeTruthy());
     // The BSoC readout kept its own cursor across the sys move.
     expect(screen.getByText('🚗: 32.0%')).toBeTruthy();
   });
@@ -417,7 +443,7 @@ describe('System monitor', () => {
   it('toggling a sys series empties it in the spec', async () => {
     await renderThen();
     await waitFor(() => expect(sysChart.setSpec).toHaveBeenCalled());
-    fireEvent.click(screen.getByLabelText('Toggle solar series, currently 42 kWh'));
+    fireEvent.click(screen.getByLabelText('Toggle solar series, currently 42.34 kWh'));
     await waitFor(() => {
       const last = sysChart.setSpec.mock.calls.at(-1)?.[0] as {
         series: { solar: unknown[] };
