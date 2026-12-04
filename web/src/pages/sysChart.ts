@@ -55,6 +55,9 @@ export const ZERO_LINE_COLOR = '#9aa0a6';
 /** The weather bar shows only at this span or narrower (one week). */
 export const WEATHER_MAX_SPAN_MS = 7 * 86_400_000;
 
+/** One hour in ms — the weather rows' native resolution. */
+export const HOUR_MS = 3_600_000;
+
 /** `[epochMs, value]` — reuses the BSoC point tuple (same /api/series shape). */
 export type SysPoint = BsocPoint;
 
@@ -158,7 +161,11 @@ export function buildSysSpec(
       weather == null
         ? null
         : {
-            hours: weather.hours.filter((h) => h.tsMs >= visible.from && h.tsMs <= visible.to),
+            // ±1 h so the hour straddling each edge still paints (the
+            // plot clip cuts the overflow); beyond-window rows stay out.
+            hours: weather.hours.filter(
+              (h) => h.tsMs >= visible.from - HOUR_MS && h.tsMs <= visible.to + HOUR_MS
+            ),
             visible: weather.visible,
           },
     colors: {
