@@ -853,6 +853,35 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-12-04 (19) — weather icon contrast (branch `fix/web-weather-icon-contrast`)
+
+User report: the weather-bar glyphs rendered in a dark stroke (theme
+on-surface) on a dark irradiance background. Fix: each glyph now carries a
+white/black fill chosen for contrast — white on darker backgrounds, black on
+lighter ones.
+
+- **Ink rule** (`web/src/pages/weatherIcons.ts`, pure): `iconColor(wm2)` —
+  max-contrast white/black against the hour's *rendered* background, the
+  `irradianceColor` ramp fill at its 60% opacity composited over the theme
+  surface. Because the composite differs per color scheme (Noph
+  `--np-color-surface` = `light-dark(#f7fafe, #0b0f12)`; the ink flips near
+  **60 W/m²** under the light scheme but near **650 W/m²** under dark), each
+  scheme's ink is computed against its own composite and both ride one CSS
+  `light-dark(#light, #dark)` value the browser resolves at paint time — no
+  runtime scheme probing, no staleness on a theme flip. The surface values
+  are pinned from noph-ui's defaultTheme (sync comment in the source).
+- **Gap hours** (null irradiance) return null → no fill override: the glyph
+  sits on the bare surface, where the CSS `fill: currentColor` fallback (kept
+  in `app.css`) is the theme-correct ink. Inline `style="fill: …"` overrides
+  that fallback for glyphs over ramp fills (`sysChartView.ts` sets it on the
+  glyph datum alongside the font glyph).
+- Tests: web **211 → 216** — `iconColor` suite (4: gap null contract, the
+  per-scheme ink pins at 0/300/600/800 W/m², ramp clamping, single
+  white→black flip per scheme across 0–800 W/m²) + a render test pinning each
+  glyph's inline fill across gap/night/mid/full-sun hours (12 h window →
+  stride 1). Gate green: root **1203 passed / 2 skipped**, web **216/216**,
+  svelte-check 0/0.
+
 ### 2026-12-04 (18) — sys chart legend rework (branch `feat/web-sys-legend-stack`)
 
 Four legend changes (system-chart fixes items), one commit each:
