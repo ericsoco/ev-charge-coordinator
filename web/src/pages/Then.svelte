@@ -245,7 +245,7 @@
   let sysSpecKey = '';
   let sysRefreshTimer: ReturnType<typeof setTimeout> | null = null;
   let sysObserver: ResizeObserver | null = null;
-  /** Weather-bar history: fetched only at one-week spans or narrower. */
+  /** Weather-bar history: fetched only at one-month spans or narrower. */
   let weatherHours = $state<WeatherHour[] | null>(null);
   /** Loaded weather coverage — refetch only when the window escapes it. */
   let weatherBounds = $state<TimeWindow | null>(null);
@@ -484,7 +484,7 @@
   // EDGE_BUFFER_RATIO behavior as the series — debounced so gestures settle
   // first) and only then: the rows are native hourly, so a narrower view can
   // never need a finer fetch and must not re-fetch what a wider fetch already
-  // loaded. Past the one-week gate this stops requesting entirely and the bar
+  // loaded. Past the one-month gate this stops requesting entirely and the bar
   // fades via the spec's flag.
   // Called from every site that moves the sys window — `sysLastVisible`
   // is a plain binding, so an effect could not observe it.
@@ -498,6 +498,10 @@
       weatherTimer = null;
       const current = sysLastVisible;
       if (current === null || spanOf(current) > WEATHER_MAX_SPAN_MS) return;
+      // Re-check at fire time (same as the series loaders): a fetch that
+      // landed while this timer was pending may already cover the window.
+      const bounds = weatherBounds;
+      if (bounds !== null && !needsCoverageRefetch(current, bounds, domain)) return;
       void loadWeather(current);
     }, REFRESH_DEBOUNCE_MS);
   }

@@ -135,8 +135,8 @@ describe('buildSysSpec', () => {
     expect(spec.xTicks.length).toBeGreaterThan(0);
   });
 
-  it('gates the weather bar at a one-week span and filters hours to the window', () => {
-    expect(WEATHER_MAX_SPAN_MS).toBe(7 * 24 * 60 * 60 * 1000);
+  it('gates the weather bar at a one-month span and filters hours to the window', () => {
+    expect(WEATHER_MAX_SPAN_MS).toBe(30 * 24 * 60 * 60 * 1000);
     const hours = [
       { tsMs: T0 - HOUR, weatherCode: 1, isDay: 1, irradianceWm2: 10 }, // straddles the left edge
       { tsMs: T0 + HOUR, weatherCode: 0, isDay: 1, irradianceWm2: 100 },

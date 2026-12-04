@@ -65,6 +65,8 @@ vi.mock('../src/pages/sysChartView', () => ({
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+/** The weather-bar visibility gate: one month of visible data. */
+const MONTH = 30 * 24 * HOUR;
 
 /** Local-time fixtures (matching the API's label format) — TZ-independent. */
 const PLUG7 = new Date(2026, 10, 12, 16, 51).getTime();
@@ -400,33 +402,54 @@ describe('System monitor', () => {
     });
   });
 
-  it('fetches weather only at sub-week spans, refetching when coverage escapes', async () => {
+  it('fetches weather at month-or-narrower spans, refetching only when coverage escapes', async () => {
     await renderThen();
     const weatherCalls = () =>
       fetchMock.mock.calls
         .map((call) => String(call[0]))
         .filter((url) => url.startsWith('/api/weather'));
+    /** The bar's visibility flag off the last applied sys spec; null = not built. */
+    const lastWeather = (): { visible: boolean } | null => {
+      const spec = sysChart.setSpec.mock.calls.at(-1)?.[0] as
+        | { weather: { visible: boolean } | null }
+        | undefined;
+      return spec?.weather ?? null;
+    };
     await waitFor(() => expect(weatherCalls()).toHaveLength(1));
     const first = new URLSearchParams(weatherCalls()[0].split('?')[1]);
     const firstSpan = Number(first.get('to')) - Number(first.get('from'));
     expect(firstSpan).toBe(72 * HOUR); // chart-parity preload: 3× the visible span
+    await waitFor(() => expect(lastWeather()).not.toBeNull()); // fetch landed
 
-    // Past the gate: no further request once the debounce window passes.
-    sysChart.dataZoom!({ from: Date.now() - 30 * 24 * HOUR, to: Date.now() });
+    // Just over the one-month gate: no request once the debounce window passes,
+    // and the spec flag drops so the view fades the bar out.
+    let now = Date.now();
+    sysChart.dataZoom!({ from: now - (MONTH + 1), to: now });
     await new Promise((resolve) => setTimeout(resolve, 450));
     expect(weatherCalls()).toHaveLength(1);
+    await waitFor(() => expect(lastWeather()?.visible).toBe(false));
 
-    // Inside the loaded runway: a sub-week pan does not refetch — the
-    // chart's EDGE_BUFFER_RATIO buffer (half the span of slack left).
-    sysChart.dataZoom!({ from: Date.now() - 30 * HOUR, to: Date.now() - 6 * HOUR });
+    // Just under the gate: the month-wide view fetches (visible ±100 %) and
+    // the bar stays visible.
+    now = Date.now();
+    sysChart.dataZoom!({ from: now - (MONTH - 1), to: now });
+    await waitFor(() => expect(weatherCalls()).toHaveLength(2));
+    const second = new URLSearchParams(weatherCalls()[1].split('?')[1]);
+    const secondSpan = Number(second.get('to')) - Number(second.get('from'));
+    expect(secondSpan).toBe(3 * (MONTH - 1));
+    await waitFor(() => expect(lastWeather()?.visible).toBe(true));
+
+    // Inside the loaded runway: a narrow pan does not refetch — the rows are
+    // native hourly, so no narrower view may re-fetch what the month-wide
+    // fetch already loaded (no over-fetching at narrow spans).
+    now = Date.now();
+    sysChart.dataZoom!({ from: now - 30 * HOUR, to: now - 6 * HOUR });
     await new Promise((resolve) => setTimeout(resolve, 450));
-    expect(weatherCalls()).toHaveLength(1);
+    expect(weatherCalls()).toHaveLength(2);
 
     // Back inside the gate but outside the loaded coverage: refetch.
-    sysChart.dataZoom!({
-      from: Date.now() - 200 * 24 * HOUR,
-      to: Date.now() - 197 * 24 * HOUR,
-    });
-    await waitFor(() => expect(weatherCalls()).toHaveLength(2));
+    now = Date.now();
+    sysChart.dataZoom!({ from: now - 200 * 24 * HOUR, to: now - 197 * 24 * HOUR });
+    await waitFor(() => expect(weatherCalls()).toHaveLength(3));
   });
 });

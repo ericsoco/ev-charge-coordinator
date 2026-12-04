@@ -51,7 +51,7 @@ body {
 }
 
 /* Weather bar (view-created DOM, like the spinner): fades across the
-   one-week visibility gate. */
+   one-month visibility gate. */
 .weather-bar {
   transition: opacity 0.5s ease;
 }

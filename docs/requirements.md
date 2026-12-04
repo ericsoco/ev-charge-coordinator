@@ -109,7 +109,7 @@ Spacing of the icons depends on the zoom, but never displays more than one icon
 per hour on the horizontal time axis. As the chart zooms out, drop icons evenly
 to avoid visual clutter and maintain even spacing.
 
-Display this weather bar only when zoomed in to where one week of data or less
+Display this weather bar only when zoomed in to where one month of data or less
 is visible on the chart. Fade the bar in/out over 0.5 seconds as needed when zooming.
 
 ### 2c. Messages

@@ -52,8 +52,8 @@ export const GRID_IMPORT_COLOR = '#e03131';
 export const HOME_LOAD_COLOR = '#868e96';
 export const ZERO_LINE_COLOR = '#9aa0a6';
 
-/** The weather bar shows only at this span or narrower (one week). */
-export const WEATHER_MAX_SPAN_MS = 7 * 86_400_000;
+/** The weather bar shows only at this span or narrower (one month). */
+export const WEATHER_MAX_SPAN_MS = 30 * 86_400_000;
 
 /** One hour in ms — the weather rows' native resolution. */
 export const HOUR_MS = 3_600_000;
@@ -118,7 +118,7 @@ export interface SysSpec {
   shown: SysVisibility;
   /**
    * Weather bar data: hours already filtered to the visible window plus
-   * the one-week visibility gate (the view fades on the flag). null =
+   * the one-month visibility gate (the view fades on the flag). null =
    * nothing fetched yet.
    */
   weather: { hours: WeatherHour[]; visible: boolean } | null;
