@@ -3,6 +3,7 @@ import type { SessionSummary } from '../../src/api/types';
 import { MIN_SPAN_MS, type TimeWindow } from '../src/pages/bsocChart';
 import {
   easeInOutCubic,
+  easeOutCubic,
   easedWindow,
   formatChargingDuration,
   formatLocalDateTime,
@@ -307,6 +308,61 @@ describe('startTransition', () => {
     startTransition(clock, from, to, (win) => applied.push(win), 0);
     expect(applied).toEqual([to]);
     expect(clock.pendingFrames()).toBe(0);
+  });
+});
+
+describe('startTransition easing and settling', () => {
+  const from = { from: 0, to: 1000 };
+  const to = { from: 8000, to: 12_000 };
+
+  it('eases with easeInOutCubic unless an easing is given (focus unchanged)', () => {
+    const clock = fakeClock();
+    const applied: TimeWindow[] = [];
+    startTransition(clock, from, to, (win) => applied.push(win), 500);
+    clock.tick(0);
+    clock.tick(250); // t = 0.5 → easeInOutCubic(0.5) = 0.5
+    expect(applied[1]).toEqual({ from: 4000, to: 6500 });
+  });
+
+  it('a custom ease drives the frames (easeOutCubic front-loads the motion)', () => {
+    const clock = fakeClock();
+    const applied: TimeWindow[] = [];
+    startTransition(clock, from, to, (win) => applied.push(win), 500, easeOutCubic);
+    clock.tick(0);
+    clock.tick(250); // t = 0.5 → easeOutCubic(0.5) = 0.875
+    expect(applied[1]).toEqual({ from: 7000, to: 10625 });
+    clock.tick(250); // t = 1 — lands on the target
+    expect(applied[applied.length - 1]).toEqual(to);
+    expect(clock.pendingFrames()).toBe(0);
+  });
+
+  it('onEnd settles only when the target lands', () => {
+    const clock = fakeClock();
+    let ends = 0;
+    startTransition(clock, from, to, () => {}, 500, easeOutCubic, () => ends++);
+    clock.tick(0);
+    clock.tick(250);
+    expect(ends).toBe(0);
+    clock.tick(250);
+    expect(ends).toBe(1);
+  });
+
+  it('onEnd settles exactly once when the transition is superseded (cancel)', () => {
+    const clock = fakeClock();
+    let ends = 0;
+    const cancel = startTransition(clock, from, to, () => {}, 500, easeOutCubic, () => ends++);
+    clock.tick(100);
+    cancel();
+    cancel();
+    clock.tick(1000);
+    expect(ends).toBe(1);
+  });
+
+  it('onEnd settles synchronously when reduced motion applies the target at once', () => {
+    const clock = fakeClock(true);
+    let ends = 0;
+    startTransition(clock, from, to, () => {}, 500, easeOutCubic, () => ends++);
+    expect(ends).toBe(1);
   });
 });
 

@@ -2,10 +2,11 @@
  * Pure logic for the Then tab's sessions selector (requirements 2026.Nov.07
  * §2b "Sessions history selector"): selector labels, the selected-session
  * readout (re-homes the removed hover-tooltip content), the focus window a
- * selection zooms to, the 1 s eased transition, session-catalog merging for
- * lazy pagination, and the menu-scroll "load more" rule. No DOM/ECharts
- * runtime here (only type + pure-module imports) — everything is unit-tested
- * in web/tests/sessionsSelector.test.ts.
+ * selection zooms to, the eased window transitions both charts share (1 s
+ * session focus, 0.5 s sync re-link), session-catalog merging for lazy
+ * pagination, and the menu-scroll "load more" rule. No DOM/ECharts runtime
+ * here (only type + pure-module imports) — everything is unit-tested in
+ * web/tests/sessionsSelector.test.ts.
  */
 import { clampWindow, formatBsocValue, MIN_SPAN_MS, type TimeWindow } from './bsocChart';
 import type { SessionSummary } from '../../../src/api/types';
@@ -14,6 +15,8 @@ import type { SessionSummary } from '../../../src/api/types';
 export const FOCUS_PAD_RATIO = 0.1;
 /** Focus transition duration (requirements 2b: "over a one-second eased transition"). */
 export const FOCUS_DURATION_MS = 1000;
+/** Sync re-link transition: the sys chart eases to the session chart's window. */
+export const SYNC_RELINK_DURATION_MS = 500;
 /** Distance from the menu's scroll end that triggers loading the next page. */
 export const LIST_END_THRESHOLD_PX = 48;
 /** Marker on open sessions' labels (decision D2). */
@@ -158,15 +161,28 @@ export function sessionFocusWindow(
 
 const clamp01 = (t: number): number => Math.min(1, Math.max(0, t));
 
+/** Easing curve over [0, 1] — progress in, eased progress out. */
+export type EaseFn = (t: number) => number;
+
 /** Ease-in-out cubic over [0, 1]: 0→0, 0.5→0.5, 1→1; slow at both ends. */
 export function easeInOutCubic(t: number): number {
   const x = clamp01(t);
   return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 }
 
+/** Ease-out cubic over [0, 1]: fast start, soft landing (the sync re-link curve). */
+export function easeOutCubic(t: number): number {
+  return 1 - Math.pow(1 - clamp01(t), 3);
+}
+
 /** Window at eased progress `t` between `from` and `to` (0 → from, 1 → to). */
-export function easedWindow(from: TimeWindow, to: TimeWindow, t: number): TimeWindow {
-  const e = easeInOutCubic(t);
+export function easedWindow(
+  from: TimeWindow,
+  to: TimeWindow,
+  t: number,
+  ease: EaseFn = easeInOutCubic
+): TimeWindow {
+  const e = ease(t);
   return {
     from: from.from + (to.from - from.from) * e,
     to: from.to + (to.to - from.to) * e,
@@ -185,16 +201,27 @@ export interface TransitionClock {
  * Drive `apply` through easedWindow(from, to, t) once per frame for
  * `durationMs`, then stop. Returns a cancel function (user interaction
  * supersedes). Reduced motion (or a zero duration) applies the target at once.
+ * `onEnd` settles exactly once — when the target lands or the transition is
+ * superseded (the returned cancel included).
  */
 export function startTransition(
   clock: TransitionClock,
   from: TimeWindow,
   to: TimeWindow,
   apply: (win: TimeWindow) => void,
-  durationMs: number = FOCUS_DURATION_MS
+  durationMs: number = FOCUS_DURATION_MS,
+  ease: EaseFn = easeInOutCubic,
+  onEnd?: () => void
 ): () => void {
+  let ended = false;
+  const end = (): void => {
+    if (ended) return;
+    ended = true;
+    onEnd?.();
+  };
   if (clock.reducedMotion() || durationMs <= 0) {
     apply(to);
+    end();
     return () => {};
   }
   let handle: number | null = null;
@@ -203,14 +230,20 @@ export function startTransition(
   const step = (): void => {
     if (cancelled) return;
     const t = clamp01((clock.now() - start) / durationMs);
-    apply(easedWindow(from, to, t));
-    handle = t < 1 ? clock.requestFrame(step) : null;
+    apply(easedWindow(from, to, t, ease));
+    if (t < 1) {
+      handle = clock.requestFrame(step);
+    } else {
+      handle = null;
+      end();
+    }
   };
   handle = clock.requestFrame(step);
   return () => {
     cancelled = true;
     if (handle !== null) clock.cancelFrame(handle);
     handle = null;
+    end();
   };
 }
 

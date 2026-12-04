@@ -22,8 +22,10 @@ import {
   type TouchPhase,
 } from './bsocChart';
 import {
+  easeInOutCubic,
   FOCUS_DURATION_MS,
   startTransition,
+  type EaseFn,
   type TransitionClock,
 } from './sessionsSelector';
 
@@ -54,10 +56,12 @@ export interface CoreChartHandle<TSpec> {
   /** Dispatch a programmatic zoom to `win` (fires the window-change handler). */
   applyWindow(win: TimeWindow): void;
   /**
-   * Ease the window to `win` over `durationMs` (default 1 s). Superseded by
-   * user interaction (wheel/pinch/drag) or a newer call.
+   * Ease the window to `win` over `durationMs` (default 1 s, `ease` default
+   * ease-in-out cubic). Superseded by user interaction (wheel/pinch/drag) or
+   * a newer call; `onEnd` settles exactly once — when the target lands or the
+   * transition is superseded.
    */
-  animateTo(win: TimeWindow, durationMs?: number): void;
+  animateTo(win: TimeWindow, durationMs?: number, ease?: EaseFn, onEnd?: () => void): void;
   /** Replace the window-change sink (the page rebinds across effect runs). */
   onDataZoom(handler: (win: TimeWindow) => void): void;
   /**
@@ -384,7 +388,7 @@ export function createChartViewCore<TSpec>(
       if (currentPx !== null) setRule(currentPx); // data reloaded under a held pointer
     },
     applyWindow: applyWin,
-    animateTo(win, durationMs = FOCUS_DURATION_MS) {
+    animateTo(win, durationMs = FOCUS_DURATION_MS, ease = easeInOutCubic, onEnd) {
       cancelTransition();
       cancelTransition = startTransition(
         transitionClock,
@@ -395,7 +399,9 @@ export function createChartViewCore<TSpec>(
           draw();
           sink(frame);
         },
-        durationMs
+        durationMs,
+        ease,
+        onEnd
       );
     },
     onDataZoom(handler) {
