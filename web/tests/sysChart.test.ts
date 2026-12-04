@@ -9,6 +9,7 @@ import { formatXTick, xTicksMs, type TimeWindow } from '../src/pages/bsocChart';
 import {
   buildSysSpec,
   formatKwh,
+  formatKwhReadout,
   newestSysTs,
   SOLAR_COLOR,
   sysReadoutAt,
@@ -54,6 +55,28 @@ describe('formatKwh', () => {
     expect(formatKwh(1.2)).toBe('1.2');
     expect(formatKwh(12)).toBe('12');
     expect(formatKwh(-42)).toBe('-42');
+  });
+});
+
+describe('formatKwhReadout', () => {
+  it('truncates to hundredths and drops trailing zeroes', () => {
+    expect(formatKwhReadout(0.004)).toBe('0');
+    expect(formatKwhReadout(0.019)).toBe('0.01');
+    expect(formatKwhReadout(0.1)).toBe('0.1');
+    expect(formatKwhReadout(12.345)).toBe('12.34');
+    expect(formatKwhReadout(12)).toBe('12');
+  });
+
+  it('keeps exact hundredths through float noise; truncates toward zero below it', () => {
+    // 0.29 × 100 lands at 28.999… in binary — must not eat the real hundredth.
+    expect(formatKwhReadout(0.29)).toBe('0.29');
+    expect(formatKwhReadout(2.35)).toBe('2.35');
+    // Negatives truncate toward zero (magnitude truncated, sign kept);
+    // sub-hundredths collapse to plain `0` (never `-0` or `-0.01`).
+    expect(formatKwhReadout(-0.019)).toBe('-0.01');
+    expect(formatKwhReadout(-1.2)).toBe('-1.2');
+    expect(formatKwhReadout(-0.004)).toBe('0');
+    expect(formatKwhReadout(0)).toBe('0');
   });
 });
 
@@ -196,7 +219,7 @@ describe('newestSysTs / sysReadoutAt', () => {
   it('renders values at the cursor with kWh units, — when absent', () => {
     const d = data();
     const at = sysReadoutAt(d, T0 + HOUR);
-    expect(at.solarLabel).toBe('3.0 kWh');
+    expect(at.solarLabel).toBe('3 kWh');
     expect(at.gridImportLabel).toBe('-1.2 kWh');
     expect(at.tsLabel).not.toBe('—');
     // Before the first sample: values — but the ts still formats.

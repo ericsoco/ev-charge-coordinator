@@ -74,6 +74,19 @@ export function formatKwh(value: number): string {
 }
 
 /**
+ * Readout kWh: truncate to hundredths (never round up — `0.019` shows `0.01`,
+ * `12.345` shows `12.34`) and drop trailing zeroes (`0.10` → `0.1`, `12` →
+ * `12`, `0.004` → `0`). Quantizing to millionths first keeps binary-float
+ * noise from eating a real hundredth (`0.29` stays `0.29`, not `0.28`).
+ * Values smaller than a hundredth collapse to plain `0` (never `-0`). The y
+ * axis keeps formatKwh's adaptive precision.
+ */
+export function formatKwhReadout(value: number): string {
+  const hundredths = Math.trunc(Math.round(value * 1e6) / 1e4);
+  return hundredths === 0 ? '0' : String(hundredths / 100);
+}
+
+/**
  * Null-broken points: a `null` sits wherever consecutive samples exceed the
  * shared gap threshold (2.5 × bucket — the EV line's ratio), so areas never
  * bridge a data hole.
@@ -204,7 +217,7 @@ export interface SysReadout {
 function kwhAtOrBefore(points: Array<[number, number]>, tsMs: number | null): string {
   if (tsMs === null) return '—';
   const value = sampleAtOrBefore(points, tsMs);
-  return value === null ? '—' : `${formatKwh(value)} kWh`;
+  return value === null ? '—' : `${formatKwhReadout(value)} kWh`;
 }
 
 /**
