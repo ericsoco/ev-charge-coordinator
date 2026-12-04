@@ -533,4 +533,30 @@ describe('System monitor', () => {
     sysChart.dataZoom!({ from: now - 200 * 24 * HOUR, to: now - 197 * 24 * HOUR });
     await waitFor(() => expect(weatherCalls()).toHaveLength(3));
   });
+
+  it('re-linking sync zoom rebuilds the sys spec at the target window', async () => {
+    await renderThen();
+    const toggle = screen.getByRole('checkbox') as HTMLInputElement;
+    fireEvent.click(toggle); // unlink — the sys chart keeps its own window
+    expect(toggle.checked).toBe(false);
+
+    const target = { from: Date.now() - 30 * HOUR, to: Date.now() - 6 * HOUR };
+    chart.dataZoom!(target); // move the BSoC chart while unlinked
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    expect(sysChart.applyWindow).not.toHaveBeenCalled();
+    expect(chart.applyWindow).not.toHaveBeenCalled();
+
+    fireEvent.click(toggle); // re-link eases the sys chart to the target
+    expect(sysChart.animateTo.mock.calls[0]?.[0]).toEqual(target);
+    expect(chart.applyWindow).not.toHaveBeenCalled(); // reference never moves
+    // The mocked view never emits transition frames (and a reduced-motion
+    // jump is echo-guarded in the sink), so the rebuild must come from the
+    // toggle's own scheduleSysRefresh.
+    await waitFor(() => {
+      const last = sysChart.setSpec.mock.calls.at(-1)?.[0] as
+        | { window: { visible: { from: number; to: number } } }
+        | undefined;
+      expect(last?.window.visible).toEqual(target);
+    });
+  });
 });
