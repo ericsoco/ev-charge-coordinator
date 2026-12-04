@@ -471,6 +471,11 @@
             relinking = false;
           });
         }
+        // Transition frames re-schedule this via the sys sink, but a
+        // reduced-motion jump lands on the echo guard (sysLastVisible is
+        // already the target) and never schedules — do it directly so the
+        // spec always rebuilds at the target window.
+        scheduleSysRefresh();
         scheduleWeatherFetch();
       }
     }
