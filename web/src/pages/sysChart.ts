@@ -196,6 +196,8 @@ export interface SysReadout {
   gridExportLabel: string;
   gridImportLabel: string;
   homeLoadLabel: string;
+  /** Irradiance at `tsMs` (whole W/m²); `—` when no weather hour covers it. */
+  irradianceLabel: string;
 }
 
 /** kWh value + unit; `—` when the sample is absent (mirrors formatBsocValue). */
@@ -205,8 +207,33 @@ function kwhAtOrBefore(points: Array<[number, number]>, tsMs: number | null): st
   return value === null ? '—' : `${formatKwh(value)} kWh`;
 }
 
-/** Static sys readout row content: ts + the four series values at `tsMs`. */
-export function sysReadoutAt(data: SysData, tsMs: number | null): SysReadout {
+/**
+ * Irradiance of the weather hour covering `tsMs` — hour rows sampled
+ * at-or-before at hour resolution (a row covers [ts, ts + 1 h)), so the
+ * lookup lands on the hour the timestamp falls in. `—` when no hour covers
+ * the timestamp (weather is only loaded at narrow spans — the honest
+ * fallback) or the covering hour has no value.
+ */
+function irradianceAtOrBefore(hours: WeatherHour[] | null, tsMs: number | null): string {
+  if (tsMs === null || hours == null) return '—';
+  const hour = sampleAtOrBefore(
+    hours.map((h): [number, WeatherHour] => [h.tsMs, h]),
+    tsMs
+  );
+  if (hour === null || tsMs - hour.tsMs >= HOUR_MS) return '—';
+  return hour.irradianceWm2 === null ? '—' : `${Math.round(hour.irradianceWm2)}W/m²`;
+}
+
+/**
+ * Static sys readout row content: ts + the four series values at `tsMs` +
+ * the irradiance of the weather hour covering it. `weatherHours` are the
+ * loaded hour rows (omit when none fetched).
+ */
+export function sysReadoutAt(
+  data: SysData,
+  tsMs: number | null,
+  weatherHours?: WeatherHour[] | null
+): SysReadout {
   return {
     tsMs,
     tsLabel: tsMs === null ? '—' : formatReadoutTs(tsMs),
@@ -214,6 +241,7 @@ export function sysReadoutAt(data: SysData, tsMs: number | null): SysReadout {
     gridExportLabel: kwhAtOrBefore(data.gridExport.points, tsMs),
     gridImportLabel: kwhAtOrBefore(data.gridImport.points, tsMs),
     homeLoadLabel: kwhAtOrBefore(data.homeLoad.points, tsMs),
+    irradianceLabel: irradianceAtOrBefore(weatherHours ?? null, tsMs),
   };
 }
 

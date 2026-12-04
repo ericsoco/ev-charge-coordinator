@@ -269,10 +269,7 @@ export function formatXTick(tsMs: number): string {
  * Value of the nearest sample at or before `tsMs` (points sorted oldest
  * first); null before the first sample or with no samples.
  */
-export function sampleAtOrBefore(
-  points: Array<[number, number]>,
-  tsMs: number
-): number | null {
+export function sampleAtOrBefore<T>(points: Array<[number, T]>, tsMs: number): T | null {
   let lo = 0;
   let hi = points.length;
   while (lo < hi) {

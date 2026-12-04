@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Then from '../src/pages/Then.svelte';
 import { session } from '../src/lib/apiSession.svelte';
-import type { SeriesResult, SessionSummary } from '../../src/api/types';
+import type { SeriesResult, SessionSummary, WeatherHour } from '../../src/api/types';
 
 // The view is mocked so selection wiring (animateTo focus window) is
 // observable and the test doesn't depend on jsdom layout. Everything below
@@ -143,6 +143,14 @@ const OLDER: SessionSummary = {
   unplugTsMs: new Date(2026, 10, 11, 10, 15).getTime(),
 };
 
+/** Weather rows served for the sys readout's irradiance item: hour-aligned
+ *  rows covering the fixture readout timestamps (Nov 12 15:xx → 412,
+ *  Nov 13 10:xx → 250) with a deliberate evening gap — no hour covers it. */
+const WEATHER_HOURS: WeatherHour[] = [
+  { tsMs: new Date(2026, 10, 12, 15, 0).getTime(), weatherCode: 0, isDay: 1, irradianceWm2: 412 },
+  { tsMs: new Date(2026, 10, 13, 10, 0).getTime(), weatherCode: 1, isDay: 1, irradianceWm2: 250 },
+];
+
 /** Minimal Response stand-in — jsdom need not implement the real class. */
 const ok = (data: unknown): Response =>
   ({ ok: true, status: 200, json: async () => data }) as unknown as Response;
@@ -162,17 +170,7 @@ beforeEach(() => {
   fetchMock = vi.fn().mockImplementation((url: string) => {
     if (url.startsWith('/api/series')) return Promise.resolve(ok(series()));
     if (url.startsWith('/api/weather')) {
-      const now = Date.now();
-      return Promise.resolve(
-        ok({
-          hours: Array.from({ length: 48 }, (_, i) => ({
-            tsMs: now - (48 - i) * HOUR,
-            weatherCode: i % 2 === 0 ? 0 : 61,
-            isDay: 1,
-            irradianceWm2: 400,
-          })),
-        })
-      );
+      return Promise.resolve(ok({ hours: WEATHER_HOURS }));
     }
     if (url.startsWith('/api/sessions')) {
       const offset = Number(new URLSearchParams(url.split('?')[1]).get('offset') ?? '0');
@@ -342,6 +340,17 @@ describe('System monitor', () => {
     expect(screen.getByText('⬆️: 42 kWh')).toBeTruthy();
     expect(screen.getByText('⬇️: 42 kWh')).toBeTruthy();
     expect(screen.getByText('🏠: 42 kWh')).toBeTruthy();
+    // Irradiance row: the weather hour covering the newest sample (Nov 13 10:30).
+    await waitFor(() => expect(screen.getByText('☀️⬇️ 250W/m²')).toBeTruthy());
+  });
+
+  it('irradiance samples the covering weather hour, — when none covers', async () => {
+    await renderThen();
+    await waitFor(() => expect(screen.getByText('☀️⬇️ 250W/m²')).toBeTruthy());
+    chart.pointerMove!(PLUG7 - HOUR); // Nov 12 15:51 — covered by the 15:00 hour
+    await waitFor(() => expect(screen.getByText('☀️⬇️ 412W/m²')).toBeTruthy());
+    chart.pointerMove!(PLUG7 + 3 * HOUR); // Nov 12 19:51 — in the evening gap
+    await waitFor(() => expect(screen.getByText('☀️⬇️ —')).toBeTruthy());
   });
 
   it('stacks the sys legend: ts row above, one item per row, no separators', async () => {
@@ -349,10 +358,11 @@ describe('System monitor', () => {
     await waitFor(() => expect(sysChart.setSpec).toHaveBeenCalled());
     const legend = document.querySelector('.sys-readout') as HTMLElement;
     expect(legend).not.toBeNull();
-    // Direct children: the timestamp row first, then one toggle button per item.
+    // Direct children: the timestamp row first, then one row per legend item —
+    // four series toggle buttons + the (non-toggle) irradiance row.
     const kids = Array.from(legend.children);
     expect(kids[0]?.classList.contains('readout-ts')).toBe(true);
-    expect(kids.filter((el) => el.classList.contains('readout-item'))).toHaveLength(4);
+    expect(kids.filter((el) => el.classList.contains('readout-item'))).toHaveLength(5);
     expect(legend.querySelectorAll('button.readout-item')).toHaveLength(4);
     expect(legend.querySelector('.readout-sep')).toBeNull();
     // The BSoC readout keeps its inline separators (only the sys legend stacks).
