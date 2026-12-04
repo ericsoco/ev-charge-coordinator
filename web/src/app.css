@@ -62,9 +62,10 @@ body {
 
 /* Weather-icons glyphs for the weather bar: vendored 26-glyph subset of
    Weather Icons 2.0.10 (SIL OFL 1.1 — see NOTICE). The glyphs share one
-   advance grid, so every icon renders exactly one width; fill: currentColor
-   keeps the theme. font-display: block — the private-use glyphs would flash
-   tofu under swap. */
+   advance grid, so every icon renders exactly one width. fill: currentColor
+   is the gap-hour fallback — glyphs over ramp fills carry an inline
+   white/black contrast fill that overrides it. font-display: block — the
+   private-use glyphs would flash tofu under swap. */
 @font-face {
   font-family: 'weathericons';
   src: url('./assets/weathericons-subset.woff2') format('woff2');

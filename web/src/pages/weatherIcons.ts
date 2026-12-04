@@ -2,8 +2,8 @@
  * Pure presentation helpers for the system monitor's weather bar: the WMO
  * weather-code → icon-name table (day/night variants) and the icon-name →
  * weather-icons font-glyph table, the irradiance → color ramp for the
- * background gradient, and the icon-thinning stride. No DOM — unit-tested
- * table-driven.
+ * background gradient, the glyph ink (white/black by background brightness),
+ * and the icon-thinning stride. No DOM — unit-tested table-driven.
  *
  * The code → name mapping replicates Open-Meteo Web's weather-icons mapping
  * (open-meteo/open-meteo-website PR #1144, `src/lib/utils/weather-codes.ts`)
@@ -161,19 +161,22 @@ export function iconGlyph(iconName: string): string | null {
   return WEATHER_GLYPHS[iconName] ?? null;
 }
 
+/** An sRGB triple, 0–255 per channel. */
+type Rgb = readonly [number, number, number];
+
 /** Irradiance ramp stops (W/m² → RGB): night → twilight → full sun. */
-const RAMP: ReadonlyArray<readonly [wm2: number, rgb: readonly [number, number, number]]> = [
+const RAMP: ReadonlyArray<readonly [wm2: number, rgb: Rgb]> = [
   [0, [11, 16, 32]], // #0b1020
   [300, [65, 86, 122]], // #41567a
   [800, [255, 233, 168]], // #ffe9a8
 ];
 
 /**
- * Background fill for an irradiance reading: linear RGB interpolation
- * between the ramp stops, clamped to [0, 800] W/m². null → no fill (the
- * hour renders as a gap, honestly marking missing data).
+ * Ramp fill as RGB: linear interpolation between the stops, clamped to
+ * [0, 800] W/m². null → no fill (the hour renders as a gap, honestly
+ * marking missing data).
  */
-export function irradianceColor(wm2: number | null): string | null {
+function rampRgb(wm2: number | null): Rgb | null {
   if (wm2 === null) return null;
   const value = Math.min(800, Math.max(0, wm2));
   let fromV = 0;
@@ -191,8 +194,59 @@ export function irradianceColor(wm2: number | null): string | null {
   }
   const t = toV === fromV ? 0 : (value - fromV) / (toV - fromV);
   const channel = (i: number): number => Math.round(fromC[i] + (toC[i] - fromC[i]) * t);
+  return [channel(0), channel(1), channel(2)];
+}
+
+/** Background fill for an irradiance reading; null → no fill (gap hour). */
+export function irradianceColor(wm2: number | null): string | null {
+  const rgb = rampRgb(wm2);
+  if (rgb === null) return null;
   const hex = (n: number): string => n.toString(16).padStart(2, '0');
-  return `#${hex(channel(0))}${hex(channel(1))}${hex(channel(2))}`;
+  return `#${hex(rgb[0])}${hex(rgb[1])}${hex(rgb[2])}`;
+}
+
+/**
+ * Noph `--np-color-surface` (light/dark) — the backdrop the weather strip's
+ * 60%-alpha ramp fills composite over (the body surface the chart sits on).
+ * Keep in sync with noph-ui's defaultTheme.
+ */
+const SURFACE_LIGHT: Rgb = [247, 250, 254]; // #f7fafe
+const SURFACE_DARK: Rgb = [11, 15, 18]; // #0b0f12
+
+/** WCAG relative luminance of an sRGB triple. */
+function relativeLuminance([r, g, b]: Rgb): number {
+  const channel = (value: number): number => {
+    const s = value / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+/** `#ffffff` or `#000000` — whichever contrasts more with the background. */
+function contrastInk(background: Rgb): string {
+  const l = relativeLuminance(background);
+  return 1.05 / (l + 0.05) >= (l + 0.05) / 0.05 ? '#ffffff' : '#000000';
+}
+
+/**
+ * CSS fill for a weather glyph over the hour's ramp background: white on
+ * darker backgrounds, black on lighter ones. The rendered background is the
+ * ramp fill at its 60% opacity over the theme surface — different under the
+ * light and dark schemes — so each scheme's ink is picked against its own
+ * composite and both ride one `light-dark()` value the browser resolves at
+ * paint time. null → no override: a gap hour puts the glyph on the bare
+ * surface, where the CSS `currentColor` fallback fits.
+ */
+export function iconColor(wm2: number | null): string | null {
+  const ramp = rampRgb(wm2);
+  if (ramp === null) return null;
+  const ink = (surface: Rgb): string =>
+    contrastInk([
+      0.6 * ramp[0] + 0.4 * surface[0],
+      0.6 * ramp[1] + 0.4 * surface[1],
+      0.6 * ramp[2] + 0.4 * surface[2],
+    ]);
+  return `light-dark(${ink(SURFACE_LIGHT)}, ${ink(SURFACE_DARK)})`;
 }
 
 /**

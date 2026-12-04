@@ -9,7 +9,7 @@ import type { SeriesResult } from '../../src/api/types';
 import { createSysChart, WEATHER_STRIP_PX } from '../src/pages/sysChartView';
 import { MARGIN } from '../src/pages/chartViewCore';
 import { buildSysSpec, SOLAR_COLOR, type SysData } from '../src/pages/sysChart';
-import { iconStride } from '../src/pages/weatherIcons';
+import { iconColor, iconStride } from '../src/pages/weatherIcons';
 import type { TimeWindow } from '../src/pages/bsocChart';
 
 const MINUTE = 60_000;
@@ -210,6 +210,9 @@ describe('sys chart view (SysChartHandle)', () => {
       kept.map((h) => glyphByCode.get(h.weatherCode))
     );
     expect(texts.every((t) => t.classList.contains('wi-glyph'))).toBe(true);
+    // Each glyph carries its per-scheme contrast ink inline (400 W/m² →
+    // black on the light surface, white on the dark).
+    expect(texts.every((t) => t.getAttribute('style') === `fill: ${iconColor(400)}`)).toBe(true);
 
     // Past the gate: same geometry, faded via the hidden class.
     view.setSpec(
@@ -220,6 +223,36 @@ describe('sys chart view (SysChartHandle)', () => {
 
     view.dispose();
     expect(el.querySelector('.weather-bar')).toBeNull();
+    el.remove();
+  });
+
+  it('inks glyphs per hour background; gap hours keep the theme color', () => {
+    const el = mount();
+    const view = createSysChart(el, () => {});
+    // 12 h at the 600 px fallback width → hour ≥ 40 px → stride 1 (no thinning).
+    const win: TimeWindow = { from: T0, to: T0 + 12 * HOUR };
+    const hours = Array.from({ length: 12 }, (_, i) => ({
+      tsMs: T0 + i * HOUR,
+      weatherCode: 0,
+      isDay: 1,
+      irradianceWm2: i === 0 ? null : i === 1 ? 0 : i === 2 ? 300 : 800,
+    }));
+    view.setSpec(buildSysSpec(data(), win, win, WIDTH, undefined, { hours, visible: true }));
+
+    const texts = [...el.querySelectorAll('.weather-bar text')];
+    expect(texts).toHaveLength(hours.length);
+    expect(texts.map((t) => t.getAttribute('style'))).toEqual(
+      hours.map((h) => {
+        const color = iconColor(h.irradianceWm2);
+        return color === null ? null : `fill: ${color}`;
+      })
+    );
+    expect(texts[0].getAttribute('style')).toBeNull(); // gap hour → theme color
+    expect(texts[1].getAttribute('style')).toBe('fill: light-dark(#ffffff, #ffffff)'); // night
+    expect(texts[2].getAttribute('style')).toBe('fill: light-dark(#000000, #ffffff)'); // mid
+    expect(texts[3].getAttribute('style')).toBe('fill: light-dark(#000000, #000000)'); // full sun
+
+    view.dispose();
     el.remove();
   });
 });
