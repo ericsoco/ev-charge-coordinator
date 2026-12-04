@@ -5,8 +5,10 @@
   import {
     fetchSeries,
     fetchSessions,
+    fetchWeather,
     AuthError,
     type SessionSummary,
+    type WeatherHour,
   } from '../lib/api';
   import { createApiLoader, session } from '../lib/apiSession.svelte';
   import { autoBucketMs } from '../../../src/api/types';
@@ -48,6 +50,7 @@
     newestSysTs,
     SOLAR_COLOR,
     sysReadoutAt,
+    WEATHER_MAX_SPAN_MS,
     type SysData,
     type SysVisibility,
   } from './sysChart';
@@ -59,6 +62,8 @@
   const MAX_SESSION_PAGES = 10;
   /** Debounce between zoom/pan interaction and a lazy refetch. */
   const REFRESH_DEBOUNCE_MS = 300;
+  /** Day padding on each side of the weather-history fetch window. */
+  const DAY_MS = 86_400_000;
 
   const now0 = Date.now();
   /**
@@ -241,6 +246,11 @@
   let sysSpecKey = '';
   let sysRefreshTimer: ReturnType<typeof setTimeout> | null = null;
   let sysObserver: ResizeObserver | null = null;
+  /** Weather-bar history: fetched only at one-week spans or narrower. */
+  let weatherHours = $state<WeatherHour[] | null>(null);
+  /** Loaded weather coverage — refetch only when the window escapes it. */
+  let weatherBounds = $state<TimeWindow | null>(null);
+  let weatherTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** Timestamp under the pointer; null (initial / pointer leave / post-pinch) = newest sample. */
   let hoverTs = $state<number | null>(null);
@@ -299,6 +309,7 @@
       sysView?.applyWindow(win);
       scheduleRefresh();
       scheduleSysRefresh();
+      scheduleWeatherFetch();
       return;
     }
     scheduleRefresh();
@@ -361,10 +372,19 @@
   function rebuildSysSpec(force = false): void {
     const current = sysLoader.state.data;
     if (sysView === null || current === null || sysLastVisible === null) return;
-    const key = `${sysLastVisible.from}:${sysLastVisible.to}:${sysView.width()}:${sysShown.solar}:${sysShown.gridExport}:${sysShown.gridImport}:${sysShown.homeLoad}`;
+    // The gate is read inline: sysLastVisible is a plain binding, so this
+    // stays fresh on every imperative rebuild instead of caching a value.
+    const gate = spanOf(sysLastVisible) <= WEATHER_MAX_SPAN_MS;
+    const weather =
+      weatherHours === null ? null : { hours: weatherHours, visible: gate };
+    const weatherKey =
+      weather === null ? 'none' : `${weather.hours.length}:${weather.visible}`;
+    const key = `${sysLastVisible.from}:${sysLastVisible.to}:${sysView.width()}:${sysShown.solar}:${sysShown.gridExport}:${sysShown.gridImport}:${sysShown.homeLoad}:${weatherKey}`;
     if (!force && key === sysSpecKey) return;
     sysSpecKey = key;
-    sysView.setSpec(buildSysSpec(current, sysLastVisible, domain, sysView.width(), sysShown));
+    sysView.setSpec(
+      buildSysSpec(current, sysLastVisible, domain, sysView.width(), sysShown, weather)
+    );
   }
 
   function scheduleSysRefresh(): void {
@@ -395,9 +415,11 @@
       view?.applyWindow(win);
       scheduleRefresh();
       scheduleSysRefresh();
+      scheduleWeatherFetch();
       return;
     }
     scheduleSysRefresh();
+    scheduleWeatherFetch();
   }
 
   function handleSysPointerMove(tsMs: number | null): void {
@@ -435,8 +457,47 @@
       if (target !== null) {
         sysLastVisible = target;
         sysView?.applyWindow(target); // echo guarded by handleSysZoomWindow
+        scheduleWeatherFetch();
       }
     }
+  }
+
+  /**
+   * Fetch padded weather history for the sys window — one day of margin
+   * each side. Failures keep the last good rows: the overlay is
+   * decorative and the real loaders own auth/failure UX.
+   */
+  async function loadWeather(win: TimeWindow): Promise<void> {
+    const from = win.from - DAY_MS;
+    const to = win.to + DAY_MS;
+    try {
+      const res = await fetchWeather(from, to);
+      if (Array.isArray(res.hours)) {
+        weatherHours = res.hours;
+        weatherBounds = { from, to };
+      }
+    } catch {
+      // Keep the last good rows; nothing to surface for a decorative overlay.
+    }
+  }
+
+  // Weather bar: fetch when the visible window leaves the loaded coverage
+  // (debounced so gestures settle first); past the one-week gate this
+  // stops requesting entirely and the bar fades via the spec's flag.
+  // Called from every site that moves the sys window — `sysLastVisible`
+  // is a plain binding, so an effect could not observe it.
+  function scheduleWeatherFetch(): void {
+    const win = sysLastVisible;
+    if (win === null || spanOf(win) > WEATHER_MAX_SPAN_MS) return;
+    const bounds = weatherBounds;
+    if (bounds !== null && win.from >= bounds.from && win.to <= bounds.to) return;
+    if (weatherTimer !== null) clearTimeout(weatherTimer);
+    weatherTimer = setTimeout(() => {
+      weatherTimer = null;
+      const current = sysLastVisible;
+      if (current === null || spanOf(current) > WEATHER_MAX_SPAN_MS) return;
+      void loadWeather(current);
+    }, REFRESH_DEBOUNCE_MS);
   }
 
   // Chart lifecycle: init once per chart element, then re-apply the scene
@@ -514,6 +575,7 @@
     }
     sysLastVisible =
       sysLastVisible === null ? initialVisible : clampWindow(sysLastVisible, domain);
+    scheduleWeatherFetch();
     sysView.onDataZoom(handleSysZoomWindow);
     sysView.onPointerMove(handleSysPointerMove);
     untrack(() => sysView?.setLoadingWindow(sysLoader.state.refreshing ? sysRequested : null));
@@ -534,6 +596,7 @@
       stopSys();
       if (refreshTimer !== null) clearTimeout(refreshTimer);
       if (sysRefreshTimer !== null) clearTimeout(sysRefreshTimer);
+      if (weatherTimer !== null) clearTimeout(weatherTimer);
       observer?.disconnect();
       sysObserver?.disconnect();
       boundEl?.removeEventListener('wheel', onWheel, { capture: true });
