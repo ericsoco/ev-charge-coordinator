@@ -881,6 +881,8 @@ lighter ones.
   glyph's inline fill across gap/night/mid/full-sun hours (12 h window →
   stride 1). Gate green: root **1203 passed / 2 skipped**, web **216/216**,
   svelte-check 0/0.
+- PR [#120](https://github.com/ericsoco/ev-charge-coordinator/pull/120)
+  issued at user request.
 
 ### 2026-12-04 (18) — sys chart legend rework (branch `feat/web-sys-legend-stack`)
 
