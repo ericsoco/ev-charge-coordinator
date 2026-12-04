@@ -255,4 +255,42 @@ describe('sys chart view (SysChartHandle)', () => {
     view.dispose();
     el.remove();
   });
+
+  it('keeps painting loaded hours across pans (render buffer, no spec rebuild)', () => {
+    const el = mount();
+    const view = createSysChart(el, () => {});
+    const hours = Array.from({ length: 73 }, (_, i) => ({
+      tsMs: T0 + i * HOUR, // three days of loaded hours around a one-day window
+      weatherCode: 0,
+      isDay: 1,
+      irradianceWm2: 400,
+    }));
+    const visible: TimeWindow = { from: T0, to: T0 + DAY };
+    const domain: TimeWindow = { from: T0 - DAY, to: T0 + 3 * DAY };
+    view.setSpec(buildSysSpec(data(), visible, domain, WIDTH, undefined, { hours, visible: true }));
+
+    // Draw-time filter keeps the DOM to the visible slice (+1 h straddle):
+    // T0 .. T0+25 h paints 26 rects, not all 73 loaded hours.
+    expect(el.querySelectorAll('.weather-bar rect')).toHaveLength(26);
+
+    // Pan right with no new spec — the bar keeps painting from the loaded
+    // hours (the fetch-side preload alone never reaches the DOM otherwise).
+    const panned: TimeWindow = { from: T0 + 2 * DAY, to: T0 + 3 * DAY };
+    view.applyWindow(panned);
+    expect(el.querySelectorAll('.weather-bar rect')).toHaveLength(26); // T0+47 .. T0+72 h
+
+    // Icons thin on the same stride over the panned window.
+    const stride = iconStride((WIDTH - PLOT_LEFT - 16) / 24);
+    const kept = hours.filter(
+      (hour) =>
+        hour.tsMs >= panned.from - HOUR &&
+        hour.tsMs <= panned.to + HOUR &&
+        Math.floor(hour.tsMs / HOUR) % stride === 0
+    );
+    expect(kept.length).toBeGreaterThan(0);
+    expect(el.querySelectorAll('.weather-bar text')).toHaveLength(kept.length);
+
+    view.dispose();
+    el.remove();
+  });
 });
