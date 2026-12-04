@@ -853,6 +853,42 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-12-04 (17) — Weather bar: month-wide visibility gate + coverage-only refetch (branch `feat/web-weather-month-domain`)
+
+`docs/TODO.md` item 1: the bar now stays visible (and fetches) for chart
+domains up to one month of data (was one week).
+
+- `WEATHER_MAX_SPAN_MS` 7 d → **30 d** (`sysChart.ts`; gate comments in
+  `Then.svelte`/`app.css`; requirement text in `docs/requirements.md`).
+  The 0.5 s fade and the span-proportional preload (`fetchWindowFor` =
+  visible ±100 % clamped into the domain) are unchanged — narrow spans
+  fetch only narrow windows; a month-wide fetch is 3× the month.
+- **Coverage-only weather refetch** — pure `needsCoverageRefetch` in
+  `bsocChart.ts` (the `EDGE_BUFFER_RATIO` runway + escape half of
+  `needsRefetch`, which keeps its coarseness clause for the bucketed
+  series). The weather rows are native hourly: a narrower view can never
+  need a finer fetch, and with the wider gate `needsRefetch`'s coarseness
+  rule (8×) over-fetched at narrow spans — any view under ~11 d after a
+  month-scale load re-fetched rows already loaded and shrank the
+  coverage. The debounce timer also re-checks coverage at fire time (same
+  as the series loaders), so a fetch landing mid-debounce cannot be
+  duplicated.
+- Tests: `sysChart.test.ts` pin 30 d (+ renames); `bsoc.test.ts` pins the
+  coarseness/coverage split and the kept edge-buffer/escape rules;
+  `then.test.ts` fetch matrix sits on the gate boundary — just over
+  (MONTH + 1 ms: no request, spec flag drops) and just under (MONTH − 1
+  ms: month-wide fetch at exactly 3× the span, flag stays) — plus a
+  narrow pan inside the loaded runway after the month fetch (no refetch —
+  the over-fetch regression guard) and the coverage-escape refetch.
+- Gate: `npm run check` green — root **1203 passed / 2 skipped**, web
+  **201/201**, svelte-check 0/0. Scope: `weatherIcons.ts` and
+  `sysChartView.ts` untouched (sibling weather-icons task); sys legend
+  and sync toggle untouched.
+- PR [#118](https://github.com/ericsoco/ev-charge-coordinator/pull/118)
+  issued at user request, user-reviewed, and landed to `main` same day —
+  rebased over #117's icon swap (this entry renumbered to (17) for
+  #117's (16); no code overlap beyond an `app.css` comment).
+
 ### 2026-12-04 (16) — Weather bar: emoji → Weather Icons glyphs (branch `feat/web-weather-icons`)
 
 - **Mapping** (`web/src/pages/weatherIcons.ts`, pure): `wmoIcon` now returns
