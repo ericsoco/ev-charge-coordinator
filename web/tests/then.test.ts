@@ -336,10 +336,10 @@ describe('System monitor', () => {
     expect(screen.getByText('Sync zoom with BSoC')).toBeTruthy();
     expect(screen.queryByText('Loading energy flows…')).toBeNull();
     // Newest sample across the stub series lands on all four readout items.
-    expect(screen.getByText('☀️: 42 kWh')).toBeTruthy();
-    expect(screen.getByText('⬆️: 42 kWh')).toBeTruthy();
-    expect(screen.getByText('⬇️: 42 kWh')).toBeTruthy();
-    expect(screen.getByText('🏠: 42 kWh')).toBeTruthy();
+    expect(screen.getByText('☀️🔋: 42 kWh')).toBeTruthy();
+    expect(screen.getByText('⚡️⬆️: 42 kWh')).toBeTruthy();
+    expect(screen.getByText('⚡️⬇️: 42 kWh')).toBeTruthy();
+    expect(screen.getByText('🏠⚡️: 42 kWh')).toBeTruthy();
     // Irradiance row: the weather hour covering the newest sample (Nov 13 10:30).
     await waitFor(() => expect(screen.getByText('☀️⬇️ 250W/m²')).toBeTruthy());
   });
@@ -405,11 +405,11 @@ describe('System monitor', () => {
     await waitFor(() => expect(chart.pointerMove).toBeTruthy());
     chart.pointerMove!(PLUG7 - HOUR);
     await waitFor(() => expect(screen.getByText('🚗: 32.0%')).toBeTruthy());
-    expect(screen.getByText('☀️: 32 kWh')).toBeTruthy();
+    expect(screen.getByText('☀️🔋: 32 kWh')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('checkbox')); // unlink
     sysChart.pointerMove!(PLUG8 + HOUR);
-    await waitFor(() => expect(screen.getByText('☀️: 42 kWh')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('☀️🔋: 42 kWh')).toBeTruthy());
     // The BSoC readout kept its own cursor across the sys move.
     expect(screen.getByText('🚗: 32.0%')).toBeTruthy();
   });
