@@ -1,8 +1,9 @@
 /**
- * Then readout row: the home/car label+value are buttons that toggle their
- * BSoC chart series on/off (aria-pressed reflects the series visibility;
- * the chart itself is pure logic pinned in bsoc.test.ts — jsdom has no
- * canvas, so createChart returns null here).
+ * Then toggle controls: the home/car readout label+value are buttons that
+ * toggle their BSoC chart series on/off, and the sync control is a
+ * mobile-style switch over a native checkbox (aria-pressed / checked reflect
+ * the state; the chart itself is pure logic pinned in bsoc.test.ts — jsdom
+ * has no canvas, so createChart returns null here).
  */
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -68,5 +69,23 @@ describe('Then readout series toggles', () => {
     await fireEvent.click(car);
     expect(car.getAttribute('aria-pressed')).toBe('false');
     expect(home.getAttribute('aria-pressed')).toBe('true');
+  });
+});
+
+describe('Then sync-charts switch', () => {
+  it('renders "Sync charts" as a checked, focusable checkbox styled by a switch', async () => {
+    render(Then);
+    const toggle = await screen.findByRole('checkbox', { name: 'Sync charts' });
+    // Default linked; the styled track replaces the native look (pure CSS).
+    expect((toggle as HTMLInputElement).checked).toBe(true);
+    expect(toggle.parentElement?.querySelector('.switch')).not.toBeNull();
+
+    toggle.focus();
+    expect(document.activeElement).toBe(toggle);
+
+    await fireEvent.click(toggle);
+    expect((toggle as HTMLInputElement).checked).toBe(false);
+    await fireEvent.click(toggle);
+    expect((toggle as HTMLInputElement).checked).toBe(true);
   });
 });

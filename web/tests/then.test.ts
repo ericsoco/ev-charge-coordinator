@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Then from '../src/pages/Then.svelte';
 import { session } from '../src/lib/apiSession.svelte';
+import { easeOutCubic } from '../src/pages/sessionsSelector';
 import type {
   SeriesMetricName,
   SeriesResult,
@@ -355,7 +356,7 @@ describe('System monitor', () => {
   it('renders the sync toggle, the kWh readout, and the sys scene', async () => {
     await renderThen();
     await waitFor(() => expect(sysChart.setSpec).toHaveBeenCalled());
-    expect(screen.getByText('Sync zoom with BSoC')).toBeTruthy();
+    expect(screen.getByText('Sync charts')).toBeTruthy();
     expect(screen.queryByText('Loading energy flows…')).toBeNull();
     // Newest sample across the stub series lands on all four readout items.
     // Newest sample across the stub series lands on all four readout items,
@@ -402,7 +403,7 @@ describe('System monitor', () => {
     expect(chart.applyWindow).toHaveBeenCalledWith(win);
   });
 
-  it('unlinking stops the fan-out; re-linking snaps the sys chart to the BSoC window', async () => {
+  it('unlinking stops the fan-out; re-linking eases the sys chart to the BSoC window', async () => {
     await renderThen();
     await waitFor(() => expect(sysChart.setSpec).toHaveBeenCalled());
     // Drive the BSoC view to a known window — fans out while linked.
@@ -417,11 +418,39 @@ describe('System monitor', () => {
     sysChart.dataZoom!({ from: 30_000, to: 40_000 });
     expect(chart.applyWindow).not.toHaveBeenCalled();
 
-    // Re-link: the sys chart snaps to the BSoC window; BSoC never moves.
+    // Re-link: the sys chart animates to the BSoC window (0.5 s easeOut);
+    // the BSoC chart is the reference and never moves from toggling.
     sysChart.applyWindow.mockClear();
+    sysChart.animateTo.mockClear();
     fireEvent.click(screen.getByRole('checkbox'));
-    expect(sysChart.applyWindow).toHaveBeenCalledWith(winA);
+    expect(sysChart.animateTo).toHaveBeenCalledWith(winA, 500, easeOutCubic, expect.any(Function));
+    expect(sysChart.applyWindow).not.toHaveBeenCalled();
     expect(chart.applyWindow).not.toHaveBeenCalled();
+  });
+
+  it('re-link frames never move the BSoC chart; settled, the fan-out guards hold', async () => {
+    await renderThen();
+    await waitFor(() => expect(sysChart.setSpec).toHaveBeenCalled());
+    const winA = { from: 10_000, to: 20_000 };
+    chart.dataZoom!(winA);
+    await waitFor(() => expect(sysChart.applyWindow).toHaveBeenCalledWith(winA));
+    fireEvent.click(screen.getByRole('checkbox')); // unlink
+    fireEvent.click(screen.getByRole('checkbox')); // re-link
+    const settle = sysChart.animateTo.mock.calls[0]![3] as () => void;
+
+    // A re-link transition frame reaches the sys sink but not the reference chart.
+    chart.applyWindow.mockClear();
+    sysChart.dataZoom!({ from: 12_000, to: 18_000 });
+    expect(chart.applyWindow).not.toHaveBeenCalled();
+
+    // Once the transition settles, a sys gesture fans out again — exactly
+    // once per window (the equality guard drops echoes).
+    settle();
+    const winB = { from: 40_000, to: 50_000 };
+    sysChart.dataZoom!(winB);
+    expect(chart.applyWindow).toHaveBeenCalledTimes(1);
+    sysChart.dataZoom!(winB);
+    expect(chart.applyWindow).toHaveBeenCalledTimes(1);
   });
 
   it('the BSoC cursor drives both readouts while linked; independent when unlinked', async () => {

@@ -13,11 +13,13 @@
   import { createApiLoader, session } from '../lib/apiSession.svelte';
   import { autoBucketMs } from '../../../src/api/types';
   import {
+    easeOutCubic,
     mergeSessions,
     nearListEnd,
     sessionFocusWindow,
     sessionOptionLabel,
     sessionReadout,
+    SYNC_RELINK_DURATION_MS,
   } from './sessionsSelector';
   import {
     buildBsocSpec,
@@ -242,6 +244,8 @@
   let sysHoverTs = $state<number | null>(null);
   /** Sync-zoom toggle (default linked). */
   let linked = $state(true);
+  /** Set while the re-link transition eases — its frames never fan out to the BSoC chart. */
+  let relinking = false;
   let sysSpecKey = '';
   let sysRefreshTimer: ReturnType<typeof setTimeout> | null = null;
   let sysObserver: ResizeObserver | null = null;
@@ -409,7 +413,9 @@
       return;
     }
     sysLastVisible = win;
-    if (linked) {
+    // Re-link transition frames ease the sys chart alone: the session chart
+    // is the reference and must not move as a result of toggling.
+    if (linked && !relinking) {
       lastVisible = win;
       view?.applyWindow(win);
       scheduleRefresh();
@@ -446,16 +452,25 @@
     }
   }
 
-  /** Sync-zoom toggle: re-link snaps the sys chart to the session chart. */
+  /**
+   * Sync toggle: re-link eases the sys chart to the session chart's window
+   * (0.5 s easeOut). The session chart is the reference and never moves as a
+   * result of toggling — the transition's frames are suppressed from the
+   * linked fan-out until the transition settles (landed or superseded).
+   */
   function onSyncToggle(event: Event): void {
     linked = (event.currentTarget as HTMLInputElement).checked;
     if (linked) {
-      // The session chart is the reference and never moves from toggling.
       const target = lastVisible;
       sysHoverTs = null;
       if (target !== null) {
         sysLastVisible = target;
-        sysView?.applyWindow(target); // echo guarded by handleSysZoomWindow
+        if (sysView !== null) {
+          relinking = true;
+          sysView.animateTo(target, SYNC_RELINK_DURATION_MS, easeOutCubic, () => {
+            relinking = false;
+          });
+        }
         scheduleWeatherFetch();
       }
     }
@@ -698,7 +713,8 @@
       <div class="sync-row">
         <label class="sync-label">
           <input type="checkbox" checked={linked} onchange={onSyncToggle} />
-          Sync zoom with BSoC
+          <span class="switch" aria-hidden="true"></span>
+          Sync charts
         </label>
       </div>
       <div
@@ -915,7 +931,7 @@
     opacity: 0.75;
   }
 
-  /* Sync-zoom toggle — compact row above the system chart. */
+  /* Sync toggle — compact row above the system chart. */
   .sync-row {
     display: flex;
     align-items: center;
@@ -924,11 +940,58 @@
   }
 
   .sync-label {
+    position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     cursor: pointer;
     user-select: none;
+  }
+
+  /* The native checkbox keeps the semantics and focus; visually hidden —
+     the switch draws the state and its focus ring. */
+  .sync-label input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    margin: 0;
+  }
+
+  /* Mobile-style switch: track + knob, pure CSS over the checkbox state. */
+  .switch {
+    position: relative;
+    flex: none;
+    width: 36px;
+    height: 20px;
+    border-radius: 10px;
+    background: color-mix(in srgb, currentColor 30%, transparent);
+    transition: background-color 0.15s ease;
+  }
+
+  .switch::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--np-color-surface, #fff);
+    transition: transform 0.15s ease;
+  }
+
+  .sync-label input:checked + .switch {
+    background: var(--np-color-primary, #4c6ef5);
+  }
+
+  .sync-label input:checked + .switch::after {
+    transform: translateX(16px);
+  }
+
+  .sync-label input:focus-visible + .switch {
+    outline: 2px solid var(--np-color-primary, #4c6ef5);
+    outline-offset: 2px;
   }
 
   .skeleton {
@@ -953,6 +1016,10 @@
   @media (prefers-reduced-motion: reduce) {
     .skeleton {
       animation: none;
+    }
+    .switch,
+    .switch::after {
+      transition: none;
     }
   }
 </style>
