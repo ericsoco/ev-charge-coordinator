@@ -175,7 +175,7 @@ describe('sys chart view (SysChartHandle)', () => {
     const view = createSysChart(el, () => {});
     const hours = Array.from({ length: 25 }, (_, i) => ({
       tsMs: BOUNDS.from + i * HOUR, // boundary hour at BOUNDS.to stays in
-      weatherCode: i % 2 === 0 ? 0 : 61,
+      weatherCode: i % 4 < 2 ? 0 : 61, // alternates across kept hours → both glyphs
       isDay: 1,
       irradianceWm2: 400,
     }));
@@ -196,13 +196,20 @@ describe('sys chart view (SysChartHandle)', () => {
     expect(rects[0].getAttribute('height')).toBe(String(WEATHER_STRIP_PX));
 
     const stride = iconStride((WIDTH - PLOT_LEFT - 16) / 24);
-    const expectedIcons = hours.filter(
-      (hour) => Math.floor(hour.tsMs / HOUR) % stride === 0
-    ).length;
+    const kept = hours.filter((hour) => Math.floor(hour.tsMs / HOUR) % stride === 0);
     const texts = [...bar!.querySelectorAll('text')];
-    expect(texts).toHaveLength(expectedIcons);
+    expect(texts).toHaveLength(kept.length);
     expect(texts.length).toBeGreaterThan(0);
-    expect(texts[0].textContent).toBeTruthy();
+    // Text is the weather-icons font glyph char: code 0 day → wi-day-clear's
+    // glyph (the font's wi-day-sunny), code 61 day → wi-day-sprinkle.
+    const glyphByCode = new Map([
+      [0, '\uf00d'],
+      [61, '\uf00b'],
+    ]);
+    expect(texts.map((t) => t.textContent)).toEqual(
+      kept.map((h) => glyphByCode.get(h.weatherCode))
+    );
+    expect(texts.every((t) => t.classList.contains('wi-glyph'))).toBe(true);
 
     // Past the gate: same geometry, faded via the hidden class.
     view.setSpec(
