@@ -34,6 +34,7 @@ import {
   HOUR_MS,
   SOLAR_COLOR,
   SYS_SERIES_KEYS,
+  weatherHoursInWindow,
   type SysPoint,
   type SysSeriesKey,
   type SysSpec,
@@ -180,13 +181,16 @@ export function createSysChart(
 
     // Weather bar: per-hour ramp rects (60% alpha) + stride-thinned
     // weather-icons glyphs in the reserved strip; the hidden class fades it
-    // over 0.5 s.
+    // over 0.5 s. Hours filter to the live window each draw — the spec
+    // carries the full fetched set (the render buffer), so a pan keeps
+    // painting from loaded hours.
     const weather = spec.weather;
     weatherG.attr(
       'class',
       weather?.visible ? 'weather-bar' : 'weather-bar weather-hidden'
     );
-    const rects = (weather?.hours ?? [])
+    const hours = weatherHoursInWindow(weather?.hours ?? [], win);
+    const rects = hours
       .map((hour) => ({
         from: hour.tsMs,
         to: hour.tsMs + HOUR_MS,
@@ -206,7 +210,7 @@ export function createSysChart(
 
     const hourWidthPx = Math.abs(x!(win.from + HOUR_MS) - x!(win.from));
     const stride = iconStride(hourWidthPx);
-    const icons = (weather?.hours ?? [])
+    const icons = hours
       .filter((hour) => Math.floor(hour.tsMs / HOUR_MS) % stride === 0)
       .map((hour) => {
         const name = wmoIcon(hour.weatherCode, hour.isDay);

@@ -130,9 +130,11 @@ export interface SysSpec {
   series: Record<SysSeriesKey, Array<SysPoint | null>>;
   shown: SysVisibility;
   /**
-   * Weather bar data: hours already filtered to the visible window plus
-   * the one-month visibility gate (the view fades on the flag). null =
-   * nothing fetched yet.
+   * Weather bar data: the full fetched hour set — the bar's render buffer,
+   * same as the series' loaded points (the view filters to the live window
+   * at draw time via `weatherHoursInWindow`, so a pan keeps painting from
+   * loaded hours) plus the one-month visibility gate (the view fades on the
+   * flag). null = nothing fetched yet.
    */
   weather: { hours: WeatherHour[]; visible: boolean } | null;
   colors: {
@@ -170,17 +172,7 @@ export function buildSysSpec(
     yDomain,
     series,
     shown,
-    weather:
-      weather == null
-        ? null
-        : {
-            // ±1 h so the hour straddling each edge still paints (the
-            // plot clip cuts the overflow); beyond-window rows stay out.
-            hours: weather.hours.filter(
-              (h) => h.tsMs >= visible.from - HOUR_MS && h.tsMs <= visible.to + HOUR_MS
-            ),
-            visible: weather.visible,
-          },
+    weather: weather ?? null,
     colors: {
       solar: SOLAR_COLOR,
       gridExport: GRID_EXPORT_COLOR,
@@ -189,6 +181,20 @@ export function buildSysSpec(
       zeroLine: ZERO_LINE_COLOR,
     },
   };
+}
+
+/**
+ * Weather hours painting in `win`: the fetched rows overlapping the window
+ * plus the hour straddling each edge (a row covers [ts, ts + 1 h); the plot
+ * clip cuts the overflow). Evaluated at draw time against the live window so
+ * a pan keeps painting from the already-loaded hours — the full fetched set
+ * is the bar's render buffer, like the series' loaded points.
+ */
+export function weatherHoursInWindow(
+  hours: readonly WeatherHour[],
+  win: TimeWindow
+): WeatherHour[] {
+  return hours.filter((h) => h.tsMs >= win.from - HOUR_MS && h.tsMs <= win.to + HOUR_MS);
 }
 
 /** Newest loaded sample timestamp across the four series, if any. */
