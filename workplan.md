@@ -893,6 +893,19 @@ system monitor, 6b weather history, 6c this bar).
   **1203 passed / 2 skipped**, web **199/199** (+10 over 6b), svelte-check
   0/0. Harness **18/18** — strip renders (19 rects + 19 icons at the
   live view) and the hidden class lands after zooming past a week.
+- **Follow-up fix (same branch, user review): the bar under-preloaded.**
+  It fetched visible ±1 day with a hard escape check while the chart
+  preloads 3× with a half-span buffer — panning outran the loaded hours
+  and left empty stretches the series never show. It now reuses the
+  chart's own primitives: `fetchWindowFor` for the pad (initial fetch =
+  3× visible = 72 h at the default view; `clampWindow` shifts rather
+  than truncates at the domain edge) and `needsRefetch` for the trigger
+  (same `EDGE_BUFFER_RATIO` runway, debounce, and loop-freedom as the
+  series loaders). The spec's window filter also gained a ±1 h edge
+  margin so the straddling hour paints (the clip cuts the overflow) —
+  previously the leading edge could miss up to an hour of bar. Tests
+  pin the 3× span, the in-runway no-refetch, and both straddling-edge
+  hours; gate unchanged (root 1203 / web 199) and harness still 18/18.
 - Next: **step 7** (messages + push).
 
 ### 2026-12-03 (14) — P2 step 6b: weather history data path (branch `p2/step6b-weather-history`)
