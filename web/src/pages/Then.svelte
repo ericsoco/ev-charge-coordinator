@@ -727,7 +727,7 @@
             onclick={() => (sysShown.solar = !sysShown.solar)}
           >
             <span class="swatch" style:background-color={SOLAR_COLOR}></span>
-            <span>☀️: {sysReadout.solarLabel}</span>
+            <span>☀️🔋: {sysReadout.solarLabel}</span>
           </button>
           <button
             type="button"
@@ -738,7 +738,7 @@
             onclick={() => (sysShown.gridExport = !sysShown.gridExport)}
           >
             <span class="swatch" style:background-color={GRID_EXPORT_COLOR}></span>
-            <span>⬆️: {sysReadout.gridExportLabel}</span>
+            <span>⚡️⬆️: {sysReadout.gridExportLabel}</span>
           </button>
           <button
             type="button"
@@ -749,7 +749,7 @@
             onclick={() => (sysShown.gridImport = !sysShown.gridImport)}
           >
             <span class="swatch" style:background-color={GRID_IMPORT_COLOR}></span>
-            <span>⬇️: {sysReadout.gridImportLabel}</span>
+            <span>⚡️⬇️: {sysReadout.gridImportLabel}</span>
           </button>
           <button
             type="button"
@@ -760,7 +760,7 @@
             onclick={() => (sysShown.homeLoad = !sysShown.homeLoad)}
           >
             <span class="swatch" style:background-color={HOME_LOAD_COLOR}></span>
-            <span>🏠: {sysReadout.homeLoadLabel}</span>
+            <span>🏠⚡️: {sysReadout.homeLoadLabel}</span>
           </button>
           <!-- Irradiance has no chart series: no toggle, empty swatch keeps the
                row layout aligned with the items above. -->
