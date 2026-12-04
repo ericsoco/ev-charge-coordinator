@@ -244,10 +244,10 @@ describe('sysReadoutAt irradiance', () => {
 
   it('samples the weather hour covering the timestamp, whole W/m²', () => {
     // Half an hour into the T0 hour; rounded to a whole W/m² (412.6 → 413).
-    expect(sysReadoutAt(data(), T0 + 30 * MINUTE, hours).irradianceLabel).toBe('413W/m²');
+    expect(sysReadoutAt(data(), T0 + 30 * MINUTE, hours).irradianceLabel).toBe('413 W/m²');
     // On the hour and at the end of the covering hour.
-    expect(sysReadoutAt(data(), T0 + 2 * HOUR, hours).irradianceLabel).toBe('250W/m²');
-    expect(sysReadoutAt(data(), T0 + 2 * HOUR + 59 * MINUTE, hours).irradianceLabel).toBe('250W/m²');
+    expect(sysReadoutAt(data(), T0 + 2 * HOUR, hours).irradianceLabel).toBe('250 W/m²');
+    expect(sysReadoutAt(data(), T0 + 2 * HOUR + 59 * MINUTE, hours).irradianceLabel).toBe('250 W/m²');
   });
 
   it('em-dash when no weather hour covers the timestamp', () => {
