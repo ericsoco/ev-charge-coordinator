@@ -14,6 +14,7 @@ import * as decisionInsufficientEnergy from './003-decision-insufficient-energy.
 import * as sessionTargetStop from './004-session-target-stop.js';
 import * as sessionInitialTarget from './005-session-initial-target.js';
 import * as sessionOwnership from './006-session-ownership.js';
+import * as weatherHistory from './007-weather-history.js';
 
 export interface Migration {
   /** Monotonic schema version; equals PRAGMA user_version after up() runs. */
@@ -30,6 +31,7 @@ export const MIGRATIONS: readonly Migration[] = [
   sessionTargetStop,
   sessionInitialTarget,
   sessionOwnership,
+  weatherHistory,
 ];
 
 /** The schema version this build writes and understands. */
