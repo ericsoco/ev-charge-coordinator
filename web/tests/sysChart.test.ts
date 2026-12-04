@@ -12,6 +12,7 @@ import {
   newestSysTs,
   SOLAR_COLOR,
   sysReadoutAt,
+  WEATHER_MAX_SPAN_MS,
   ZERO_LINE_COLOR,
   type SysData,
 } from '../src/pages/sysChart';
@@ -132,6 +133,36 @@ describe('buildSysSpec', () => {
     );
     expect(spec.yDomain).toEqual({ min: -1, max: 1 });
     expect(spec.xTicks.length).toBeGreaterThan(0);
+  });
+
+  it('gates the weather bar at a one-week span and filters hours to the window', () => {
+    expect(WEATHER_MAX_SPAN_MS).toBe(7 * 24 * 60 * 60 * 1000);
+    const hours = [
+      { tsMs: T0 + HOUR, weatherCode: 0, isDay: 1, irradianceWm2: 100 },
+      { tsMs: T0 + 12 * HOUR, weatherCode: 61, isDay: 0, irradianceWm2: null },
+      { tsMs: T0 + 24 * HOUR, weatherCode: 2, isDay: 1, irradianceWm2: 200 }, // boundary stays in
+      { tsMs: T0 + 40 * HOUR, weatherCode: 3, isDay: 1, irradianceWm2: 50 }, // beyond the window
+    ];
+    const visible = buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH, undefined, {
+      hours,
+      visible: true,
+    });
+    expect(visible.weather?.visible).toBe(true);
+    expect(visible.weather?.hours.map((h) => h.tsMs)).toEqual([
+      T0 + HOUR,
+      T0 + 12 * HOUR,
+      T0 + 24 * HOUR,
+    ]);
+
+    const hidden = buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH, undefined, {
+      hours,
+      visible: false,
+    });
+    expect(hidden.weather?.visible).toBe(false);
+    expect(hidden.weather?.hours).toHaveLength(3);
+
+    // No weather argument → nothing fetched yet.
+    expect(buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH).weather).toBeNull();
   });
 });
 

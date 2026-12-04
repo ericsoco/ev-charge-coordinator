@@ -6,8 +6,10 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { SeriesResult } from '../../src/api/types';
-import { createSysChart } from '../src/pages/sysChartView';
+import { createSysChart, WEATHER_STRIP_PX } from '../src/pages/sysChartView';
+import { MARGIN } from '../src/pages/chartViewCore';
 import { buildSysSpec, SOLAR_COLOR, type SysData } from '../src/pages/sysChart';
+import { iconStride } from '../src/pages/weatherIcons';
 import type { TimeWindow } from '../src/pages/bsocChart';
 
 const MINUTE = 60_000;
@@ -18,8 +20,9 @@ const BOUNDS: TimeWindow = { from: T0, to: T0 + DAY };
 /** jsdom has no layout — the view falls back to 600 px wide (FALLBACK_*). */
 const WIDTH = 600;
 const PLOT_LEFT = 46;
-/** Fallback height 300 → top 16, bottom 274 → symmetric zero at 145. */
-const ZERO_Y = 145;
+/** Fallback height 300 → plot top 16 + 24 px weather strip, bottom 274 →
+ * the symmetric zero line sits at the data region's center, 157. */
+const ZERO_Y = 157;
 
 function series(points: Array<[number, number]>): SeriesResult {
   return {
@@ -164,6 +167,52 @@ describe('sys chart view (SysChartHandle)', () => {
     view.dispose();
     expect(el.querySelector('svg')).toBeNull();
     expect(el.querySelector('div[aria-hidden]')).toBeNull(); // rule + dots + spinner
+    el.remove();
+  });
+
+  it('renders the weather strip: ramp rects, thinned icons, gate class', () => {
+    const el = mount();
+    const view = createSysChart(el, () => {});
+    const hours = Array.from({ length: 25 }, (_, i) => ({
+      tsMs: BOUNDS.from + i * HOUR, // boundary hour at BOUNDS.to stays in
+      weatherCode: i % 2 === 0 ? 0 : 61,
+      isDay: 1,
+      irradianceWm2: 400,
+    }));
+    view.setSpec(
+      buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH, undefined, { hours, visible: true })
+    );
+
+    const bar = el.querySelector('.weather-bar');
+    expect(bar).not.toBeNull();
+    expect(bar!.getAttribute('aria-hidden')).toBe('true');
+    expect(bar!.classList.contains('weather-hidden')).toBe(false);
+
+    const rects = [...bar!.querySelectorAll('rect')];
+    expect(rects).toHaveLength(25);
+    expect(rects[0].getAttribute('fill')).toMatch(/^#[0-9a-f]{6}$/);
+    expect(rects[0].getAttribute('fill-opacity')).toBe('0.6');
+    expect(rects[0].getAttribute('y')).toBe(String(MARGIN.top));
+    expect(rects[0].getAttribute('height')).toBe(String(WEATHER_STRIP_PX));
+
+    const stride = iconStride((WIDTH - PLOT_LEFT - 16) / 24);
+    const expectedIcons = hours.filter(
+      (hour) => Math.floor(hour.tsMs / HOUR) % stride === 0
+    ).length;
+    const texts = [...bar!.querySelectorAll('text')];
+    expect(texts).toHaveLength(expectedIcons);
+    expect(texts.length).toBeGreaterThan(0);
+    expect(texts[0].textContent).toBeTruthy();
+
+    // Past the gate: same geometry, faded via the hidden class.
+    view.setSpec(
+      buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH, undefined, { hours, visible: false })
+    );
+    expect(el.querySelector('.weather-bar')!.classList.contains('weather-hidden')).toBe(true);
+    expect(el.querySelectorAll('.weather-bar rect')).toHaveLength(25);
+
+    view.dispose();
+    expect(el.querySelector('.weather-bar')).toBeNull();
     el.remove();
   });
 });

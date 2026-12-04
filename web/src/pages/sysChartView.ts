@@ -37,8 +37,19 @@ import {
   type SysSeriesKey,
   type SysSpec,
 } from './sysChart';
+import { iconStride, irradianceColor, wmoIcon } from './weatherIcons';
 
 export type SysChartHandle = CoreChartHandle<SysSpec>;
+
+/**
+ * Reserved headroom at the plot top for the weather bar: the areas' y
+ * range stops below it, so the bar never overlaps the series (the
+ * requirement's buffer) and the geometry stays put across the bar's
+ * visibility gate.
+ */
+export const WEATHER_STRIP_PX = 24;
+
+const HOUR_MS = 3_600_000;
 
 const SERIES_COLORS: Record<SysSeriesKey, string> = {
   solar: SOLAR_COLOR,
@@ -79,6 +90,11 @@ export function createSysChart(
   const fillsG = plot.append('g');
   const edgesG = plot.append('g');
   const zeroG = plot.append('g');
+  // Above the areas, inside the clip; fades via class past the gate.
+  const weatherG = plot
+    .append('g')
+    .attr('class', 'weather-bar')
+    .attr('aria-hidden', 'true');
   const xAxisG = svg.append('g');
   const yAxisG = svg.append('g');
   const zeroPath = zeroG
@@ -98,15 +114,18 @@ export function createSysChart(
     const w = chartWidth();
     const h = el.clientHeight || FALLBACK_HEIGHT;
     const top = MARGIN.top;
+    // Areas live below the reserved weather strip.
+    const dataTop = top + WEATHER_STRIP_PX;
     const bottom = h - MARGIN.bottom;
     svg.attr('width', w).attr('height', h);
     x = scaleTime()
       .domain([win.from, win.to])
       .range([MARGIN.left, w - MARGIN.right]);
-    // Bipolar domain: min < 0 < max, so y(0) lands dead center.
+    // Bipolar domain: min < 0 < max, so y(0) lands at the data region's
+    // center — below the strip, which keeps the areas out of the bar.
     y = scaleLinear()
       .domain([spec.yDomain.min, spec.yDomain.max])
-      .range([bottom, top]);
+      .range([bottom, dataTop]);
     clipRect
       .attr('x', MARGIN.left)
       .attr('y', top)
@@ -151,6 +170,50 @@ export function createSysChart(
     zeroPath
       .attr('stroke', spec.colors.zeroLine)
       .attr('d', `M${MARGIN.left},${y(0)}L${w - MARGIN.right},${y(0)}`);
+
+    // Weather bar: per-hour ramp rects (60% alpha) + stride-thinned emoji
+    // icons in the reserved strip; the hidden class fades it over 0.5 s.
+    const weather = spec.weather;
+    weatherG.attr(
+      'class',
+      weather?.visible ? 'weather-bar' : 'weather-bar weather-hidden'
+    );
+    const rects = (weather?.hours ?? [])
+      .map((hour) => ({
+        from: hour.tsMs,
+        to: hour.tsMs + HOUR_MS,
+        fill: irradianceColor(hour.irradianceWm2),
+      }))
+      .filter((rect): rect is { from: number; to: number; fill: string } => rect.fill !== null);
+    weatherG
+      .selectAll<SVGRectElement, { from: number; to: number; fill: string }>('rect')
+      .data(rects)
+      .join('rect')
+      .attr('x', (d) => x!(d.from))
+      .attr('width', (d) => Math.max(0, x!(d.to) - x!(d.from)))
+      .attr('y', top)
+      .attr('height', WEATHER_STRIP_PX)
+      .attr('fill', (d) => d.fill)
+      .attr('fill-opacity', 0.6);
+
+    const hourWidthPx = Math.abs(x!(win.from + HOUR_MS) - x!(win.from));
+    const stride = iconStride(hourWidthPx);
+    const icons = (weather?.hours ?? [])
+      .filter((hour) => Math.floor(hour.tsMs / HOUR_MS) % stride === 0)
+      .map((hour) => ({
+        ts: hour.tsMs + HOUR_MS / 2,
+        icon: wmoIcon(hour.weatherCode, hour.isDay),
+      }))
+      .filter((icon): icon is { ts: number; icon: string } => icon.icon !== null);
+    weatherG
+      .selectAll<SVGTextElement, { ts: number; icon: string }>('text')
+      .data(icons)
+      .join('text')
+      .attr('x', (d) => x!(d.ts))
+      .attr('y', top + 16) // baseline near the strip's center for a 12 px glyph
+      .attr('text-anchor', 'middle')
+      .attr('font-size', '12px')
+      .text((d) => d.icon);
 
     const tickTs = spec.xTicks
       .filter((t) => t.ts >= win.from && t.ts <= win.to)
