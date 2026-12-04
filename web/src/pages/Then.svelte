@@ -62,8 +62,6 @@
   const MAX_SESSION_PAGES = 10;
   /** Debounce between zoom/pan interaction and a lazy refetch. */
   const REFRESH_DEBOUNCE_MS = 300;
-  /** Day padding on each side of the weather-history fetch window. */
-  const DAY_MS = 86_400_000;
 
   const now0 = Date.now();
   /**
@@ -463,26 +461,27 @@
   }
 
   /**
-   * Fetch padded weather history for the sys window — one day of margin
-   * each side. Failures keep the last good rows: the overlay is
-   * decorative and the real loaders own auth/failure UX.
+   * Fetch preloaded weather history for the sys window — the chart's own
+   * runway (visible ±100%, clamped into the domain) so panning never
+   * outruns the loaded hours. Failures keep the last good rows: the
+   * overlay is decorative and the real loaders own auth/failure UX.
    */
   async function loadWeather(win: TimeWindow): Promise<void> {
-    const from = win.from - DAY_MS;
-    const to = win.to + DAY_MS;
+    const padded = fetchWindowFor(win, domain);
     try {
-      const res = await fetchWeather(from, to);
+      const res = await fetchWeather(padded.from, padded.to);
       if (Array.isArray(res.hours)) {
         weatherHours = res.hours;
-        weatherBounds = { from, to };
+        weatherBounds = padded;
       }
     } catch {
       // Keep the last good rows; nothing to surface for a decorative overlay.
     }
   }
 
-  // Weather bar: fetch when the visible window leaves the loaded coverage
-  // (debounced so gestures settle first); past the one-week gate this
+  // Weather bar: fetch when the chart's refetch buffer says the loaded
+  // runway is spent (same EDGE_BUFFER_RATIO behavior as the series —
+  // debounced so gestures settle first); past the one-week gate this
   // stops requesting entirely and the bar fades via the spec's flag.
   // Called from every site that moves the sys window — `sysLastVisible`
   // is a plain binding, so an effect could not observe it.
@@ -490,7 +489,7 @@
     const win = sysLastVisible;
     if (win === null || spanOf(win) > WEATHER_MAX_SPAN_MS) return;
     const bounds = weatherBounds;
-    if (bounds !== null && win.from >= bounds.from && win.to <= bounds.to) return;
+    if (bounds !== null && !needsRefetch(win, bounds, domain)) return;
     if (weatherTimer !== null) clearTimeout(weatherTimer);
     weatherTimer = setTimeout(() => {
       weatherTimer = null;

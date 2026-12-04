@@ -138,10 +138,12 @@ describe('buildSysSpec', () => {
   it('gates the weather bar at a one-week span and filters hours to the window', () => {
     expect(WEATHER_MAX_SPAN_MS).toBe(7 * 24 * 60 * 60 * 1000);
     const hours = [
+      { tsMs: T0 - HOUR, weatherCode: 1, isDay: 1, irradianceWm2: 10 }, // straddles the left edge
       { tsMs: T0 + HOUR, weatherCode: 0, isDay: 1, irradianceWm2: 100 },
       { tsMs: T0 + 12 * HOUR, weatherCode: 61, isDay: 0, irradianceWm2: null },
       { tsMs: T0 + 24 * HOUR, weatherCode: 2, isDay: 1, irradianceWm2: 200 }, // boundary stays in
-      { tsMs: T0 + 40 * HOUR, weatherCode: 3, isDay: 1, irradianceWm2: 50 }, // beyond the window
+      { tsMs: T0 + 24.5 * HOUR, weatherCode: 3, isDay: 1, irradianceWm2: 50 }, // straddles the right edge
+      { tsMs: T0 + 40 * HOUR, weatherCode: 3, isDay: 1, irradianceWm2: 50 }, // beyond the margin
     ];
     const visible = buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH, undefined, {
       hours,
@@ -149,9 +151,11 @@ describe('buildSysSpec', () => {
     });
     expect(visible.weather?.visible).toBe(true);
     expect(visible.weather?.hours.map((h) => h.tsMs)).toEqual([
+      T0 - HOUR,
       T0 + HOUR,
       T0 + 12 * HOUR,
       T0 + 24 * HOUR,
+      T0 + 24.5 * HOUR,
     ]);
 
     const hidden = buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH, undefined, {
@@ -159,7 +163,7 @@ describe('buildSysSpec', () => {
       visible: false,
     });
     expect(hidden.weather?.visible).toBe(false);
-    expect(hidden.weather?.hours).toHaveLength(3);
+    expect(hidden.weather?.hours).toHaveLength(5);
 
     // No weather argument → nothing fetched yet.
     expect(buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH).weather).toBeNull();

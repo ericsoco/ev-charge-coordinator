@@ -31,6 +31,7 @@ import {
   GRID_EXPORT_COLOR,
   GRID_IMPORT_COLOR,
   HOME_LOAD_COLOR,
+  HOUR_MS,
   SOLAR_COLOR,
   SYS_SERIES_KEYS,
   type SysPoint,
@@ -48,8 +49,6 @@ export type SysChartHandle = CoreChartHandle<SysSpec>;
  * visibility gate.
  */
 export const WEATHER_STRIP_PX = 24;
-
-const HOUR_MS = 3_600_000;
 
 const SERIES_COLORS: Record<SysSeriesKey, string> = {
   solar: SOLAR_COLOR,
