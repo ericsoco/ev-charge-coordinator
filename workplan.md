@@ -853,6 +853,38 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-12-04 (19) — Sync-charts toggle: mobile-style switch + eased re-link (branch `feat/web-sync-charts-toggle`)
+
+`docs/TODO.md` item 7 (both sub-items): the sync control is a pure-CSS
+mobile-style switch (native checkbox kept for semantics/focus, visually
+hidden behind a track + knob; focus ring on the track) titled "Sync charts",
+and re-linking animates instead of snapping.
+
+- **Re-link animation** (the 2026-12-02 interaction decision, now eased):
+  the sys chart adopts the session chart's window over **0.5 s easeOutCubic**;
+  the session chart is the reference and never moves. `onSyncToggle` calls
+  `sysView.animateTo(target, SYNC_RELINK_DURATION_MS, easeOutCubic, onEnd)`
+  instead of `applyWindow(target)`; `handleSysZoomWindow` suppresses the
+  linked fan-out while `relinking` (frames still track `sysLastVisible`, so
+  a mid-flight interrupt stays consistent) with the equality guards intact.
+  `onEnd` settles exactly once — landed or superseded (gesture/applyWindow/
+  dispose cancel through it) — so the suppression cannot wedge. Unlink is
+  unchanged (flag flip, no snap).
+- **Transition parameterization** (pure `sessionsSelector.ts` +
+  `chartViewCore.ts`): `startTransition`/`easedWindow`/`animateTo` take an
+  `ease` (+ `onEnd`); new `EaseFn`, `easeOutCubic`, `SYNC_RELINK_DURATION_MS
+  = 500` beside `FOCUS_DURATION_MS`. Session focus unchanged (1 s
+  easeInOutCubic defaults).
+- Tests: `then.test.ts` text pin → "Sync charts"; re-link asserts
+  `animateTo(winA, 500, easeOutCubic, …)` with the BSoC chart held still,
+  frames don't fan out until settle, and the echo equality guard still
+  dedupes; `then-toggle.test.ts` switch a11y (checked by default, focusable,
+  flips on click); `sessionsSelector.test.ts` +5 (default-ease pin, easeOut
+  frame math, onEnd land/cancel/reduced-motion). Gate green: root
+  **1203 passed / 2 skipped**, web **218/218**, svelte-check 0/0. Scope
+  guard honored: weather bar and sys legend untouched beyond the merged
+  siblings. Landed to local `main` same day (cherry-pick, kanban delivery).
+
 ### 2026-12-04 (19) — weather icon contrast (branch `fix/web-weather-icon-contrast`)
 
 User report: the weather-bar glyphs rendered in a dark stroke (theme
