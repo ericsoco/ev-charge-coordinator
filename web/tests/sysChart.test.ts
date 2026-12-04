@@ -4,7 +4,7 @@
  * the readout helpers. Pure — no DOM.
  */
 import { describe, expect, it } from 'vitest';
-import type { SeriesResult } from '../../src/api/types';
+import type { SeriesResult, WeatherHour } from '../../src/api/types';
 import { formatXTick, xTicksMs, type TimeWindow } from '../src/pages/bsocChart';
 import {
   buildSysSpec,
@@ -207,5 +207,37 @@ describe('newestSysTs / sysReadoutAt', () => {
     const none = sysReadoutAt(d, null);
     expect(none.tsLabel).toBe('—');
     expect(none.homeLoadLabel).toBe('—');
+    expect(none.irradianceLabel).toBe('—');
+  });
+});
+
+describe('sysReadoutAt irradiance', () => {
+  // Hour rows with a deliberate gap — no hour covers [T0 + 1 h, T0 + 2 h).
+  const hours: WeatherHour[] = [
+    { tsMs: T0, weatherCode: 0, isDay: 1, irradianceWm2: 412.6 },
+    { tsMs: T0 + 2 * HOUR, weatherCode: 1, isDay: 1, irradianceWm2: 250 },
+    { tsMs: T0 + 3 * HOUR, weatherCode: 2, isDay: 1, irradianceWm2: null },
+  ];
+
+  it('samples the weather hour covering the timestamp, whole W/m²', () => {
+    // Half an hour into the T0 hour; rounded to a whole W/m² (412.6 → 413).
+    expect(sysReadoutAt(data(), T0 + 30 * MINUTE, hours).irradianceLabel).toBe('413W/m²');
+    // On the hour and at the end of the covering hour.
+    expect(sysReadoutAt(data(), T0 + 2 * HOUR, hours).irradianceLabel).toBe('250W/m²');
+    expect(sysReadoutAt(data(), T0 + 2 * HOUR + 59 * MINUTE, hours).irradianceLabel).toBe('250W/m²');
+  });
+
+  it('em-dash when no weather hour covers the timestamp', () => {
+    // Inside the row gap: the T0 hour no longer covers this timestamp.
+    expect(sysReadoutAt(data(), T0 + 90 * MINUTE, hours).irradianceLabel).toBe('—');
+    // Before the first row / past the last row's hour.
+    expect(sysReadoutAt(data(), T0 - MINUTE, hours).irradianceLabel).toBe('—');
+    expect(sysReadoutAt(data(), T0 + 4 * HOUR + MINUTE, hours).irradianceLabel).toBe('—');
+    // Covering hour exists but carries no irradiance value.
+    expect(sysReadoutAt(data(), T0 + 3 * HOUR + MINUTE, hours).irradianceLabel).toBe('—');
+    // No weather loaded (nothing fetched yet) or a null cursor.
+    expect(sysReadoutAt(data(), T0 + 30 * MINUTE).irradianceLabel).toBe('—');
+    expect(sysReadoutAt(data(), T0 + 30 * MINUTE, []).irradianceLabel).toBe('—');
+    expect(sysReadoutAt(data(), null, hours).irradianceLabel).toBe('—');
   });
 });

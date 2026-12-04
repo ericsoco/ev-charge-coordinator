@@ -360,7 +360,7 @@
   const sysReadout = $derived.by(() => {
     const current = sysData;
     if (current === null) return null;
-    return sysReadoutAt(current, sysCursorTs ?? newestSysTs(current));
+    return sysReadoutAt(current, sysCursorTs ?? newestSysTs(current), weatherHours);
   });
 
   /**
@@ -762,6 +762,12 @@
             <span class="swatch" style:background-color={HOME_LOAD_COLOR}></span>
             <span>🏠: {sysReadout.homeLoadLabel}</span>
           </button>
+          <!-- Irradiance has no chart series: no toggle, empty swatch keeps the
+               row layout aligned with the items above. -->
+          <span class="readout-item">
+            <span class="swatch" aria-hidden="true"></span>
+            <span>☀️⬇️ {sysReadout.irradianceLabel}</span>
+          </span>
         </div>
       {/if}
     {/if}
