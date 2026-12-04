@@ -153,6 +153,21 @@ export interface SessionsResponse {
   sessions: SessionSummary[];
 }
 
+/** One hour of weather history (GET /api/weather). */
+export interface WeatherHour {
+  tsMs: number;
+  /** WMO weather code; null when the source had no value for the hour. */
+  weatherCode: number | null;
+  /** 1 = day, 0 = night; null when unknown. */
+  isDay: number | null;
+  irradianceWm2: number | null;
+}
+
+/** Mirror of GET /api/weather. */
+export interface WeatherResponse {
+  hours: WeatherHour[];
+}
+
 /**
  * A future Messages-tab row (the `notifications` table and notifier-fanout
  * writes land first). Documented now so the app can bind to the

@@ -1,5 +1,6 @@
 /**
- * Store reads for the read API: /api/now, /api/sessions, /api/messages.
+ * Store reads for the read API: /api/now, /api/sessions, /api/weather,
+ * /api/messages.
  *
  * SQL lives here (precedent: commands/system.ts status queries) — the API
  * reads through the daemon's in-process handle; it never opens its own
@@ -10,19 +11,27 @@ import type { DatabaseSync } from 'node:sqlite';
 import { HOME_SITE, type EventKind, type SessionStopReason, type SiteId } from '../store/types.js';
 import * as evStore from '../store/EvStore.js';
 import * as homeBattery from '../store/HomeBatteryStore.js';
+import * as historyStore from '../store/WeatherHistoryStore.js';
 import * as sessionStore from '../store/SessionStore.js';
 import { formatLocalTimestamp } from '../utils/time.js';
 import { ApiError } from './ApiError.js';
 import { deriveChargingSpans, intervalEnergyKwh } from './charging.js';
-import { intParamOr } from './params.js';
+import { intParam, intParamOr } from './params.js';
 import type {
   MessagesResponse,
   NowResponse,
   SessionSummary,
   SessionsResponse,
+  WeatherResponse,
 } from './types.js';
 
-export type { ApiMessage, MessagesResponse, SessionSummary, SessionsResponse } from './types.js';
+export type {
+  ApiMessage,
+  MessagesResponse,
+  SessionSummary,
+  SessionsResponse,
+  WeatherResponse,
+} from './types.js';
 
 export interface NowDeps {
   db: DatabaseSync;
@@ -230,6 +239,46 @@ export function readSessions(
   });
 
   return { total: Number(totalRow.n), limit, offset, sessions };
+}
+
+/** Upper bound on one /api/weather range (the chart's year + margin). */
+export const MAX_WEATHER_SPAN_MS = 400 * 86_400_000;
+
+/** Validate ?from&to (epoch ms); junk, inverted, or oversized ranges → 400. */
+export function parseWeatherParams(
+  query: Record<string, unknown>
+): { fromMs: number; toMs: number } {
+  const fromMs = intParam(query, 'from');
+  const toMs = intParam(query, 'to');
+  if (fromMs === undefined || toMs === undefined) {
+    throw new ApiError(400, 'from and to are required (epoch milliseconds)');
+  }
+  if (fromMs < 0) throw new ApiError(400, 'from must be >= 0 (epoch milliseconds)');
+  if (toMs <= fromMs) throw new ApiError(400, 'to must be greater than from');
+  if (toMs - fromMs > MAX_WEATHER_SPAN_MS) {
+    throw new ApiError(
+      400,
+      `range spans more than ${Math.round(MAX_WEATHER_SPAN_MS / 86_400_000)} days`
+    );
+  }
+  return { fromMs, toMs };
+}
+
+/** Hourly weather history for [from, to]; native resolution, no bucketing. */
+export function readWeather(
+  db: DatabaseSync,
+  query: Record<string, unknown>
+): WeatherResponse {
+  const { fromMs, toMs } = parseWeatherParams(query);
+  const rows = historyStore.readRange(db, fromMs, toMs);
+  return {
+    hours: rows.map((row) => ({
+      tsMs: row.hourTsMs,
+      weatherCode: row.weatherCode,
+      isDay: row.isDay,
+      irradianceWm2: row.irradianceWm2,
+    })),
+  };
 }
 
 /** Always empty until the notifications table lands. */

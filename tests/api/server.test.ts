@@ -13,6 +13,7 @@ import { openStore } from '../../src/store/database.js';
 import * as homeBattery from '../../src/store/HomeBatteryStore.js';
 import * as evStore from '../../src/store/EvStore.js';
 import * as sessionStore from '../../src/store/SessionStore.js';
+import * as weatherHistory from '../../src/store/WeatherHistoryStore.js';
 import {
   DEFAULT_API_PORT,
   DEV_ORIGIN,
@@ -157,7 +158,12 @@ describe('bearer auth (every /api route)', () => {
   });
 
   it('applies to every endpoint, not just /api/now', async () => {
-    for (const p of ['/api/series?metric=ev_soc&from=1&to=2', '/api/sessions', '/api/messages']) {
+    for (const p of [
+      '/api/series?metric=ev_soc&from=1&to=2',
+      '/api/sessions',
+      '/api/weather?from=1&to=2',
+      '/api/messages',
+    ]) {
       expect((await get(p, { token: null })).status, p).toBe(401);
     }
   });
@@ -346,6 +352,40 @@ describe('GET /api/sessions', () => {
     for (const query of ['limit=0', 'limit=201', 'limit=abc', 'offset=-1']) {
       const res = await get(`/api/sessions?${query}`);
       expect(res.status, query).toBe(400);
+    }
+  });
+});
+
+describe('GET /api/weather', () => {
+  it('returns hourly rows in range, ordered, with nulls preserved', async () => {
+    weatherHistory.upsertHours(
+      db,
+      [
+        { hourTsMs: 3_000, weatherCode: 61, isDay: 0 },
+        { hourTsMs: 1_000, weatherCode: 2, isDay: 1, irradianceWm2: 400 },
+      ],
+      9_999
+    );
+    const body = await json(await get('/api/weather?from=0&to=4000'));
+    expect(body).toEqual({
+      hours: [
+        { tsMs: 1_000, weatherCode: 2, isDay: 1, irradianceWm2: 400 },
+        { tsMs: 3_000, weatherCode: 61, isDay: 0, irradianceWm2: null },
+      ],
+    });
+  });
+
+  it('400s on missing, junk, inverted, or oversized ranges', async () => {
+    for (const query of [
+      '',
+      '?from=abc&to=2',
+      '?from=0',
+      '?from=100&to=100',
+      '?from=0&to=34560000001', // > 400 days
+    ]) {
+      const res = await get(`/api/weather${query}`);
+      expect(res.status, query).toBe(400);
+      expect((await json(res)).error).toEqual(expect.any(String));
     }
   });
 });

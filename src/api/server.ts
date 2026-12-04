@@ -21,7 +21,7 @@ import express, {
 import { credentialStore } from '../utils/credentials.js';
 import { HOME_SITE } from '../store/types.js';
 import { ApiError } from './ApiError.js';
-import { readMessages, readNow, readSessions } from './reads.js';
+import { readMessages, readNow, readSessions, readWeather } from './reads.js';
 import { parseSeriesParams, querySeries } from './series.js';
 
 /** The Vite dev origin; prod is same-origin. */
@@ -165,6 +165,13 @@ export function createApiApp(options: ApiAppOptions): Application {
     '/api/sessions',
     route((req, res) => {
       res.json(readSessions(options.db, req.query, HOME_SITE, nowMs));
+    })
+  );
+
+  app.get(
+    '/api/weather',
+    route((req, res) => {
+      res.json(readWeather(options.db, req.query));
     })
   );
 

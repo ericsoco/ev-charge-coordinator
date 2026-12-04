@@ -63,6 +63,7 @@ and needs none.
 | GET | `/api/now` | Current vehicle + home-battery state, active session, sample freshness |
 | GET | `/api/series` | Downsampled time series for the charts |
 | GET | `/api/sessions` | Paginated charging-session list with tooltip data |
+| GET | `/api/weather` | Hourly weather history for the weather bar |
 | GET | `/api/messages` | Notification history (empty until the notifications table lands) |
 | GET | `/` | The built web app (`web/dist`) or a placeholder page |
 
@@ -220,6 +221,32 @@ are kWh per bucket.
   delta over the episode's samples (`null` once samples age out of
   `retentionDays`). An empty array = no charging observed (a
   zero-charge plug-in).
+
+## GET /api/weather
+
+| Param | Default | Meaning |
+|---|---|---|
+| `from` | — | range start, epoch ms (required) |
+| `to` | — | range end, epoch ms (required, `> from`, span ≤ 400 days) |
+
+```json
+{
+  "hours": [
+    { "tsMs": 1794181380000, "weatherCode": 2, "isDay": 1, "irradianceWm2": 412.5 },
+    { "tsMs": 1794184980000, "weatherCode": 61, "isDay": 0, "irradianceWm2": 0 }
+  ]
+}
+```
+
+- Native **hourly** rows, ordered by hour — no bucketing (the weather
+  bar thins icons client-side, never denser than one per hour).
+- Served from the local `weather_history` table, kept topped up by the
+  daemon's daily backfill: the forecast API's `past_days` window for the
+  recent hours the archive still lags on, plus the archive API in ≤ 30-day
+  date chunks back one year (hourly rows either way — chunking only bounds
+  each HTTP payload). Never pruned (~9 000 rows/year).
+- `weatherCode` = WMO code, `isDay` = 1/0, `irradianceWm2` = shortwave;
+  any is `null` when the source had no value for the hour.
 
 ## GET /api/messages
 
