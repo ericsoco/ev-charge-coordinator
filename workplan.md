@@ -112,10 +112,9 @@
 ## P2 — graphical UX (active plan)
 
 > Status: **steps 1–5 complete (steps 1–4 on 2026-11-11, step 5 on 2026-11-13);
-> step 5b complete (session charging spans, 2026-12-02). Step 6 in progress —
-> sub-step plan recorded below (6a → 6b → 6c); 6a (system monitor chart +
-> linked zoom) landed 2026-12-02, 6b (weather history path) landed
-> 2026-12-03, next: 6c (weather bar overlay).**
+> step 5b complete (session charging spans, 2026-12-02). Step 6 COMPLETE
+> (6a system monitor + linked zoom on 2026-12-02, 6b weather history path +
+> 6c weather bar overlay on 2026-12-03/04). Next: step 7 (messages + push).**
 > Design basis:
 > [requirements.md](./docs/requirements.md) 2026.Nov.07 entry, [design.md](./docs/design.md)
 > §3.9/§7 seams + §8, [charts-research.md](./docs/charts-research.md). Same discipline as
@@ -853,6 +852,48 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 ## Log
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
+
+### 2026-12-04 (15) — P2 step 6c: weather bar overlay (branch `p2/step6c-weather-bar`)
+
+Third step-6 sub-step (plan above) — **step 6 is now complete** (6a
+system monitor, 6b weather history, 6c this bar).
+
+- **Helpers** (`web/src/pages/weatherIcons.ts`, pure): `wmoIcon` — WMO
+  code → emoji with day/night variants for the sky-condition codes only
+  (precipitation reads the same after dark), the structure of
+  Open-Meteo's documented icon mapping adapted to zero-dep emoji;
+  `irradianceColor` — clamped 3-stop night→twilight→full-sun RGB ramp;
+  `iconStride` — ≥ 40 px between icons, never denser than 1/hour.
+- **Spec** (`sysChart.ts`): `WEATHER_MAX_SPAN_MS` (one week) + the
+  `weather` field (hours pre-filtered to the visible window — boundary
+  hour kept, beyond-window dropped — plus the visibility flag; null
+  until the first fetch).
+- **View** (`sysChartView.ts`): a 24 px strip is reserved at the plot
+  top and the areas' y-range stops below it — the requirement's
+  buffer is structural and the geometry never shifts across the gate
+  (zero line moves to the data-region center: `ZERO_Y` 145 → 157).
+  Per-hour ramp rects at `fill-opacity: 0.6`, stride-thinned emoji
+  icons on the absolute-hour grid (stable under panning), group
+  `aria-hidden`, fade via the `weather-hidden` class.
+- **Page** (`Then.svelte` + `lib/api.ts` + `app.css`): `fetchWeather`
+  transport; `scheduleWeatherFetch` (one-week gate → coverage check
+  against the loaded bounds → 300 ms debounce → ±1-day padded fetch,
+  failures keep last-good rows) called imperatively from **every site
+  that moves the sys window** (both zoom handlers, lifecycle init,
+  re-link snap). Two reactive traps found and fixed en route, both
+  stemming from `sysLastVisible` being a plain binding: an `$effect`
+  on it never re-ran (→ imperative scheduling), and `$derived` gate
+  state cached stale values (→ the gate is now read inline inside
+  `rebuildSysSpec`). Weather arrivals rebuild through the existing
+  lifecycle subscription to `$state` `weatherHours`. CSS: 0.5 s opacity
+  transition, disabled under `prefers-reduced-motion`.
+- Tests: `weatherIcons.test.ts` (7), spec gate/filter (+1), strip
+  render (+1), then.test fetch matrix (+1: initial padded fetch, no
+  request past the gate, refetch on coverage escape). Gate green: root
+  **1203 passed / 2 skipped**, web **199/199** (+10 over 6b), svelte-check
+  0/0. Harness **18/18** — strip renders (19 rects + 19 icons at the
+  live view) and the hidden class lands after zooming past a week.
+- Next: **step 7** (messages + push).
 
 ### 2026-12-03 (14) — P2 step 6b: weather history data path (branch `p2/step6b-weather-history`)
 
