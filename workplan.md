@@ -853,6 +853,40 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-12-04 (16) — Weather bar: emoji → Weather Icons glyphs (branch `feat/web-weather-icons`)
+
+- **Mapping** (`web/src/pages/weatherIcons.ts`, pure): `wmoIcon` now returns
+  weather-icons icon names, replicating Open-Meteo Web's mapping
+  (`open-meteo/open-meteo-website` PR #1144, `src/lib/utils/weather-codes.ts`)
+  exactly — the full 79-code `weatherCodes` table and its day/night handling
+  (`wi-day-*`/`wi-night-*` flip everywhere but `strong-wind`/`dust`/
+  `snowflake-cold`/`tornado`). Deliberate divergence: unknown/missing codes
+  map to no icon (upstream's `?? 'clear'` fallback would invent clear-sky
+  icons); the upstream table's gap at code 97 is preserved (97 → no icon).
+  New pure `iconGlyph(name)` maps icon names to the font's codepoints;
+  `wi-day-clear` (the mapping's name) draws the font's `wi-day-sunny` glyph —
+  the one name the font's classes don't define.
+- **Rendering** (`sysChartView.ts`): SVG `text.wi-glyph` with the glyph char,
+  `fill: currentColor` (theme intact). Font glyphs share one advance grid —
+  every icon is exactly one width; the only width-related logic ever present
+  was the stride thinning (unchanged: ≥ `MIN_ICON_SPACING_PX`, never denser
+  than 1/hour). No width-compensation code existed to remove.
+- **Font:** vendored 26-glyph subset of Weather Icons 2.0.10
+  (`web/src/assets/weathericons-subset.woff2`, 10.7 kB) —
+  `python3 -m fontTools.subset weathericons-regular-webfont.woff2
+  --unicodes=U+F002,…,U+F076 --flavor=woff2` from erikflowers/weather-icons
+  master + OFL 1.1 text (`OFL-1.1.txt`); `app.css` gains `@font-face` +
+  `.wi-glyph`. npm `weather-icons` rejected — stale 1.3.2 (2015), not the
+  2.0 icon set. `NOTICE` gains the Weather Icons entry (SIL OFL 1.1 font +
+  MIT CSS/LESS/SASS).
+- **Tests:** `weatherIcons.test.ts` pins the full mapping (every code × day +
+  night), the agnostic set, the null contract, and glyph codepoints +
+  name→glyph coverage (7 → 11 tests); `sysChartView.test.ts` pins the
+  rendered glyph text per hour code + `wi-glyph` class (stride pins
+  unchanged). Gate: `npm run check` green — root **1203 passed / 2 skipped**,
+  web **203/203**, svelte-check 0/0. Scope guard honored: visibility gate,
+  fetch logic, and the sys chart legend untouched.
+
 ### 2026-12-04 (15) — P2 step 6c: weather bar overlay (branch `p2/step6c-weather-bar`)
 
 Third step-6 sub-step (plan above) — **step 6 is now complete** (6a
