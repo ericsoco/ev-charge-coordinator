@@ -30,6 +30,7 @@ import { createNotifierFanout } from '../notifiers/fanout.js';
 import { createFailureThrottle } from '../notifiers/throttle.js';
 import type { Notifier } from '../notifiers/types.js';
 import { createWeatherSampler, type FetchForecast } from './WeatherSampler.js';
+import { createWeatherHistoryTask } from './WeatherHistory.js';
 import { DEFAULT_WEATHER_POLICY } from '../utils/weather.js';
 import { clearRuntimeState, readRuntimeState, writeRuntimeState } from '../services/ProcessManager.js';
 import {
@@ -330,6 +331,15 @@ async function prepare(options: RunDaemonOptions): Promise<Prepared> {
       getHomeLocation: options.getHomeLocation ?? (() => credentialStore.getHomeLocation()),
       fetchSec: options.config.weatherFetchSec,
       fetchForecast: options.fetchForecast,
+      log,
+      nowMs,
+    })
+  );
+
+  tasks.push(
+    createWeatherHistoryTask({
+      db,
+      getHomeLocation: options.getHomeLocation ?? (() => credentialStore.getHomeLocation()),
       log,
       nowMs,
     })
