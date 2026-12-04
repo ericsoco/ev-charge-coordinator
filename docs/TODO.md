@@ -43,7 +43,20 @@ CHART/APP REFINEMENTS
     E.g. see sessionsSelector.ts::103 -- `// No spans + real session energy means events said nothing — make no claim.`
 [ ] add inertia to horizontal pan on mobile
 [ ] Panning is backwards from what I expected (after d3 migration) -- but is this actually better?
+    -- check this on desktop also before changing
 [ ] Tick spacing (x-axis) still not ideal
+    -- check this on desktop also before changing
+[ ] system chart fixes
+    [ ] x-axis + legend is below scrollable area on ipad chrome devtools emulator -- i can't see it?
+    [ ] legend spills off right edge of viewport
+    [ ] seeing "0.00 kWh", "0.01 kWh" -- just takes up horizontal space...
+    [ ] Sync zoom toggle
+        [ ] Animate system chart to new position when toggling on
+        [ ] Style as a (mobile-style) toggle instead of checkbox
+    [ ] Refine colors / styling on system chart
+    [ ] everything is rendering above the centerline, not both above+below
+[ ] Need to design Then page container, to make information hierarchy clearer
+[ ] can't scroll entire page when over chart, and charts take up a lot of real estate
 [ ] Session selector refinements
     [ ] Add amount charged (% BSoC? kWh? both are shown beneath selector)
     [ ] Omit short sessions?
@@ -52,6 +65,8 @@ CHART/APP REFINEMENTS
         - instead of HH:mm, it's just <(H)H>a/p
     [ ] Clean up SessionReadout (below selector, for selected session) --
         it has a lot of content, and the display is cluttered.
+[ ] Is our app fecthing directly from OpenMeteo? If so, why not cache historical weather data instead,
+    and just fetch from our own backend?
 
 
 SCALING
