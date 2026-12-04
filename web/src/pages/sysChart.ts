@@ -234,7 +234,7 @@ function irradianceAtOrBefore(hours: WeatherHour[] | null, tsMs: number | null):
     tsMs
   );
   if (hour === null || tsMs - hour.tsMs >= HOUR_MS) return '—';
-  return hour.irradianceWm2 === null ? '—' : `${Math.round(hour.irradianceWm2)}W/m²`;
+  return hour.irradianceWm2 === null ? '—' : `${Math.round(hour.irradianceWm2)} W/m²`;
 }
 
 /**

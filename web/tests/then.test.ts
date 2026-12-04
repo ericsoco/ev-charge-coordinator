@@ -365,14 +365,14 @@ describe('System monitor', () => {
     expect(screen.getByText('⚡️⬇️: 0 kWh')).toBeTruthy();
     expect(screen.getByText('🏠⚡️: -12.34 kWh')).toBeTruthy();
     // Irradiance row: the weather hour covering the newest sample (Nov 13 10:30).
-    await waitFor(() => expect(screen.getByText('☀️⬇️ 250W/m²')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('☀️⬇️ 250 W/m²')).toBeTruthy());
   });
 
   it('irradiance samples the covering weather hour, — when none covers', async () => {
     await renderThen();
-    await waitFor(() => expect(screen.getByText('☀️⬇️ 250W/m²')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('☀️⬇️ 250 W/m²')).toBeTruthy());
     chart.pointerMove!(PLUG7 - HOUR); // Nov 12 15:51 — covered by the 15:00 hour
-    await waitFor(() => expect(screen.getByText('☀️⬇️ 412W/m²')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('☀️⬇️ 412 W/m²')).toBeTruthy());
     chart.pointerMove!(PLUG7 + 3 * HOUR); // Nov 12 19:51 — in the evening gap
     await waitFor(() => expect(screen.getByText('☀️⬇️ —')).toBeTruthy());
   });
