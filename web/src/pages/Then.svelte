@@ -28,6 +28,7 @@
     HOME_COLOR,
     INITIAL_SPAN_MS,
     MAX_SPAN_MS,
+    needsCoverageRefetch,
     needsRefetch,
     newestSampleTs,
     panBy,
@@ -479,17 +480,19 @@
     }
   }
 
-  // Weather bar: fetch when the chart's refetch buffer says the loaded
-  // runway is spent (same EDGE_BUFFER_RATIO behavior as the series —
-  // debounced so gestures settle first); past the one-week gate this
-  // stops requesting entirely and the bar fades via the spec's flag.
+  // Weather bar: fetch when the loaded runway is spent (same
+  // EDGE_BUFFER_RATIO behavior as the series — debounced so gestures settle
+  // first) and only then: the rows are native hourly, so a narrower view can
+  // never need a finer fetch and must not re-fetch what a wider fetch already
+  // loaded. Past the one-week gate this stops requesting entirely and the bar
+  // fades via the spec's flag.
   // Called from every site that moves the sys window — `sysLastVisible`
   // is a plain binding, so an effect could not observe it.
   function scheduleWeatherFetch(): void {
     const win = sysLastVisible;
     if (win === null || spanOf(win) > WEATHER_MAX_SPAN_MS) return;
     const bounds = weatherBounds;
-    if (bounds !== null && !needsRefetch(win, bounds, domain)) return;
+    if (bounds !== null && !needsCoverageRefetch(win, bounds, domain)) return;
     if (weatherTimer !== null) clearTimeout(weatherTimer);
     weatherTimer = setTimeout(() => {
       weatherTimer = null;

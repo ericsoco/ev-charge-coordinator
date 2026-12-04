@@ -167,11 +167,30 @@ export function panMsFor(deltaX: number, pxWidth: number, span: number): number 
 }
 
 /**
- * Loaded window is stale for this view: a visible edge is within the buffer of
- * a loaded edge (or past it) while more of the domain can still load, or the
- * loaded data is far too coarse for the view. `domain` edges are excluded from
- * the buffer check — data can never load past them, so a view parked at an
- * edge cannot loop refetches.
+ * Coverage-only refetch trigger: a visible edge is within the buffer of a
+ * loaded edge (or past it) while more of the domain can still load. `domain`
+ * edges are excluded — data can never load past them, so a view parked at an
+ * edge cannot loop refetches. This is the whole trigger for data served at
+ * native resolution (the weather bar's hourly rows): a narrower view can
+ * never need a finer fetch, so coarseness must not re-fetch rows that a
+ * wider fetch already loaded.
+ */
+export function needsCoverageRefetch(
+  visible: TimeWindow,
+  loaded: TimeWindow,
+  domain: TimeWindow
+): boolean {
+  const buffer = spanOf(visible) * EDGE_BUFFER_RATIO;
+  const leftNeeds = loaded.from > domain.from && visible.from - loaded.from < buffer;
+  const rightNeeds = loaded.to < domain.to && loaded.to - visible.to < buffer;
+  return leftNeeds || rightNeeds;
+}
+
+/**
+ * Loaded window is stale for this view: the runway is spent (see
+ * needsCoverageRefetch) or the loaded data is far too coarse for the view —
+ * downsampled series need a finer bucket once zooming-in thins the loaded
+ * points below the coarseness ratio.
  */
 export function needsRefetch(
   visible: TimeWindow,
@@ -179,10 +198,7 @@ export function needsRefetch(
   domain: TimeWindow
 ): boolean {
   if (spanOf(loaded) / Math.max(spanOf(visible), 1) > REFRESH_COARSENESS_RATIO) return true;
-  const buffer = spanOf(visible) * EDGE_BUFFER_RATIO;
-  const leftNeeds = loaded.from > domain.from && visible.from - loaded.from < buffer;
-  const rightNeeds = loaded.to < domain.to && loaded.to - visible.to < buffer;
-  return leftNeeds || rightNeeds;
+  return needsCoverageRefetch(visible, loaded, domain);
 }
 
 /** Fetch window for a visible view: padded, clamped into the domain. */

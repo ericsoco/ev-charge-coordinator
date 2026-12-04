@@ -14,6 +14,7 @@ import {
   MAX_EVENT_ZOOM,
   MAX_SPAN_MS,
   MIN_SPAN_MS,
+  needsCoverageRefetch,
   needsRefetch,
   newestSampleTs,
   panBy,
@@ -234,6 +235,24 @@ describe('needsRefetch / fetchWindowFor (lazy loading)', () => {
   it('refetches when the loaded data is too coarse for the view', () => {
     const loaded = { from: T0, to: T0 + 40 * DAY };
     expect(needsRefetch({ from: T0, to: T0 + DAY }, loaded, DOMAIN)).toBe(true);
+  });
+
+  it('needsCoverageRefetch ignores coarseness — native-resolution rows are already loaded', () => {
+    const loaded = { from: T0 - 20 * DAY, to: T0 + DAY };
+    const visible = { from: T0 + 6 * HOUR, to: T0 + 18 * HOUR };
+    expect(needsRefetch(visible, loaded, DOMAIN)).toBe(true); // series: a finer bucket is needed
+    expect(needsCoverageRefetch(visible, loaded, DOMAIN)).toBe(false); // weather: nothing finer exists
+  });
+
+  it('needsCoverageRefetch keeps the edge-buffer and escape rules', () => {
+    const loaded = { from: T0, to: T0 + DAY };
+    // 18 h visible → 9 h buffer (0.5); 1 h of headroom on the left is inside it.
+    expect(needsCoverageRefetch({ from: T0 + 1 * HOUR, to: T0 + 19 * HOUR }, loaded, DOMAIN)).toBe(
+      true
+    );
+    expect(needsCoverageRefetch({ from: T0 - HOUR, to: T0 + 12 * HOUR }, loaded, DOMAIN)).toBe(true);
+    const visible = { from: T0 + 6 * HOUR, to: T0 + 18 * HOUR };
+    expect(needsCoverageRefetch(visible, fetchWindowFor(visible, DOMAIN), DOMAIN)).toBe(false);
   });
 
   it('never loops: the fetch window it asks for satisfies it afterwards', () => {
