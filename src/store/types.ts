@@ -219,6 +219,26 @@ export interface NewWeatherForecast {
   rawJson?: string | null;
 }
 
+export interface WeatherHistoryRow {
+  id: number;
+  siteId: SiteId;
+  hourTsMs: number;
+  /** WMO weather code; null when the source had no value for the hour. */
+  weatherCode: number | null;
+  /** 1 = day, 0 = night; null when the source had no value. */
+  isDay: number | null;
+  irradianceWm2: number | null;
+  /** When the backfill last wrote this hour (upsert stamp, not an hourly fact). */
+  fetchedTsMs: number;
+}
+
+export interface NewWeatherHistory {
+  hourTsMs: number;
+  weatherCode?: number | null;
+  isDay?: number | null;
+  irradianceWm2?: number | null;
+}
+
 /**
  * Top-level decision outcome; mirrored by the decisions.reason_code CHECK
  * (002 added filter_declined/config_error). Per-filter reasons live in

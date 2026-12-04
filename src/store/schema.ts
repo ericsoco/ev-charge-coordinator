@@ -82,6 +82,14 @@ export const EXPECTED_SCHEMA: readonly ExpectedTable[] = [
     notNull: ['site_id', 'fetched_ts_ms', 'hour_ts_ms'],
   },
   {
+    table: 'weather_history',
+    columns: [
+      'id', 'site_id', 'hour_ts_ms', 'weather_code', 'is_day',
+      'irradiance_wm2', 'fetched_ts_ms',
+    ],
+    notNull: ['site_id', 'hour_ts_ms', 'fetched_ts_ms'],
+  },
+  {
     table: 'decisions',
     columns: [
       'id', 'site_id', 'vehicle_id', 'home_battery_id', 'ts_ms', 'session_id',

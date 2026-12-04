@@ -73,6 +73,7 @@ describe('openStore', () => {
           'session_owners',
           'sessions',
           'weather_forecasts',
+          'weather_history',
         ].sort()
       );
     } finally {

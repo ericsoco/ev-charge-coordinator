@@ -29,6 +29,7 @@ import * as homeBattery from '../../src/store/HomeBatteryStore.js';
 import * as ev from '../../src/store/EvStore.js';
 import * as sessions from '../../src/store/SessionStore.js';
 import * as weather from '../../src/store/WeatherForecastStore.js';
+import * as weatherHistory from '../../src/store/WeatherHistoryStore.js';
 import * as decisions from '../../src/store/DecisionStore.js';
 import type {
   DecisionRow,
@@ -39,6 +40,7 @@ import type {
   SessionOwnerRow,
   SessionRow,
   WeatherForecastRow,
+  WeatherHistoryRow,
 } from '../../src/store/types.js';
 
 /** DDL truth: the pinned EXPECTED_SCHEMA manifest (src/store/schema.ts). */
@@ -87,6 +89,10 @@ const forecastFixture: WeatherForecastRow = {
   id: 0, siteId: 'home', fetchedTsMs: 0, hourTsMs: 0, irradianceWm2: null,
   temperatureC: null, rawJson: null,
 };
+const historyFixture: WeatherHistoryRow = {
+  id: 0, siteId: 'home', hourTsMs: 0, weatherCode: null, isDay: null,
+  irradianceWm2: null, fetchedTsMs: 0,
+};
 const decisionFixture: DecisionRow = {
   id: 0, siteId: 'home', vehicleId: '', homeBatteryId: null, tsMs: 0,
   sessionId: null, accepted: 0, dryRun: 0, reasonCode: 'dry_run',
@@ -101,6 +107,7 @@ const FIXTURES: Record<string, readonly string[]> = {
   sessions: sortedKeys(sessionFixture),
   session_owners: sortedKeys(sessionOwnerFixture),
   weather_forecasts: sortedKeys(forecastFixture),
+  weather_history: sortedKeys(historyFixture),
   decisions: sortedKeys(decisionFixture),
 };
 
@@ -169,6 +176,7 @@ describe('read pin (repository SELECTs ↔ interface keys)', () => {
     });
     sessions.appendSessionOwner(db, pinSessionId, 'evcc', 1);
     weather.insertForecast(db, [{ hourTsMs: 1 }], 1);
+    weatherHistory.upsertHours(db, [{ hourTsMs: 1 }], 1);
     decisions.insertDecision(db, {
       vehicleId: 'VIN', tsMs: 1, sessionId: 1, accepted: false, dryRun: true,
       reasonCode: 'dry_run',
@@ -181,6 +189,7 @@ describe('read pin (repository SELECTs ↔ interface keys)', () => {
       ['sessions', sessions.openSessionFor(db, 'VIN')],
       ['session_owners', sessions.lastSessionOwner(db, pinSessionId)],
       ['weather_forecasts', weather.latestVintage(db)[0] ?? null],
+      ['weather_history', weatherHistory.readRange(db, 0, 2)[0] ?? null],
       ['decisions', decisions.decisionForSession(db, 1)],
     ];
     for (const [table, row] of reads) {
