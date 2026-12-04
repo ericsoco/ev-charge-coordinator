@@ -853,7 +853,47 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
-### 2026-12-04 (19) — Sync-charts toggle: mobile-style switch + eased re-link (branch `feat/web-sync-charts-toggle`)
+### 2026-12-04 (21) — weather bar render buffer: paint loaded hours at draw time (branch `fix/web-weather-render-buffer`)
+
+User report (post-#118): weather icons + irradiance backgrounds still
+went missing on scroll after the ×3 preload fix (21145a1) — prefetch vs
+render buffer. Diagnosis: **render buffer**. `buildSysSpec` trimmed
+`weather.hours` to the last-settled visible window ±1 h while
+`chartViewCore` re-renders every pan frame with the live window and the
+stale spec; the series carry every loaded point (the plot clip cuts
+overflow) but the bar's buffer was 1 h, and the spec rebuild is debounced
+(300 ms, never mid-gesture) — sustained scrolling blanked the leading
+edge for the whole gesture and the fetched hours never reached the DOM
+until settle.
+
+- **Fix** (`sysChart.ts` + `sysChartView.ts`): `buildSysSpec` passes the
+  fetched hours through unchanged (the full fetched set is the bar's
+  render buffer, like the series' loaded points); `sysChartView.render`
+  filters to the live window ±1 h each draw via pure
+  `weatherHoursInWindow` (the straddle rule, now against the window
+  actually painted). DOM stays bounded to the visible slice (~26 rects at
+  the 24 h view) regardless of preload width.
+- **Re-link fix** (`Then.svelte`): `onSyncToggle` schedules
+  `scheduleSysRefresh()` directly — the eased re-link's transition frames
+  re-schedule it via the sys sink, but a reduced-motion jump lands on the
+  echo guard (`sysLastVisible` is already the target) and never schedules,
+  leaving the sys spec baked for the old window (stale ticks; pre-fix also
+  the weather filter).
+- Tests: `sysChart.test` retargeted (pass-through + straddle pin),
+  `sysChartView.test` pan regression (26 rects at a 1-day window of 73
+  loaded hours; `applyWindow` a day ahead with no new spec still paints
+  26 + strided icons), `then.test` re-link pin (rebuild at the target
+  window; the mocked view emits no transition frames). Gate green: root
+  **1203 passed / 2 skipped**, web **226/226**, svelte-check 0/0.
+- PR [#121](https://github.com/ericsoco/ev-charge-coordinator/pull/121) issued.
+- Rebased over #120's sync-charts toggle: the re-link fix rides the eased
+  `animateTo` re-link (the old `applyWindow` snap is gone) and its pin was
+  retargeted to the new flow; entry renumbered to (21) for the landed (19)/(20).
+- Noted, out of scope: x ticks bake to the settled window too
+  (`xTicksMs(visible, widthPx)`), so long pans transiently thin the ticks
+  at the leading edge in both charts (cosmetic, self-heals at the debounce).
+
+### 2026-12-04 (20) — Sync-charts toggle: mobile-style switch + eased re-link (branch `feat/web-sync-charts-toggle`)
 
 `docs/TODO.md` item 7 (both sub-items): the sync control is a pure-CSS
 mobile-style switch (native checkbox kept for semantics/focus, visually
@@ -915,6 +955,7 @@ lighter ones.
   svelte-check 0/0.
 - PR [#120](https://github.com/ericsoco/ev-charge-coordinator/pull/120)
   issued at user request.
+
 
 ### 2026-12-04 (18) — sys chart legend rework (branch `feat/web-sys-legend-stack`)
 
