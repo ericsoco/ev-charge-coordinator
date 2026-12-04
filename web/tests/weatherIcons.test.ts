@@ -1,48 +1,158 @@
 /**
- * Weather-bar presentation helpers: the WMO emoji table (day/night
- * behavior), the irradiance ramp, and the icon stride. Table-driven.
+ * Weather-bar presentation helpers: the WMO → weather-icons icon-name
+ * mapping (every mapped code, day + night), the font-glyph table, the
+ * irradiance ramp, and the icon stride. Table-driven.
  */
 import { describe, expect, it } from 'vitest';
 import {
+  iconGlyph,
   iconStride,
   irradianceColor,
   MIN_ICON_SPACING_PX,
   wmoIcon,
 } from '../src/pages/weatherIcons';
 
+/**
+ * The mapping to pin — every code in the Open-Meteo Web mapping
+ * (open-meteo/open-meteo-website PR #1144): [code, day icon, night icon].
+ */
+const MAPPING: ReadonlyArray<readonly [number, string, string]> = [
+  [0, 'wi-day-clear', 'wi-night-clear'],
+  [1, 'wi-day-clear', 'wi-night-clear'],
+  [2, 'wi-day-cloudy', 'wi-night-cloudy'],
+  [3, 'wi-day-cloudy', 'wi-night-cloudy'],
+  [4, 'wi-day-fog', 'wi-night-fog'],
+  [5, 'wi-day-fog', 'wi-night-fog'],
+  [10, 'wi-day-fog', 'wi-night-fog'],
+  [11, 'wi-day-fog', 'wi-night-fog'],
+  [12, 'wi-day-lightning', 'wi-night-lightning'],
+  [18, 'wi-strong-wind', 'wi-strong-wind'],
+  [20, 'wi-day-fog', 'wi-night-fog'],
+  [21, 'wi-day-rain-mix', 'wi-night-rain-mix'],
+  [22, 'wi-day-rain-mix', 'wi-night-rain-mix'],
+  [23, 'wi-day-rain', 'wi-night-rain'],
+  [24, 'wi-day-snow', 'wi-night-snow'],
+  [25, 'wi-day-hail', 'wi-night-hail'],
+  [26, 'wi-day-thunderstorm', 'wi-night-thunderstorm'],
+  [27, 'wi-dust', 'wi-dust'],
+  [28, 'wi-dust', 'wi-dust'],
+  [29, 'wi-dust', 'wi-dust'],
+  [30, 'wi-day-fog', 'wi-night-fog'],
+  [31, 'wi-day-fog', 'wi-night-fog'],
+  [32, 'wi-day-fog', 'wi-night-fog'],
+  [33, 'wi-day-fog', 'wi-night-fog'],
+  [34, 'wi-day-fog', 'wi-night-fog'],
+  [35, 'wi-day-fog', 'wi-night-fog'],
+  [40, 'wi-day-rain-mix', 'wi-night-rain-mix'],
+  [41, 'wi-day-sprinkle', 'wi-night-sprinkle'],
+  [42, 'wi-day-rain', 'wi-night-rain'],
+  [43, 'wi-day-sprinkle', 'wi-night-sprinkle'],
+  [44, 'wi-day-rain', 'wi-night-rain'],
+  [45, 'wi-day-hail', 'wi-night-hail'],
+  [46, 'wi-day-hail', 'wi-night-hail'],
+  [47, 'wi-day-snow', 'wi-night-snow'],
+  [48, 'wi-day-snow', 'wi-night-snow'],
+  [50, 'wi-day-sprinkle', 'wi-night-sprinkle'],
+  [51, 'wi-day-sprinkle', 'wi-night-sprinkle'],
+  [52, 'wi-day-rain', 'wi-night-rain'],
+  [53, 'wi-day-rain', 'wi-night-rain'],
+
+  [54, 'wi-snowflake-cold', 'wi-snowflake-cold'],
+  [55, 'wi-snowflake-cold', 'wi-snowflake-cold'],
+  [56, 'wi-snowflake-cold', 'wi-snowflake-cold'],
+  [57, 'wi-day-sprinkle', 'wi-night-sprinkle'],
+  [58, 'wi-day-rain', 'wi-night-rain'],
+  [60, 'wi-day-sprinkle', 'wi-night-sprinkle'],
+  [61, 'wi-day-sprinkle', 'wi-night-sprinkle'],
+  [62, 'wi-day-rain', 'wi-night-rain'],
+  [63, 'wi-day-rain', 'wi-night-rain'],
+  [64, 'wi-day-hail', 'wi-night-hail'],
+  [65, 'wi-day-hail', 'wi-night-hail'],
+  [66, 'wi-day-hail', 'wi-night-hail'],
+  [67, 'wi-day-rain-mix', 'wi-night-rain-mix'],
+  [68, 'wi-day-rain-mix', 'wi-night-rain-mix'],
+  [70, 'wi-day-snow', 'wi-night-snow'],
+  [71, 'wi-day-snow', 'wi-night-snow'],
+  [72, 'wi-day-snow', 'wi-night-snow'],
+  [73, 'wi-day-snow', 'wi-night-snow'],
+  [74, 'wi-snowflake-cold', 'wi-snowflake-cold'],
+  [75, 'wi-snowflake-cold', 'wi-snowflake-cold'],
+  [76, 'wi-snowflake-cold', 'wi-snowflake-cold'],
+  [77, 'wi-day-snow', 'wi-night-snow'],
+  [78, 'wi-snowflake-cold', 'wi-snowflake-cold'],
+  [80, 'wi-day-rain', 'wi-night-rain'],
+  [81, 'wi-day-sprinkle', 'wi-night-sprinkle'],
+  [82, 'wi-day-rain', 'wi-night-rain'],
+  [83, 'wi-day-rain', 'wi-night-rain'],
+  [84, 'wi-day-storm-showers', 'wi-night-storm-showers'],
+  [85, 'wi-day-rain-mix', 'wi-night-rain-mix'],
+  [86, 'wi-day-rain-mix', 'wi-night-rain-mix'],
+  [87, 'wi-day-rain-mix', 'wi-night-rain-mix'],
+  [89, 'wi-day-hail', 'wi-night-hail'],
+  [90, 'wi-day-lightning', 'wi-night-lightning'],
+  [91, 'wi-day-storm-showers', 'wi-night-storm-showers'],
+  [92, 'wi-day-thunderstorm', 'wi-night-thunderstorm'],
+  [93, 'wi-day-thunderstorm', 'wi-night-thunderstorm'],
+  [94, 'wi-day-lightning', 'wi-night-lightning'],
+  [95, 'wi-day-thunderstorm', 'wi-night-thunderstorm'],
+  [96, 'wi-day-thunderstorm', 'wi-night-thunderstorm'],
+  [99, 'wi-tornado', 'wi-tornado'],
+];
+
 describe('wmoIcon', () => {
-  it('flips day/night only for the sky-condition codes', () => {
-    expect(wmoIcon(0, 1)).toBe('☀️');
-    expect(wmoIcon(0, 0)).toBe('🌙');
-    expect(wmoIcon(1, 1)).toBe('🌤️');
-    expect(wmoIcon(1, 0)).toBe('🌙');
-    expect(wmoIcon(2, 1)).toBe('⛅');
-    expect(wmoIcon(2, 0)).toBe('🌙');
-    expect(wmoIcon(3, 1)).toBe('☁️');
-    expect(wmoIcon(3, 0)).toBe('☁️');
-    expect(wmoIcon(0, null)).toBe('☀️'); // unknown day/night → day variant
+  it('maps every documented code to its day and night icon', () => {
+    for (const [code, day, night] of MAPPING) {
+      expect(wmoIcon(code, 1), `code ${code} day`).toBe(day);
+      expect(wmoIcon(code, 0), `code ${code} night`).toBe(night);
+    }
   });
 
-  it('covers the documented WMO precipitation and fog codes', () => {
-    for (const code of [51, 53, 55, 56, 57]) expect(wmoIcon(code, 1)).toBe('🌦️');
-    for (const code of [61, 63, 65, 66, 67]) expect(wmoIcon(code, 1)).toBe('🌧️');
-    for (const code of [71, 73, 85]) expect(wmoIcon(code, 1)).toBe('🌨️');
-    for (const code of [75, 77, 86]) expect(wmoIcon(code, 1)).toBe('❄️');
-    expect(wmoIcon(80, 1)).toBe('🌦️');
-    for (const code of [81, 82]) expect(wmoIcon(code, 1)).toBe('🌧️');
-    for (const code of [95, 96, 97, 99]) expect(wmoIcon(code, 1)).toBe('⛈️');
-    for (const code of [45, 48]) expect(wmoIcon(code, 1)).toBe('🌫️');
-    // Precipitation/fog icons read the same after dark.
-    expect(wmoIcon(61, 0)).toBe('🌧️');
-    expect(wmoIcon(45, 0)).toBe('🌫️');
-    expect(wmoIcon(95, 0)).toBe('⛈️');
+  it('flips day/night except for the day/night-agnostic icons', () => {
+    const agnostic = new Set(['wi-strong-wind', 'wi-dust', 'wi-snowflake-cold', 'wi-tornado']);
+    for (const [, day, night] of MAPPING) {
+      if (agnostic.has(day)) expect(night).toBe(day);
+      else expect(night).not.toBe(day);
+    }
   });
 
-  it('returns null for missing or undocumented codes (icon skipped)', () => {
+  it('reads an unknown isDay as day', () => {
+    expect(wmoIcon(0, null)).toBe('wi-day-clear');
+    expect(wmoIcon(0, 2)).toBe('wi-day-clear');
+  });
+
+  it('returns null for a missing code or one absent from the mapping (icon skipped)', () => {
     expect(wmoIcon(null, 1)).toBeNull();
     expect(wmoIcon(null, 0)).toBeNull();
-    expect(wmoIcon(4, 1)).toBeNull(); // not an Open-Meteo WMO code
-    expect(wmoIcon(100, 0)).toBeNull();
+    for (const code of [6, 7, 8, 9, 13, 19, 88, 97, 98, 100, -1]) {
+      // 97 is a documented WMO code the upstream table omits — no icon.
+      expect(wmoIcon(code, 1), `code ${code}`).toBeNull();
+    }
+  });
+});
+
+describe('iconGlyph', () => {
+  it('resolves a one-character font glyph for every icon name the mapping produces', () => {
+    for (const [, day, night] of MAPPING) {
+      for (const name of [day, night]) {
+        const glyph = iconGlyph(name);
+        expect(glyph, name).not.toBeNull();
+        expect(glyph, name).toHaveLength(1);
+      }
+    }
+  });
+
+  it('pins the font codepoints (Weather Icons 2.0.10 class map)', () => {
+    expect(iconGlyph('wi-day-clear')).toBe('\uf00d'); // the font's wi-day-sunny glyph
+    expect(iconGlyph('wi-night-clear')).toBe('\uf02e');
+    expect(iconGlyph('wi-day-thunderstorm')).toBe('\uf010');
+    expect(iconGlyph('wi-night-rain')).toBe('\uf036');
+    expect(iconGlyph('wi-strong-wind')).toBe('\uf050');
+    expect(iconGlyph('wi-tornado')).toBe('\uf056');
+  });
+
+  it('returns null for an unknown icon name', () => {
+    expect(iconGlyph('wi-day-sunny')).toBeNull(); // a font class the mapping never names
+    expect(iconGlyph('')).toBeNull();
   });
 });
 

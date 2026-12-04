@@ -1,67 +1,164 @@
 /**
  * Pure presentation helpers for the system monitor's weather bar: the WMO
- * weather-code → emoji table (day/night variants for the sky-condition
- * codes, mirroring the Open-Meteo icon mapping's structure), the
- * irradiance → color ramp for the background gradient, and the
- * icon-thinning stride. No DOM — unit-tested table-driven.
+ * weather-code → icon-name table (day/night variants) and the icon-name →
+ * weather-icons font-glyph table, the irradiance → color ramp for the
+ * background gradient, and the icon-thinning stride. No DOM — unit-tested
+ * table-driven.
+ *
+ * The code → name mapping replicates Open-Meteo Web's weather-icons mapping
+ * (open-meteo/open-meteo-website PR #1144, `src/lib/utils/weather-codes.ts`)
+ * exactly, including its day/night handling.
  */
 
 /** Minimum on-screen spacing between weather icons (px). */
 export const MIN_ICON_SPACING_PX = 40;
 
 /**
- * Emoji for a WMO weather code at day/night; null → no icon (unknown or
- * missing code). Night variants exist only where the sky icon changes —
- * precipitation icons read the same after dark.
+ * Weather code → weather-icons icon name — the Open-Meteo Web mapping's
+ * `weatherCodes` table verbatim.
+ */
+const WMO_ICON_NAMES: Readonly<Record<number, string | undefined>> = {
+  0: 'clear',
+  1: 'clear',
+  2: 'cloudy',
+  3: 'cloudy',
+  4: 'fog',
+  5: 'fog',
+  10: 'fog',
+  11: 'fog',
+  12: 'lightning',
+  18: 'strong-wind',
+  20: 'fog',
+  21: 'rain-mix',
+  22: 'rain-mix',
+  23: 'rain',
+  24: 'snow',
+  25: 'hail',
+  26: 'thunderstorm',
+  27: 'dust',
+  28: 'dust',
+  29: 'dust',
+  30: 'fog',
+  31: 'fog',
+  32: 'fog',
+  33: 'fog',
+  34: 'fog',
+  35: 'fog',
+  40: 'rain-mix',
+  41: 'sprinkle',
+  42: 'rain',
+  43: 'sprinkle',
+  44: 'rain',
+  45: 'hail',
+  46: 'hail',
+  47: 'snow',
+  48: 'snow',
+  50: 'sprinkle',
+  51: 'sprinkle',
+  52: 'rain',
+  53: 'rain',
+  54: 'snowflake-cold',
+  55: 'snowflake-cold',
+  56: 'snowflake-cold',
+  57: 'sprinkle',
+  58: 'rain',
+  60: 'sprinkle',
+  61: 'sprinkle',
+  62: 'rain',
+  63: 'rain',
+  64: 'hail',
+  65: 'hail',
+  66: 'hail',
+  67: 'rain-mix',
+  68: 'rain-mix',
+  70: 'snow',
+  71: 'snow',
+  72: 'snow',
+  73: 'snow',
+  74: 'snowflake-cold',
+  75: 'snowflake-cold',
+  76: 'snowflake-cold',
+  77: 'snow',
+  78: 'snowflake-cold',
+  80: 'rain',
+  81: 'sprinkle',
+  82: 'rain',
+  83: 'rain',
+  84: 'storm-showers',
+  85: 'rain-mix',
+  86: 'rain-mix',
+  87: 'rain-mix',
+  89: 'hail',
+  90: 'lightning',
+  91: 'storm-showers',
+  92: 'thunderstorm',
+  93: 'thunderstorm',
+  94: 'lightning',
+  95: 'thunderstorm',
+  96: 'thunderstorm',
+  99: 'tornado',
+};
+
+/** Icon names with no day/night variant — the mapping's `dayNightAgnostic`. */
+const DAY_NIGHT_AGNOSTIC: ReadonlySet<string> = new Set([
+  'strong-wind',
+  'dust',
+  'snowflake-cold',
+  'tornado',
+]);
+
+/**
+ * Icon name for a weather code at day/night — the mapping's
+ * `getWeatherIconName`. Night = `isDay` 0 (unknown `isDay` reads as day);
+ * null → no icon — code missing or absent from the mapping (nothing renders
+ * where the mapping falls back to its `clear` icon).
  */
 export function wmoIcon(weatherCode: number | null, isDay: number | null): string | null {
   if (weatherCode === null) return null;
-  const night = isDay === 0;
-  switch (weatherCode) {
-    case 0:
-      return night ? '🌙' : '☀️';
-    case 1:
-      return night ? '🌙' : '🌤️';
-    case 2:
-      return night ? '🌙' : '⛅';
-    case 3:
-      return '☁️';
-    case 45:
-    case 48:
-      return '🌫️';
-    case 51:
-    case 53:
-    case 55:
-    case 56:
-    case 57:
-      return '🌦️';
-    case 61:
-    case 63:
-    case 65:
-    case 66:
-    case 67:
-      return '🌧️';
-    case 71:
-    case 73:
-    case 85:
-      return '🌨️';
-    case 75:
-    case 77:
-    case 86:
-      return '❄️';
-    case 80:
-      return '🌦️';
-    case 81:
-    case 82:
-      return '🌧️';
-    case 95:
-    case 96:
-    case 97:
-    case 99:
-      return '⛈️';
-    default:
-      return null;
-  }
+  const name = WMO_ICON_NAMES[weatherCode];
+  if (name === undefined) return null;
+  if (DAY_NIGHT_AGNOSTIC.has(name)) return `wi-${name}`;
+  return `wi-${isDay === 0 ? 'night' : 'day'}-${name}`;
+}
+
+/**
+ * Weather Icons font glyph (private-use codepoint) for an icon name — the
+ * font's CSS class map (Weather Icons 2.0.10). `wi-day-clear`, the mapping's
+ * name for the day-clear icon, draws the font's `wi-day-sunny` glyph (the
+ * font has no day-clear class). null → unknown name.
+ */
+const WEATHER_GLYPHS: Readonly<Record<string, string | undefined>> = {
+  'wi-day-clear': '\uf00d', // the font's wi-day-sunny glyph
+  'wi-night-clear': '\uf02e',
+  'wi-day-cloudy': '\uf002',
+  'wi-night-cloudy': '\uf031',
+  'wi-day-fog': '\uf003',
+  'wi-night-fog': '\uf04a',
+  'wi-day-lightning': '\uf005',
+  'wi-night-lightning': '\uf033',
+  'wi-day-rain-mix': '\uf006',
+  'wi-night-rain-mix': '\uf034',
+  'wi-day-rain': '\uf008',
+  'wi-night-rain': '\uf036',
+  'wi-day-snow': '\uf00a',
+  'wi-night-snow': '\uf038',
+  'wi-day-hail': '\uf004',
+  'wi-night-hail': '\uf032',
+  'wi-day-thunderstorm': '\uf010',
+  'wi-night-thunderstorm': '\uf03b',
+  'wi-day-sprinkle': '\uf00b',
+  'wi-night-sprinkle': '\uf039',
+  'wi-day-storm-showers': '\uf00e',
+  'wi-night-storm-showers': '\uf03a',
+  'wi-strong-wind': '\uf050',
+  'wi-dust': '\uf063',
+  'wi-snowflake-cold': '\uf076',
+  'wi-tornado': '\uf056',
+};
+
+/** Font glyph for an icon name; null → unknown name. */
+export function iconGlyph(iconName: string): string | null {
+  return WEATHER_GLYPHS[iconName] ?? null;
 }
 
 /** Irradiance ramp stops (W/m² → RGB): night → twilight → full sun. */

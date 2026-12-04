@@ -38,7 +38,7 @@ import {
   type SysSeriesKey,
   type SysSpec,
 } from './sysChart';
-import { iconStride, irradianceColor, wmoIcon } from './weatherIcons';
+import { iconGlyph, iconStride, irradianceColor, wmoIcon } from './weatherIcons';
 
 export type SysChartHandle = CoreChartHandle<SysSpec>;
 
@@ -170,8 +170,9 @@ export function createSysChart(
       .attr('stroke', spec.colors.zeroLine)
       .attr('d', `M${MARGIN.left},${y(0)}L${w - MARGIN.right},${y(0)}`);
 
-    // Weather bar: per-hour ramp rects (60% alpha) + stride-thinned emoji
-    // icons in the reserved strip; the hidden class fades it over 0.5 s.
+    // Weather bar: per-hour ramp rects (60% alpha) + stride-thinned
+    // weather-icons glyphs in the reserved strip; the hidden class fades it
+    // over 0.5 s.
     const weather = spec.weather;
     weatherG.attr(
       'class',
@@ -199,20 +200,21 @@ export function createSysChart(
     const stride = iconStride(hourWidthPx);
     const icons = (weather?.hours ?? [])
       .filter((hour) => Math.floor(hour.tsMs / HOUR_MS) % stride === 0)
-      .map((hour) => ({
-        ts: hour.tsMs + HOUR_MS / 2,
-        icon: wmoIcon(hour.weatherCode, hour.isDay),
-      }))
-      .filter((icon): icon is { ts: number; icon: string } => icon.icon !== null);
+      .map((hour) => {
+        const name = wmoIcon(hour.weatherCode, hour.isDay);
+        return { ts: hour.tsMs + HOUR_MS / 2, glyph: name === null ? null : iconGlyph(name) };
+      })
+      .filter((icon): icon is { ts: number; glyph: string } => icon.glyph !== null);
     weatherG
-      .selectAll<SVGTextElement, { ts: number; icon: string }>('text')
+      .selectAll<SVGTextElement, { ts: number; glyph: string }>('text')
       .data(icons)
       .join('text')
+      .attr('class', 'wi-glyph')
       .attr('x', (d) => x!(d.ts))
       .attr('y', top + 16) // baseline near the strip's center for a 12 px glyph
       .attr('text-anchor', 'middle')
       .attr('font-size', '12px')
-      .text((d) => d.icon);
+      .text((d) => d.glyph);
 
     const tickTs = spec.xTicks
       .filter((t) => t.ts >= win.from && t.ts <= win.to)
