@@ -114,7 +114,8 @@
 > Status: **steps 1–5 complete (steps 1–4 on 2026-11-11, step 5 on 2026-11-13);
 > step 5b complete (session charging spans, 2026-12-02). Step 6 in progress —
 > sub-step plan recorded below (6a → 6b → 6c); 6a (system monitor chart +
-> linked zoom) landed 2026-12-02, next: 6b (weather history path).**
+> linked zoom) landed 2026-12-02, 6b (weather history path) landed
+> 2026-12-03, next: 6c (weather bar overlay).**
 > Design basis:
 > [requirements.md](./docs/requirements.md) 2026.Nov.07 entry, [design.md](./docs/design.md)
 > §3.9/§7 seams + §8, [charts-research.md](./docs/charts-research.md). Same discipline as
@@ -852,6 +853,47 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 ## Log
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
+
+### 2026-12-03 (14) — P2 step 6b: weather history data path (branch `p2/step6b-weather-history`)
+
+Second of the three step-6 sub-steps (plan above) — no UI: the storage,
+fetch, and API plumbing the weather bar (6c) will read.
+
+- **Store** — migration `007-weather-history`: hourly display-side rows
+  (`weather_code`, `is_day`, `irradiance_wm2`) with
+  `UNIQUE(site_id, hour_ts_ms)`; `WeatherHistoryStore` mirrors the
+  forecast store (camelCase aliases, transactional `ON CONFLICT` upsert,
+  bounded `readRange`). Schema-pin fixture + table list updated in the
+  same commit (the pin's package deal).
+- **Backfill** (`src/daemon/WeatherHistory.ts`, boot + every 24 h via the
+  scheduler's immediate jobs): forecast-API `past_days=14` tail first
+  (fresh recent hours the archive still lags on; future payload hours
+  dropped), then archive-API chunks ≤ 30 days back to the one-year
+  horizon, ending `now − 10 d` so the fresher tail hours win the
+  overlap. Chunking bounds HTTP payloads only — every row stays hourly
+  (the clarification recorded in the plan). A failed tail degrades to
+  archive-only coverage out to `now` instead of aborting the run; no
+  home location → one-time skip notice (sampler pattern). Both endpoints
+  spike-verified live (`weather_code` / `is_day` / `shortwave_radiation`
+  confirmed on the archive API; the forecast host timed out from this
+  machine during the spike — params confirmed from docs, the runtime
+  client retries transient failures).
+- **API** — `GET /api/weather?from&to` (epoch ms; junk/inverted/oversized
+  → 400 with a fix-it message, span cap 400 days) →
+  `{ hours: [{ tsMs, weatherCode, isDay, irradianceWm2 }] }` in hour
+  order, native hourly, read-only against the store (Open-Meteo calls
+  live only in the daemon task). `WeatherHour`/`WeatherResponse` join the
+  shared types; the auth-route loop covers the new path; `docs/api.md`
+  gains the Endpoints row + section.
+- Tests: `weather-history-store.test.ts` (3),
+  `weather-history.test.ts` (5 — URL params, contiguous ≤30-day chunks,
+  tail-first ordering, future-hour filtering, in-place re-runs, skip
+  notice, tail-failure degradation, shape guard), server tests (+2 —
+  shape + 400 matrix), run-daemon task-count +1. Gate green: root
+  **1203 passed / 2 skipped**, web **189/189**, svelte-check 0/0.
+- Next: sub-step **6c** (weather bar overlay on the system monitor:
+  hourly irradiance gradient + WMO icons, ≤ 1/hour thinning, ≤ 7-day
+  visibility gate + 0.5 s fade).
 
 ### 2026-12-03 (13) — PR #112 review: transient sequencing refs swept (branch `chore/drop-transient-step-refs`)
 
