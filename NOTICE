@@ -10,4 +10,15 @@ ISC License
   contributors. Licensed under the ISC License,
   https://opensource.org/licenses/ISC.
 
+SIL Open Font License 1.1 (font) / MIT (CSS, LESS, and SASS)
+- Weather Icons (https://github.com/erikflowers/weather-icons) by Erik
+  Flowers — weather icon font. A 26-glyph subset of
+  weathericons-regular-webfont.woff2 (2.0.10) is vendored at
+  web/src/assets/weathericons-subset.woff2 for the web app's weather bar;
+  the license text is vendored at web/src/assets/OFL-1.1.txt. The font is
+  licensed under the SIL Open Font License 1.1, https://scripts.sil.org/OFL;
+  the project's CSS, LESS, and SASS are licensed under the MIT License,
+  https://opensource.org/licenses/mit-license.html. The WMO code → icon
+  mapping is replicated from open-meteo/open-meteo-website PR #1144 (MIT).
+
 Non-MIT attributions are appended here as dependencies land.
