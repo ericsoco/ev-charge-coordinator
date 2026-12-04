@@ -148,7 +148,7 @@ describe('runDaemonOnce', () => {
     });
 
     expect(outcome.ok).toBe(true);
-    expect(Object.values(outcome.taskResults)).toEqual([null, null, null, null]);
+    expect(Object.values(outcome.taskResults)).toEqual([null, null, null, null, null]);
 
     const state = inspect();
     state.db.close();
