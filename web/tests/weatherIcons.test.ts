@@ -1,10 +1,11 @@
 /**
  * Weather-bar presentation helpers: the WMO → weather-icons icon-name
  * mapping (every mapped code, day + night), the font-glyph table, the
- * irradiance ramp, and the icon stride. Table-driven.
+ * irradiance ramp, the glyph ink, and the icon stride. Table-driven.
  */
 import { describe, expect, it } from 'vitest';
 import {
+  iconColor,
   iconGlyph,
   iconStride,
   irradianceColor,
@@ -172,6 +173,41 @@ describe('irradianceColor', () => {
 
   it('null → no fill (the hour renders as a gap)', () => {
     expect(irradianceColor(null)).toBeNull();
+  });
+});
+
+describe('iconColor', () => {
+  it('keeps the theme color over a gap hour (no ramp fill behind the glyph)', () => {
+    expect(iconColor(null)).toBeNull();
+  });
+
+  it('white on darker backgrounds, black on lighter ones — per scheme', () => {
+    // Both schemes agree at the extremes; in between they flip at different
+    // irradiance because the 60% ramp composites over different surfaces.
+    expect(iconColor(0)).toBe('light-dark(#ffffff, #ffffff)'); // night
+    expect(iconColor(300)).toBe('light-dark(#000000, #ffffff)'); // mid: light bg only under the light scheme
+    expect(iconColor(600)).toBe('light-dark(#000000, #ffffff)'); // dark scheme still dark-ish
+    expect(iconColor(800)).toBe('light-dark(#000000, #000000)'); // full sun
+  });
+
+  it('clamps with the ramp (extremes map to the end fills)', () => {
+    expect(iconColor(-50)).toBe(iconColor(0));
+    expect(iconColor(5_000)).toBe(iconColor(800));
+  });
+
+  it('flips exactly once per scheme, white then black, as irradiance rises', () => {
+    const pattern = /^light-dark\((#\w+), (#\w+)\)$/;
+    for (const scheme of [1, 2] as const) {
+      const inks = Array.from({ length: 161 }, (_, i) => {
+        const match = pattern.exec(iconColor(i * 5)!);
+        expect(match, `wm2 ${i * 5}`).not.toBeNull();
+        return match![scheme];
+      });
+      const firstBlack = inks.indexOf('#000000');
+      expect(firstBlack, `scheme ${scheme}`).toBeGreaterThan(0);
+      expect(inks.slice(0, firstBlack).every((ink) => ink === '#ffffff')).toBe(true);
+      expect(inks.slice(firstBlack).every((ink) => ink === '#000000')).toBe(true);
+    }
   });
 });
 

@@ -38,7 +38,7 @@ import {
   type SysSeriesKey,
   type SysSpec,
 } from './sysChart';
-import { iconGlyph, iconStride, irradianceColor, wmoIcon } from './weatherIcons';
+import { iconColor, iconGlyph, iconStride, irradianceColor, wmoIcon } from './weatherIcons';
 
 export type SysChartHandle = CoreChartHandle<SysSpec>;
 
@@ -56,6 +56,14 @@ const SERIES_COLORS: Record<SysSeriesKey, string> = {
   gridImport: GRID_IMPORT_COLOR,
   homeLoad: HOME_LOAD_COLOR,
 };
+
+/** A rendered weather glyph: the font glyph plus its contrast ink. */
+interface WeatherIconDatum {
+  ts: number;
+  glyph: string;
+  /** `iconColor`'s `light-dark()` fill; null → theme color (gap hour). */
+  color: string | null;
+}
 
 export function createSysChart(
   el: HTMLElement,
@@ -202,11 +210,15 @@ export function createSysChart(
       .filter((hour) => Math.floor(hour.tsMs / HOUR_MS) % stride === 0)
       .map((hour) => {
         const name = wmoIcon(hour.weatherCode, hour.isDay);
-        return { ts: hour.tsMs + HOUR_MS / 2, glyph: name === null ? null : iconGlyph(name) };
+        return {
+          ts: hour.tsMs + HOUR_MS / 2,
+          glyph: name === null ? null : iconGlyph(name),
+          color: iconColor(hour.irradianceWm2),
+        };
       })
-      .filter((icon): icon is { ts: number; glyph: string } => icon.glyph !== null);
+      .filter((icon): icon is WeatherIconDatum => icon.glyph !== null);
     weatherG
-      .selectAll<SVGTextElement, { ts: number; glyph: string }>('text')
+      .selectAll<SVGTextElement, WeatherIconDatum>('text')
       .data(icons)
       .join('text')
       .attr('class', 'wi-glyph')
@@ -214,6 +226,9 @@ export function createSysChart(
       .attr('y', top + 16) // baseline near the strip's center for a 12 px glyph
       .attr('text-anchor', 'middle')
       .attr('font-size', '12px')
+      // Inline fill overrides the CSS currentColor fallback with the glyph's
+      // white/black contrast ink; gap hours carry no override.
+      .attr('style', (d) => (d.color === null ? null : `fill: ${d.color}`))
       .text((d) => d.glyph);
 
     const tickTs = spec.xTicks
