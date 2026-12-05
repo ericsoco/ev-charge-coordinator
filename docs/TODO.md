@@ -66,6 +66,17 @@ CHART/APP REFINEMENTS
         * energy exported to grid
         * energy used by home
 
+[X] For bsocChart x-axis ticks, bold the ticks and tick labels that indicate the start/end of a significant period of time.
+- When zoomed in to the point where tick labels display hour of day and sometimes date, bold the labels that display dates.
+- When zoomed out where tick labels display only date, bold the labels that display the first day of the month.
+- When zoomed out where tick labels skip some days and the first day of the month is not necessarily visible, don't bold any labels.
+
+[ ] Make changes to the weather/irradiance bar:
+- Draw a line along the top and bottom of the bar of the same color used for axis tick labels
+- Reduce alpha of irradiance background rects to 40%
+- Ensure icon fill colors are chosen to provide sufficient contrast even after the alpha change
+- Fix: No weather/irradiance values appear for the most recent ~12h, even after pan/zoom
+
 [ ] gesture detection for swipe between pages is too forgiving -- a slow/small sideways
     tap-drag (to scroll) is interpreted as a swipe, causing unintentional navigation
 [ ] for both charts: leave the vertical rule + intersection points visible after touch/click is removed

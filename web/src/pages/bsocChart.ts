@@ -61,7 +61,7 @@ export const SESSION_EDGE_MAX_SPAN_MS = 7 * 24 * 60 * 60 * 1000;
 export const EV_COLOR = '#9775fa';
 export const HOME_COLOR = '#94d82d';
 export const SESSION_LINE_COLOR = '#9aa0a6';
-export const SESSION_TINT = 'rgba(151, 117, 250, 0.10)';
+export const SESSION_TINT = 'rgba(151, 117, 250, 0.04)';
 /** Stronger same-hue tint for the charging spans nested inside a session band. */
 export const SESSION_TINT_INNER = 'rgba(151, 117, 250, 0.22)';
 /** Axis tick label color (medium-dark grey). Tweak here to restyle the ticks. */

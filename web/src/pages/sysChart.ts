@@ -88,7 +88,7 @@ export const SYS_DIRECTION: Record<SysSeriesKey, 1 | -1> = {
 };
 
 /** One color per group: import/export share the grid purple, charge/discharge the battery lime. */
-export const SOLAR_COLOR = '#f9a825';
+export const SOLAR_COLOR = '#f96525';
 export const GRID_COLOR = '#9775fa';
 export const BATTERY_COLOR = '#94d82d';
 export const HOME_LOAD_COLOR = '#15aabf';
