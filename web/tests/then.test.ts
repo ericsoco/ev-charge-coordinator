@@ -125,13 +125,16 @@ const OPEN: SessionSummary = {
  * Per-metric sample values. The SoC metrics keep the percent fixtures; the
  * sys metrics carry decimals that pin the readout's truncation end-to-end
  * (32.004 → 32 kWh, 42.345 → 42.34 kWh, 0.019 → 0.01 kWh, 0.1 → 0.1 kWh,
- * -0.004 → 0 kWh, -12.345 → -12.34 kWh).
+ * 0.004 → 0 kWh, 12.345 → 12.34 kWh). All magnitudes — direction is a
+ * scene concern, never a readout one.
  */
 const SYS_VALUES: Partial<Record<SeriesMetricName, [number, number]>> = {
   solar: [32.004, 42.345],
+  grid_import: [1.2, 0.004],
+  battery_charge: [0.5, 5.5],
+  battery_discharge: [1.5, 7.5],
   grid_export: [0.019, 0.1],
-  grid_import: [-1.2, -0.004],
-  home_load: [-2.4, -12.345],
+  home_load: [2.4, 12.345],
 };
 
 function series(metric: SeriesMetricName = 'ev_soc'): SeriesResult {
@@ -358,38 +361,61 @@ describe('System monitor', () => {
     await waitFor(() => expect(sysChart.setSpec).toHaveBeenCalled());
     expect(screen.getByText('Sync charts')).toBeTruthy();
     expect(screen.queryByText('Loading energy flows…')).toBeNull();
-    // Newest sample across the stub series lands on all four readout items.
-    // Newest sample across the stub series lands on all four readout items,
-    // truncated to hundredths (42.345 → 42.34, 0.1 → 0.1, -0.004 → 0, -12.345 → -12.34).
-    expect(screen.getByText('☀️🔋: 42.34 kWh')).toBeTruthy();
-    expect(screen.getByText('⚡️⬆️: 0.1 kWh')).toBeTruthy();
-    expect(screen.getByText('⚡️⬇️: 0 kWh')).toBeTruthy();
-    expect(screen.getByText('🏠⚡️: -12.34 kWh')).toBeTruthy();
+    // Newest sample across the stub series lands on all six readout rows,
+    // truncated to hundredths (42.345 → 42.34, 0.004 → 0, 12.345 → 12.34).
+    expect(screen.getByText('☀️⚡️ Solar produced:')).toBeTruthy();
+    expect(screen.getByText('42.34 kWh')).toBeTruthy();
+    expect(screen.getByText('🏭➡️🏠 Imported from grid:')).toBeTruthy();
+    expect(screen.getByText('0 kWh')).toBeTruthy();
+    expect(screen.getByText('🔋⬆️ Battery charged:')).toBeTruthy();
+    expect(screen.getByText('5.5 kWh')).toBeTruthy();
+    expect(screen.getByText('🪫⬇️ Battery discharged:')).toBeTruthy();
+    expect(screen.getByText('7.5 kWh')).toBeTruthy();
+    expect(screen.getByText('🏠➡️🏭 Exported to grid:')).toBeTruthy();
+    expect(screen.getByText('0.1 kWh')).toBeTruthy();
+    expect(screen.getByText('🏠⚡️ Home load:')).toBeTruthy();
+    expect(screen.getByText('12.34 kWh')).toBeTruthy();
     // Irradiance row: the weather hour covering the newest sample (Nov 13 10:30).
-    await waitFor(() => expect(screen.getByText('☀️⬇️ 250 W/m²')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('250 W/m²')).toBeTruthy());
   });
 
   it('irradiance samples the covering weather hour, — when none covers', async () => {
     await renderThen();
-    await waitFor(() => expect(screen.getByText('☀️⬇️ 250 W/m²')).toBeTruthy());
+    // The value (not just the label) waits out the weather fetch — the row
+    // renders with `—` until the hour set lands.
+    await waitFor(() => expect(screen.getByText('250 W/m²')).toBeTruthy());
     chart.pointerMove!(PLUG7 - HOUR); // Nov 12 15:51 — covered by the 15:00 hour
-    await waitFor(() => expect(screen.getByText('☀️⬇️ 412 W/m²')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('412 W/m²')).toBeTruthy());
     chart.pointerMove!(PLUG7 + 3 * HOUR); // Nov 12 19:51 — in the evening gap
-    await waitFor(() => expect(screen.getByText('☀️⬇️ —')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('—')).toBeTruthy());
   });
 
-  it('stacks the sys legend: ts row above, one item per row, no separators', async () => {
+  it('stacks the sys legend: ts row, table rows, group separator', async () => {
     await renderThen();
     await waitFor(() => expect(sysChart.setSpec).toHaveBeenCalled());
     const legend = document.querySelector('.sys-readout') as HTMLElement;
     expect(legend).not.toBeNull();
-    // Direct children: the timestamp row first, then one row per legend item —
-    // four series toggle buttons + the (non-toggle) irradiance row.
+    // Direct children: the timestamp row, six series toggle buttons split
+    // around the group separator, then the (non-toggle) irradiance row.
     const kids = Array.from(legend.children);
     expect(kids[0]?.classList.contains('readout-ts')).toBe(true);
-    expect(kids.filter((el) => el.classList.contains('readout-item'))).toHaveLength(5);
-    expect(legend.querySelectorAll('button.readout-item')).toHaveLength(4);
+    expect(kids.filter((el) => el.classList.contains('readout-item'))).toHaveLength(7);
+    expect(legend.querySelectorAll('button.readout-item')).toHaveLength(6);
+    expect(legend.querySelectorAll('.sys-legend-sep')).toHaveLength(1);
+    // The separator sits after the three into-system rows.
+    expect(kids[4]?.classList.contains('sys-legend-sep')).toBe(true);
     expect(legend.querySelector('.readout-sep')).toBeNull();
+    // Legend order: into-system group, then out-of-system, then irradiance.
+    const labels = [...legend.querySelectorAll('.legend-label')].map((el) => el.textContent);
+    expect(labels).toEqual([
+      '☀️⚡️ Solar produced:',
+      '🏭➡️🏠 Imported from grid:',
+      '🔋⬆️ Battery charged:',
+      '🪫⬇️ Battery discharged:',
+      '🏠➡️🏭 Exported to grid:',
+      '🏠⚡️ Home load:',
+      '☀️⬇️ Solar irradiance:',
+    ]);
     // The BSoC readout keeps its inline separators (only the sys legend stacks).
     const bsocLegend = document.querySelector('.readout:not(.sys-readout)') as HTMLElement;
     expect(bsocLegend.querySelector('.readout-sep')).not.toBeNull();
@@ -459,12 +485,12 @@ describe('System monitor', () => {
     chart.pointerMove!(PLUG7 - HOUR);
     await waitFor(() => expect(screen.getByText('🚗: 32.0%')).toBeTruthy());
     // Oldest sample: 32.004 → 32, 0.019 → 0.01 (truncation, not rounding).
-    expect(screen.getByText('☀️🔋: 32 kWh')).toBeTruthy();
-    expect(screen.getByText('⚡️⬆️: 0.01 kWh')).toBeTruthy();
+    expect(screen.getByText('32 kWh')).toBeTruthy();
+    expect(screen.getByText('0.01 kWh')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('checkbox')); // unlink
     sysChart.pointerMove!(PLUG8 + HOUR);
-    await waitFor(() => expect(screen.getByText('☀️🔋: 42.34 kWh')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('42.34 kWh')).toBeTruthy());
     // The BSoC readout kept its own cursor across the sys move.
     expect(screen.getByText('🚗: 32.0%')).toBeTruthy();
   });
@@ -481,6 +507,50 @@ describe('System monitor', () => {
       expect(last.series.solar).toEqual([]);
       expect(last.shown.solar).toBe(false);
     });
+  });
+
+  it('links pair visibility: one row of a pair toggles both series', async () => {
+    await renderThen();
+    await waitFor(() => expect(sysChart.setSpec).toHaveBeenCalled());
+    /** The last applied sys spec, narrowed to what this test reads. */
+    const lastSpec = (): { series: Record<string, unknown[]>; shown: Record<string, boolean> } =>
+      sysChart.setSpec.mock.calls.at(-1)?.[0] as {
+        series: Record<string, unknown[]>;
+        shown: Record<string, boolean>;
+      };
+    const batteryRow = screen.getByLabelText(
+      'Toggle battery discharge series, currently 7.5 kWh'
+    );
+    expect(batteryRow.getAttribute('aria-pressed')).toBe('true');
+
+    // One battery row flips the whole battery group…
+    await fireEvent.click(batteryRow);
+    await waitFor(() => {
+      const last = lastSpec();
+      expect(last.series.batteryCharge).toEqual([]);
+      expect(last.series.batteryDischarge).toEqual([]);
+      expect(last.shown.battery).toBe(false);
+      expect(last.shown.grid).toBe(true);
+    });
+    // …reflected on BOTH rows; other groups untouched.
+    expect(batteryRow.getAttribute('aria-pressed')).toBe('false');
+    expect(
+      screen.getByLabelText('Toggle battery charge series, currently 5.5 kWh').getAttribute('aria-pressed')
+    ).toBe('false');
+
+    // Same wiring for the grid pair.
+    const gridRow = screen.getByLabelText('Toggle grid import series, currently 0 kWh');
+    await fireEvent.click(gridRow);
+    await waitFor(() => {
+      const last = lastSpec();
+      expect(last.series.gridImport).toEqual([]);
+      expect(last.series.gridExport).toEqual([]);
+      expect(last.shown.grid).toBe(false);
+    });
+    expect(
+      screen.getByLabelText('Toggle grid export series, currently 0.1 kWh').getAttribute('aria-pressed')
+    ).toBe('false');
+    expect(batteryRow.getAttribute('aria-pressed')).toBe('false'); // stays off
   });
 
   it('fetches weather at month-or-narrower spans, refetching only when coverage escapes', async () => {

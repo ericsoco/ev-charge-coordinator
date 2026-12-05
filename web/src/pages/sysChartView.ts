@@ -1,9 +1,9 @@
 /**
  * D3 binding for the system-monitor chart — consumes the renderer-neutral
  * `SysSpec` and implements the `SysChartHandle` seam. Scene rendering
- * (bipolar areas, centered zero line, axes) lives here; interaction
- * handling, cursor overlays, transitions, and the handle plumbing are
- * shared with the BSoC view in `chartViewCore.ts`.
+ * (six bipolar areas around the centered zero line, axes) lives here;
+ * interaction handling, cursor overlays, transitions, and the handle
+ * plumbing are shared with the BSoC view in `chartViewCore.ts`.
  *
  * SVG + HTML overlays, no `getBBox` (jsdom-testable).
  */
@@ -27,9 +27,9 @@ import {
   type CoreChartHandle,
 } from './chartViewCore';
 import {
+  BATTERY_COLOR,
   formatKwh,
-  GRID_EXPORT_COLOR,
-  GRID_IMPORT_COLOR,
+  GRID_COLOR,
   HOME_LOAD_COLOR,
   HOUR_MS,
   SOLAR_COLOR,
@@ -51,10 +51,13 @@ export type SysChartHandle = CoreChartHandle<SysSpec>;
  */
 export const WEATHER_STRIP_PX = 24;
 
+/** One color per group — import/export and charge/discharge share theirs. */
 const SERIES_COLORS: Record<SysSeriesKey, string> = {
   solar: SOLAR_COLOR,
-  gridExport: GRID_EXPORT_COLOR,
-  gridImport: GRID_IMPORT_COLOR,
+  gridImport: GRID_COLOR,
+  gridExport: GRID_COLOR,
+  batteryCharge: BATTERY_COLOR,
+  batteryDischarge: BATTERY_COLOR,
   homeLoad: HOME_LOAD_COLOR,
 };
 
@@ -78,8 +81,10 @@ export function createSysChart(
   /** Null-free point copies for the readout dot lookup. */
   let readoutPoints: Record<SysSeriesKey, SysPoint[]> = {
     solar: [],
-    gridExport: [],
     gridImport: [],
+    batteryCharge: [],
+    batteryDischarge: [],
+    gridExport: [],
     homeLoad: [],
   };
   /** Current bipolar domain — the rule/spinner bounds derive from it. */

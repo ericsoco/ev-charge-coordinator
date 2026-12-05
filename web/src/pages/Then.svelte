@@ -46,9 +46,9 @@
   } from './bsocChart';
   import { createChart, type ChartHandle } from './bsocChartView';
   import {
+    BATTERY_COLOR,
     buildSysSpec,
-    GRID_EXPORT_COLOR,
-    GRID_IMPORT_COLOR,
+    GRID_COLOR,
     HOME_LOAD_COLOR,
     newestSysTs,
     SOLAR_COLOR,
@@ -233,11 +233,11 @@
   let sysLastVisible: TimeWindow | null = null;
   /** Window the next sys fetch loads — the visible view preloaded ×3. */
   let sysRequested: TimeWindow = fetchWindowFor(initialVisible, domain);
-  /** Per-series sys visibility — toggled by tapping the sys readout items. */
+  /** Per-group sys visibility — toggled by tapping the sys readout items. */
   let sysShown = $state<SysVisibility>({
     solar: true,
-    gridExport: true,
-    gridImport: true,
+    grid: true,
+    battery: true,
     homeLoad: true,
   });
   /** Unlinked cursor; while linked the BSoC `hoverTs` drives both readouts. */
@@ -343,15 +343,18 @@
   }
 
   // ---------------- System monitor ----------------
-  /** Load the four integrate metrics over `win` at the visible rung's bucket. */
+  /** Load the six integrate metrics over `win` at the visible rung's bucket. */
   async function loadSys(win: TimeWindow, bucketMs: number): Promise<SysData> {
-    const [solar, gridExport, gridImport, homeLoad] = await Promise.all([
-      fetchSeries('solar', win.from, win.to, bucketMs),
-      fetchSeries('grid_export', win.from, win.to, bucketMs),
-      fetchSeries('grid_import', win.from, win.to, bucketMs),
-      fetchSeries('home_load', win.from, win.to, bucketMs),
-    ]);
-    return { solar, gridExport, gridImport, homeLoad, bounds: win };
+    const [solar, gridImport, batteryCharge, batteryDischarge, gridExport, homeLoad] =
+      await Promise.all([
+        fetchSeries('solar', win.from, win.to, bucketMs),
+        fetchSeries('grid_import', win.from, win.to, bucketMs),
+        fetchSeries('battery_charge', win.from, win.to, bucketMs),
+        fetchSeries('battery_discharge', win.from, win.to, bucketMs),
+        fetchSeries('grid_export', win.from, win.to, bucketMs),
+        fetchSeries('home_load', win.from, win.to, bucketMs),
+      ]);
+    return { solar, gridImport, batteryCharge, batteryDischarge, gridExport, homeLoad, bounds: win };
   }
   // Separate loader so unlinking never re-plumbs state and each chart
   // refreshes/fails independently (the window rides shared while linked).
@@ -382,7 +385,7 @@
       weatherHours === null ? null : { hours: weatherHours, visible: gate };
     const weatherKey =
       weather === null ? 'none' : `${weather.hours.length}:${weather.visible}`;
-    const key = `${sysLastVisible.from}:${sysLastVisible.to}:${sysView.width()}:${sysShown.solar}:${sysShown.gridExport}:${sysShown.gridImport}:${sysShown.homeLoad}:${weatherKey}`;
+    const key = `${sysLastVisible.from}:${sysLastVisible.to}:${sysView.width()}:${sysShown.solar}:${sysShown.grid}:${sysShown.battery}:${sysShown.homeLoad}:${weatherKey}`;
     if (!force && key === sysSpecKey) return;
     sysSpecKey = key;
     sysView.setSpec(
@@ -727,7 +730,7 @@
         bind:this={sysEl}
         data-evcc-swipe-ignore
         role="img"
-        aria-label="Home energy flows over time: solar and grid export above zero, grid import and home load below"
+        aria-label="Home energy flows over time: solar, grid import, and battery charge above zero; battery discharge, grid export, and home load below"
       ></div>
       {#if !sysLoader.state.loaded}
         <p class="hint" role="status">Loading energy flows…</p>
@@ -747,30 +750,69 @@
             aria-label="Toggle solar series, currently {sysReadout.solarLabel}"
             onclick={() => (sysShown.solar = !sysShown.solar)}
           >
-            <span class="swatch" style:background-color={SOLAR_COLOR}></span>
-            <span>☀️🔋: {sysReadout.solarLabel}</span>
+            <span class="legend-cell">
+              <span class="swatch" style:background-color={SOLAR_COLOR}></span>
+              <span class="legend-label">☀️⚡️ Solar produced:</span>
+            </span>
+            <span class="legend-value">{sysReadout.solarLabel}</span>
           </button>
           <button
             type="button"
             class="readout-item"
-            class:off={!sysShown.gridExport}
-            aria-pressed={sysShown.gridExport}
-            aria-label="Toggle grid export series, currently {sysReadout.gridExportLabel}"
-            onclick={() => (sysShown.gridExport = !sysShown.gridExport)}
-          >
-            <span class="swatch" style:background-color={GRID_EXPORT_COLOR}></span>
-            <span>⚡️⬆️: {sysReadout.gridExportLabel}</span>
-          </button>
-          <button
-            type="button"
-            class="readout-item"
-            class:off={!sysShown.gridImport}
-            aria-pressed={sysShown.gridImport}
+            class:off={!sysShown.grid}
+            aria-pressed={sysShown.grid}
             aria-label="Toggle grid import series, currently {sysReadout.gridImportLabel}"
-            onclick={() => (sysShown.gridImport = !sysShown.gridImport)}
+            onclick={() => (sysShown.grid = !sysShown.grid)}
           >
-            <span class="swatch" style:background-color={GRID_IMPORT_COLOR}></span>
-            <span>⚡️⬇️: {sysReadout.gridImportLabel}</span>
+            <span class="legend-cell">
+              <span class="swatch" style:background-color={GRID_COLOR}></span>
+              <span class="legend-label">🏭➡️🏠 Imported from grid:</span>
+            </span>
+            <span class="legend-value">{sysReadout.gridImportLabel}</span>
+          </button>
+          <button
+            type="button"
+            class="readout-item"
+            class:off={!sysShown.battery}
+            aria-pressed={sysShown.battery}
+            aria-label="Toggle battery charge series, currently {sysReadout.batteryChargeLabel}"
+            onclick={() => (sysShown.battery = !sysShown.battery)}
+          >
+            <span class="legend-cell">
+              <span class="swatch" style:background-color={BATTERY_COLOR}></span>
+              <span class="legend-label">🔋⬆️ Battery charged:</span>
+            </span>
+            <span class="legend-value">{sysReadout.batteryChargeLabel}</span>
+          </button>
+          <!-- Group separator: into-system rows above, out-of-system below. -->
+          <span class="sys-legend-sep" aria-hidden="true"></span>
+          <button
+            type="button"
+            class="readout-item"
+            class:off={!sysShown.battery}
+            aria-pressed={sysShown.battery}
+            aria-label="Toggle battery discharge series, currently {sysReadout.batteryDischargeLabel}"
+            onclick={() => (sysShown.battery = !sysShown.battery)}
+          >
+            <span class="legend-cell">
+              <span class="swatch" style:background-color={BATTERY_COLOR}></span>
+              <span class="legend-label">🪫⬇️ Battery discharged:</span>
+            </span>
+            <span class="legend-value">{sysReadout.batteryDischargeLabel}</span>
+          </button>
+          <button
+            type="button"
+            class="readout-item"
+            class:off={!sysShown.grid}
+            aria-pressed={sysShown.grid}
+            aria-label="Toggle grid export series, currently {sysReadout.gridExportLabel}"
+            onclick={() => (sysShown.grid = !sysShown.grid)}
+          >
+            <span class="legend-cell">
+              <span class="swatch" style:background-color={GRID_COLOR}></span>
+              <span class="legend-label">🏠➡️🏭 Exported to grid:</span>
+            </span>
+            <span class="legend-value">{sysReadout.gridExportLabel}</span>
           </button>
           <button
             type="button"
@@ -780,14 +822,20 @@
             aria-label="Toggle home load series, currently {sysReadout.homeLoadLabel}"
             onclick={() => (sysShown.homeLoad = !sysShown.homeLoad)}
           >
-            <span class="swatch" style:background-color={HOME_LOAD_COLOR}></span>
-            <span>🏠⚡️: {sysReadout.homeLoadLabel}</span>
+            <span class="legend-cell">
+              <span class="swatch" style:background-color={HOME_LOAD_COLOR}></span>
+              <span class="legend-label">🏠⚡️ Home load:</span>
+            </span>
+            <span class="legend-value">{sysReadout.homeLoadLabel}</span>
           </button>
           <!-- Irradiance has no chart series: no toggle, empty swatch keeps the
-               row layout aligned with the items above. -->
+               label column aligned with the items above. -->
           <span class="readout-item">
-            <span class="swatch" aria-hidden="true"></span>
-            <span>☀️⬇️ {sysReadout.irradianceLabel}</span>
+            <span class="legend-cell">
+              <span class="swatch" aria-hidden="true"></span>
+              <span class="legend-label">☀️⬇️ Solar irradiance:</span>
+            </span>
+            <span class="legend-value">{sysReadout.irradianceLabel}</span>
           </span>
         </div>
       {/if}
@@ -858,11 +906,47 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* System-chart legend: timestamp row above, one item per line (no separators). */
+  /*
+   * System-chart legend: timestamp row, then a label|value table. Rows
+   * subgrid into two shared max-content tracks, so every kWh value starts
+   * at the same x; the separator spans both tracks — exactly the labels +
+   * values width.
+   */
   .sys-readout {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--evcc-space-1, 4px);
+    display: grid;
+    grid-template-columns: max-content max-content;
+    justify-content: start;
+    align-items: center;
+    column-gap: var(--evcc-space-3, 16px);
+    row-gap: var(--evcc-space-1, 4px);
+  }
+
+  .sys-readout .readout-ts {
+    grid-column: 1 / -1;
+  }
+
+  /* Each row spans both tracks and splits into them (label cell | value).
+     column-gap restates the parent's so the subgrid's gutters can't
+     diverge from the shared tracks (the base row gap of 6px would win the
+     cascade otherwise). */
+  .sys-readout .readout-item {
+    display: grid;
+    grid-template-columns: subgrid;
+    column-gap: var(--evcc-space-3, 16px);
+  }
+
+  .legend-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* Between the into-system and out-of-system groups: medium-grey hairline,
+     minimal vertical footprint. */
+  .sys-legend-sep {
+    grid-column: 1 / -1;
+    border-top: 1px solid #9aa0a6;
+    margin: 2px 0;
   }
 
   .readout-ts {

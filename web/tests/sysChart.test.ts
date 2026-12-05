@@ -7,11 +7,15 @@ import { describe, expect, it } from 'vitest';
 import type { SeriesResult, WeatherHour } from '../../src/api/types';
 import { formatXTick, xTicksMs, type TimeWindow } from '../src/pages/bsocChart';
 import {
+  BATTERY_COLOR,
   buildSysSpec,
   formatKwh,
   formatKwhReadout,
+  GRID_COLOR,
+  HOME_LOAD_COLOR,
   newestSysTs,
   SOLAR_COLOR,
+  SYS_SERIES_KEYS,
   sysReadoutAt,
   weatherHoursInWindow,
   WEATHER_MAX_SPAN_MS,
@@ -40,9 +44,11 @@ function series(points: Array<[number, number]>, bucketMs = 5 * MINUTE): SeriesR
 function data(overrides: Partial<SysData> = {}): SysData {
   return {
     solar: series([[T0 + HOUR, 3]]),
+    gridImport: series([[T0 + HOUR, 1.2]]),
+    batteryCharge: series([[T0 + HOUR, 0.8]]),
+    batteryDischarge: series([[T0 + HOUR, 1.6]]),
     gridExport: series([[T0 + HOUR, 0.5]]),
-    gridImport: series([[T0 + HOUR, -1.2]]),
-    homeLoad: series([[T0 + HOUR, -2.4]]),
+    homeLoad: series([[T0 + HOUR, 2.4]]),
     bounds: BOUNDS,
     ...overrides,
   };
@@ -82,6 +88,18 @@ describe('formatKwhReadout', () => {
 });
 
 describe('buildSysSpec', () => {
+  it('orders the series: into-system group first, then out-of-system', () => {
+    // Drives both the chart's draw order and the legend's row order.
+    expect(SYS_SERIES_KEYS).toEqual([
+      'solar',
+      'gridImport',
+      'batteryCharge',
+      'batteryDischarge',
+      'gridExport',
+      'homeLoad',
+    ]);
+  });
+
   it('builds a symmetric domain around zero from the shown series', () => {
     const spec = buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH);
     // Max |value| across series = 3 (solar); nice([-3, 3]) stays [-3, 3].
@@ -91,18 +109,36 @@ describe('buildSysSpec', () => {
     expect(spec.yTicks.every((t) => t.label !== '')).toBe(true);
   });
 
-  it('excludes hidden series from points AND the domain', () => {
+  it('renders into-system series above the zero line and out-of-system below', () => {
+    const spec = buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH);
+    const at = (key: keyof typeof spec.series): number | null | undefined =>
+      spec.series[key][0]?.[1];
+    // Into the system: magnitudes keep their sign.
+    expect(at('solar')).toBe(3);
+    expect(at('gridImport')).toBe(1.2);
+    expect(at('batteryCharge')).toBe(0.8);
+    // Out of the system: the scene flips the magnitude negative.
+    expect(at('batteryDischarge')).toBe(-1.6);
+    expect(at('gridExport')).toBe(-0.5);
+    expect(at('homeLoad')).toBe(-2.4);
+  });
+
+  it('excludes hidden groups from points AND the domain', () => {
     const bigSolar = data({ solar: series([[T0 + HOUR, 50]]) });
     const shownSpec = buildSysSpec(bigSolar, BOUNDS, BOUNDS, WIDTH);
     expect(shownSpec.yDomain.max).toBeGreaterThanOrEqual(50);
     const spec = buildSysSpec(bigSolar, BOUNDS, BOUNDS, WIDTH, {
       solar: false,
-      gridExport: false,
-      gridImport: true,
+      grid: false,
+      battery: true,
       homeLoad: true,
     });
     expect(spec.series.solar).toEqual([]);
     expect(spec.shown.solar).toBe(false);
+    // A hidden group drops BOTH of its series — import/export together.
+    expect(spec.series.gridImport).toEqual([]);
+    expect(spec.series.gridExport).toEqual([]);
+    expect(spec.series.batteryCharge).toHaveLength(1);
     // Remaining max |value| = 2.4 → domain far below solar's 50.
     expect(spec.yDomain.max).toBeLessThan(10);
   });
@@ -138,6 +174,12 @@ describe('buildSysSpec', () => {
       xTicksMs(BOUNDS, WIDTH).map((ts) => ({ ts, label: formatXTick(ts) }))
     );
     expect(spec.colors.solar).toBe(SOLAR_COLOR);
+    // One color per group: import/export pair up, charge/discharge pair up.
+    expect(spec.colors.gridImport).toBe(GRID_COLOR);
+    expect(spec.colors.gridExport).toBe(GRID_COLOR);
+    expect(spec.colors.batteryCharge).toBe(BATTERY_COLOR);
+    expect(spec.colors.batteryDischarge).toBe(BATTERY_COLOR);
+    expect(spec.colors.homeLoad).toBe(HOME_LOAD_COLOR);
     expect(spec.colors.zeroLine).toBe(ZERO_LINE_COLOR);
     expect(spec.window).toEqual({ visible: BOUNDS, domain: BOUNDS });
   });
@@ -146,8 +188,10 @@ describe('buildSysSpec', () => {
     const spec = buildSysSpec(
       {
         solar: series([]),
-        gridExport: series([]),
         gridImport: series([]),
+        batteryCharge: series([]),
+        batteryDischarge: series([]),
+        gridExport: series([]),
         homeLoad: series([]),
         bounds: BOUNDS,
       },
@@ -209,13 +253,15 @@ describe('buildSysSpec', () => {
 });
 
 describe('newestSysTs / sysReadoutAt', () => {
-  it('newestSysTs is the max last-sample across the four series', () => {
+  it('newestSysTs is the max last-sample across the six series', () => {
     expect(newestSysTs(data())).toBe(T0 + HOUR);
     expect(
       newestSysTs({
         solar: series([]),
-        gridExport: series([]),
         gridImport: series([]),
+        batteryCharge: series([]),
+        batteryDischarge: series([]),
+        gridExport: series([]),
         homeLoad: series([[T0 + 2 * HOUR, -1]]),
         bounds: BOUNDS,
       })
@@ -223,8 +269,10 @@ describe('newestSysTs / sysReadoutAt', () => {
     expect(
       newestSysTs({
         solar: series([]),
-        gridExport: series([]),
         gridImport: series([]),
+        batteryCharge: series([]),
+        batteryDischarge: series([]),
+        gridExport: series([]),
         homeLoad: series([]),
         bounds: BOUNDS,
       })
@@ -234,8 +282,11 @@ describe('newestSysTs / sysReadoutAt', () => {
   it('renders values at the cursor with kWh units, — when absent', () => {
     const d = data();
     const at = sysReadoutAt(d, T0 + HOUR);
+    // Readout magnitudes stay unsigned — direction lives in the scene only.
     expect(at.solarLabel).toBe('3 kWh');
-    expect(at.gridImportLabel).toBe('-1.2 kWh');
+    expect(at.gridImportLabel).toBe('1.2 kWh');
+    expect(at.batteryChargeLabel).toBe('0.8 kWh');
+    expect(at.batteryDischargeLabel).toBe('1.6 kWh');
     expect(at.tsLabel).not.toBe('—');
     // Before the first sample: values — but the ts still formats.
     const before = sysReadoutAt(d, T0);
