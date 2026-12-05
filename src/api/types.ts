@@ -52,6 +52,8 @@ export type SeriesMetricName =
   | 'battery_soc'
   | 'grid_import'
   | 'grid_export'
+  | 'battery_charge'
+  | 'battery_discharge'
   | 'solar'
   | 'home_load';
 

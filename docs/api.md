@@ -136,8 +136,13 @@ the chart zooms (2 h → ~120 pts, 1 y → ~365 pts).
 | `battery_soc` | `home_battery_samples.soc_percent` | percent | average per bucket |
 | `grid_import` | `grid_w` positive part | kWh per bucket | trapezoid integration |
 | `grid_export` | `grid_w` negative part (flipped) | kWh per bucket | trapezoid integration |
+| `battery_charge` | `power_w` negative part (flipped) | kWh per bucket | trapezoid integration |
+| `battery_discharge` | `power_w` positive part | kWh per bucket | trapezoid integration |
 | `solar` | `solar_w` clamped ≥ 0 | kWh per bucket | trapezoid integration |
 | `home_load` | `home_load_w` clamped ≥ 0 | kWh per bucket | trapezoid integration |
+
+Battery power (`power_w`, the gateway's `battery_use`) is positive while
+discharging and negative while charging.
 
 Energy metrics integrate the sampled W columns **on the server**
 ("kWh buckets integrated server-side"): each consecutive sample

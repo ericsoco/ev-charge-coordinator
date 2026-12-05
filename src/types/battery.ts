@@ -14,6 +14,7 @@ export interface BatteryCurrentStats {
   solarProduction: number;
   generatorProduction: number;
   generatorEnabled: boolean;
+  /** Gateway `battery_use`: positive = discharging, negative = charging. */
   batteryUse: number;
   gridUse: number;
   homeLoad: number;

@@ -63,6 +63,23 @@ export const SERIES_METRICS = {
     aggregation: 'integrate',
     powerExpr: 'MAX(-grid_w, 0)',
   },
+  // battery_use/p_fhp sign (verified against the gateway balance
+  // power_w ≈ home_load − solar − grid and the day-so-far counters):
+  // positive = discharging, negative = charging.
+  battery_charge: {
+    table: 'home_battery_samples',
+    column: 'power_w',
+    unit: 'kwh',
+    aggregation: 'integrate',
+    powerExpr: 'MAX(-power_w, 0)',
+  },
+  battery_discharge: {
+    table: 'home_battery_samples',
+    column: 'power_w',
+    unit: 'kwh',
+    aggregation: 'integrate',
+    powerExpr: 'MAX(power_w, 0)',
+  },
   solar: {
     table: 'home_battery_samples',
     column: 'solar_w',
