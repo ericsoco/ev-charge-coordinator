@@ -36,28 +36,14 @@ CHART/APP REFINEMENTS
 [X] display window should extend beyond screen edges (prob one full viewport to left and right? or even more, maybe all loaded content?) for better visual continuity; currently e.g. the EV BSOC path is truncated at screen edges when the next measured point is at all off-screen.
 [X] two-finger pinch-zoom increments are too small on desktop + trackpad, too large on mobile (is it a viewport size issue?)
 [X] Use the icons from https://github.com/erikflowers/weather-icons instead of emoji
-
-[ ] when rotating small viewport to landscape, move the navbar to the left side
-[ ] take a careful look at the chart, some charging sessions appear strange.
-    e.g. Nov 23-27: marked as a session, but no actual charging during the time (darker band).
-        however, the BSoC increases during this time...what happened here?
-[ ] Is there value in shading bands for session spans (as opposed to charging spans, where energy is actually transferred)?
-    Need to take a step back and think about the value of sessions generally, as defined by plugin-to-unplug...
-    E.g. see sessionsSelector.ts::103 -- `// No spans + real session energy means events said nothing — make no claim.`
-[ ] add inertia to horizontal pan on mobile
-[ ] Panning is backwards from what I expected (after d3 migration) -- but is this actually better?
-    -- check this on desktop also before changing
-[ ] Tick spacing (x-axis) still not ideal
-    -- check this on desktop also before changing
-[ ] system chart fixes
-    [ ] x-axis + legend is below scrollable area on ipad chrome devtools emulator -- i can't see it?
+[X] system chart fixes
     [X] legend spills off right edge of viewport
     [X] seeing "0.00 kWh", "0.01 kWh" -- just takes up horizontal space...
     [X] Sync zoom toggle
         [X] Animate system chart to new position when toggling on
         [X] Style as a (mobile-style) toggle instead of checkbox
-    [ ] Refine colors / styling on system chart
-[ ] everything is rendering above the centerline, not both above+below
+    [X] Refine colors / styling on system chart
+[X] everything is rendering above the centerline, not both above+below
     data:
         * 🔋⬆️ energy stored in battery (⬆️ INTO SYSTEM; 👍 positive)
         * 🪫⬇️ energy discharged from battery (⬇️ OUT OF SYSTEM; neutral)
@@ -79,9 +65,36 @@ CHART/APP REFINEMENTS
         * energy discharged from battery
         * energy exported to grid
         * energy used by home
+
+[ ] for both charts: leave the vertical rule + intersection points visible after touch/click is removed
+[ ] when rotating small viewport to landscape, move the navbar to the left side
+[ ] take a careful look at the chart, some charging sessions appear strange.
+    e.g. Nov 23-27: marked as a session, but no actual charging during the time (darker band).
+        however, the BSoC increases during this time...what happened here?
+[ ] Is there value in shading bands for session spans (as opposed to charging spans, where energy is actually transferred)?
+    Need to take a step back and think about the value of sessions generally, as defined by plugin-to-unplug...
+    E.g. see sessionsSelector.ts::103 -- `// No spans + real session energy means events said nothing — make no claim.`
+[ ] add inertia to horizontal pan on mobile
+[ ] Panning is backwards from what I expected (after d3 migration) -- but is this actually better?
+    -- check this on desktop also before changing
+[ ] Tick spacing (x-axis) still not ideal
+    -- check this on desktop also before changing
+[ ] system chart container is off on ipad emulator --
+    (fixed?) x-axis + legend is below scrollable area on ipad chrome devtools emulator -- i can't see it?
+    sometimes the content overflows the viewport on the right edge (also ipad emu?)
+[ ] After the above/below centerline refinement above, we can probably simplify the legend
+    to show only a single lineitem for grid export/import, and a single lineitem for battery dis/charge.
+    Give a bit more thought after playing with the new impl.
+[ ] y-axis domain should not change on pan/zoom, it should remain constant.
+    ...but then how do we set it? smaller values will never scale, they'll be pinned to the domain
+    set by the annual min/max...
+    [ ] maybe it's ok if y-axis domain changes, as long as it animates? the jump is what's awkward.
+[ ] Should y-axis be in kW or kWh? FranklinWH uses kW, evcc uses kWh.
+    It seems the data are measured in kWh, so could use kW but would require conversion?
 [ ] Need to design Then page container, to make information hierarchy clearer
 [ ] can't scroll entire page when over chart, and charts take up a lot of real estate
 [ ] when scrolling while zoomed out, the weather icons flicker over the irradiance backgrounds
+    --> should just not display icons when they don't fit in their irradiance rects
 [ ] Session selector refinements
     [ ] Add amount charged (% BSoC? kWh? both are shown beneath selector)
     [ ] Omit short sessions?
