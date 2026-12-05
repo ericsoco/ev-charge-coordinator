@@ -2804,6 +2804,41 @@ Branch `feat/sys-chart-energy-direction`, commits `ebb0b37` + `2ee45f9`.
   `SOLAR_COLOR #f96525` in `sysChart.ts`, `SESSION_TINT` alpha 0.0 +
   commented alternates in `bsocChart.ts`.
 
+### 2026-12-05 (2) — bsocChart: bold significant x-axis period-boundary ticks
+
+Branch `feat/sys-chart-energy-direction`, commit `9c77030` — the
+user's TODO.md item (ticked by them as done).
+
+- **Rule** (`isSignificantXTick(ts, step)` in bsocChart.ts, step from
+  `xTickStepMs`): only date labels (local midnight — the check extracted
+  from `formatXTick` into shared `isLocalMidnight`) ever bold; every
+  date label while the grid is sub-day, the first day of the month at
+  the 1-day step, and nothing once the grid skips days (the 1st is then
+  not necessarily on the grid at all). `buildBsocSpec` bakes
+  `bold: boolean` onto each x tick (renderer-neutral, per the spec
+  pattern); the view keeps a ts Set and sets `font-weight: bold` on the
+  tick label plus `stroke-width: 2` on the tick mark for those ts only.
+- **Tests**: 3 `isSignificantXTick` unit cases (4 h / 1 d / 4 d steps),
+  one spec-level test covering all three regimes (sub-day → only the
+  `Oct-13` midnight bolds and every other label reads am/pm; 1-day →
+  only `Oct-01`; 30 d span → nothing), and a view test pinning the
+  rendered `font-weight`/`stroke-width` on `Oct-01` vs `Sep-25`.
+  (First run failed on 0-based months — `new Date(2026, 10, …)` is
+  November — windows corrected to 8/9.)
+- **Gate status (honest):** root 1203/2 ✓, svelte-check 0/0 ✓,
+  lint/build/typecheck ✓, all web tests green **except3 in
+  `weatherIcons.test.ts`** — those fail against the user's live,
+  uncommitted irradiance-ramp edit (their new TODO block "weather/
+  irradiance bar", incl. "ensure icon fill colors… sufficient
+  contrast"). Deliberately not touched: mid-flight work with a stale
+  comment in the diff; syncing its tests now would pin values they're
+  about to change again.
+- **Staging note:** `bsocChart.ts` carried both the user's
+  `SESSION_TINT 0.10 → 0.04` WIP and this change — staged only my
+  hunks via a filtered `git apply --cached` patch, so their tint edit
+  stays unstaged in the working tree alongside `docs/TODO.md`,
+  `sysChart.ts` (solar color), and `weatherIcons.ts`.
+
 ## Queued plan — self-hosted ntfy (2026-11-01; NOT started)
 
 Purpose: (1) kill the "anyone who learns the topic name can publish/read it"
