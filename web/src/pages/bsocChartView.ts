@@ -48,6 +48,8 @@ export function createChart(
   /** Baked tick labels from the spec (renderer stays label-agnostic). */
   let xLabels = new Map<number, string>();
   let yLabels = new Map<number, string>();
+  /** Ts of the significant period-boundary ticks — bolder mark + label. */
+  let xBold = new Set<number>();
   /** Null-free point copies for the readout dot lookup. */
   let evReadout: BsocPoint[] = [];
   let homeReadout: BsocPoint[] = [];
@@ -109,6 +111,7 @@ export function createChart(
   const render = (spec: BsocSpec, win: TimeWindow): void => {
     xLabels = new Map(spec.xTicks.map((t) => [t.ts, t.label]));
     yLabels = new Map(spec.yTicks.map((t) => [t.value, t.label]));
+    xBold = new Set(spec.xTicks.filter((t) => t.bold).map((t) => t.ts));
     evReadout = spec.series.ev.points.filter((p): p is BsocPoint => p !== null);
     homeReadout = spec.series.home.points;
 
@@ -207,6 +210,14 @@ export function createChart(
     xAxisG.select('.domain').remove();
     xAxisG.selectAll('.tick line').attr('stroke', AXIS_LABEL_COLOR);
     xAxisG.selectAll('.tick text').attr('fill', AXIS_LABEL_COLOR);
+    // Significant period boundaries (date labels at sub-day zoom, month
+    // starts at the 1-day step): bolder tick mark + label.
+    xAxisG
+      .selectAll<SVGLineElement, number>('.tick line')
+      .attr('stroke-width', (d) => (xBold.has(d) ? 2 : null));
+    xAxisG
+      .selectAll<SVGTextElement, number>('.tick text')
+      .attr('font-weight', (d) => (xBold.has(d) ? 'bold' : null));
 
     yAxisG.attr('transform', `translate(${MARGIN.left},0)`).call(
       axisLeft(y)
