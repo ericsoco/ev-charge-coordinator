@@ -55,10 +55,12 @@ function data(overrides: Partial<SysData> = {}): SysData {
 }
 
 describe('formatKwh', () => {
-  it('adapts precision: 0.05, 1.2, 12 (zero is `0`, ASCII minus)', () => {
+  it('one decimal max below 10 — 0.5, 1.0, 1.2; whole above (zero is `0`, ASCII minus)', () => {
     expect(formatKwh(0)).toBe('0');
-    expect(formatKwh(0.05)).toBe('0.05');
-    expect(formatKwh(-0.75)).toBe('-0.75');
+    expect(formatKwh(0.05)).toBe('0.1');
+    expect(formatKwh(0.5)).toBe('0.5');
+    expect(formatKwh(-0.75)).toBe('-0.8');
+    expect(formatKwh(1.01)).toBe('1.0');
     expect(formatKwh(1.2)).toBe('1.2');
     expect(formatKwh(12)).toBe('12');
     expect(formatKwh(-42)).toBe('-42');
@@ -100,15 +102,15 @@ describe('buildSysSpec', () => {
     ]);
   });
 
-  it('labels only the outermost y ticks with the kWh unit', () => {
+  it('carries kWh as a second-line unit on the outermost y ticks only', () => {
     const spec = buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH);
-    const labels = spec.yTicks.map((tick) => tick.label);
-    expect(labels.length).toBeGreaterThan(2);
-    expect(labels[0]).toMatch(/ kWh$/);
-    expect(labels[labels.length - 1]).toMatch(/ kWh$/);
-    // Interior ticks — including zero — stay bare.
-    expect(labels.slice(1, -1).every((label) => !label.endsWith(' kWh'))).toBe(true);
-    expect(labels).toContain('0');
+    const ticks = spec.yTicks;
+    expect(ticks.length).toBeGreaterThan(2);
+    expect(ticks[0]?.unit).toBe('kWh');
+    expect(ticks[ticks.length - 1]?.unit).toBe('kWh');
+    expect(ticks.slice(1, -1).every((tick) => tick.unit === undefined)).toBe(true);
+    // The value line stays unit-free — the view stacks the unit beneath it.
+    expect(ticks.every((tick) => !tick.label.includes('kWh'))).toBe(true);
   });
 
   it('builds a symmetric domain around zero from the shown series', () => {

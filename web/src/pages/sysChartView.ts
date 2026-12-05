@@ -51,13 +51,6 @@ export type SysChartHandle = CoreChartHandle<SysSpec>;
  */
 export const WEATHER_STRIP_PX = 24;
 
-/**
- * Plot box: the shared MARGIN with a wider left gutter — the y-axis's
- * outermost ticks carry a `kWh` suffix the shared 46 px cannot hold at
- * the chart's tick font size.
- */
-const SYS_MARGIN = { ...MARGIN, left: 64 };
-
 /** One color per group — import/export and charge/discharge share theirs. */
 const SERIES_COLORS: Record<SysSeriesKey, string> = {
   solar: SOLAR_COLOR,
@@ -85,6 +78,8 @@ export function createSysChart(
   /** Baked tick labels from the spec (renderer stays label-agnostic). */
   let xLabels = new Map<number, string>();
   let yLabels = new Map<number, string>();
+  /** Unit strings for the outermost y ticks — the second line under them. */
+  let yUnits = new Map<number, string>();
   /** Null-free point copies for the readout dot lookup. */
   let readoutPoints: Record<SysSeriesKey, SysPoint[]> = {
     solar: [],
@@ -142,6 +137,10 @@ export function createSysChart(
   const render = (spec: SysSpec, win: TimeWindow): void => {
     xLabels = new Map(spec.xTicks.map((t) => [t.ts, t.label]));
     yLabels = new Map(spec.yTicks.map((t) => [t.value, t.label]));
+    yUnits = new Map<number, string>();
+    for (const tick of spec.yTicks) {
+      if (tick.unit !== undefined) yUnits.set(tick.value, tick.unit);
+    }
     for (const key of SYS_SERIES_KEYS) {
       readoutPoints[key] = spec.series[key].filter((p): p is SysPoint => p !== null);
     }
@@ -149,26 +148,26 @@ export function createSysChart(
 
     const w = chartWidth();
     const h = el.clientHeight || FALLBACK_HEIGHT;
-    const top = SYS_MARGIN.top;
+    const top = MARGIN.top;
     // Areas live below the reserved weather strip.
     const dataTop = top + WEATHER_STRIP_PX;
-    const bottom = h - SYS_MARGIN.bottom;
+    const bottom = h - MARGIN.bottom;
     svg.attr('width', w).attr('height', h);
     // Corners: top just under the weather strip, bottom just above the axis.
-    labelAdded.attr('x', SYS_MARGIN.left + 6).attr('y', dataTop + 14);
-    labelUsed.attr('x', SYS_MARGIN.left + 6).attr('y', bottom - 6);
+    labelAdded.attr('x', MARGIN.left + 6).attr('y', dataTop + 14);
+    labelUsed.attr('x', MARGIN.left + 6).attr('y', bottom - 6);
     x = scaleTime()
       .domain([win.from, win.to])
-      .range([SYS_MARGIN.left, w - SYS_MARGIN.right]);
+      .range([MARGIN.left, w - MARGIN.right]);
     // Bipolar domain: min < 0 < max, so y(0) lands at the data region's
     // center — below the strip, which keeps the areas out of the bar.
     y = scaleLinear()
       .domain([spec.yDomain.min, spec.yDomain.max])
       .range([bottom, dataTop]);
     clipRect
-      .attr('x', SYS_MARGIN.left)
+      .attr('x', MARGIN.left)
       .attr('y', top)
-      .attr('width', Math.max(0, w - SYS_MARGIN.left - SYS_MARGIN.right))
+      .attr('width', Math.max(0, w - MARGIN.left - MARGIN.right))
       .attr('height', Math.max(0, bottom - top));
 
     // Areas span zero → value: positive series rise, negative sink.
@@ -208,7 +207,7 @@ export function createSysChart(
 
     zeroPath
       .attr('stroke', spec.colors.zeroLine)
-      .attr('d', `M${SYS_MARGIN.left},${y(0)}L${w - SYS_MARGIN.right},${y(0)}`);
+      .attr('d', `M${MARGIN.left},${y(0)}L${w - MARGIN.right},${y(0)}`);
 
     // Weather bar: per-hour ramp rects (60% alpha) + stride-thinned
     // weather-icons glyphs in the reserved strip; the hidden class fades it
@@ -279,7 +278,7 @@ export function createSysChart(
     xAxisG.selectAll('.tick line').attr('stroke', AXIS_LABEL_COLOR);
     xAxisG.selectAll('.tick text').attr('fill', AXIS_LABEL_COLOR);
 
-    yAxisG.attr('transform', `translate(${SYS_MARGIN.left},0)`).call(
+    yAxisG.attr('transform', `translate(${MARGIN.left},0)`).call(
       axisLeft(y)
         .tickValues(spec.yTicks.map((t) => t.value))
         .tickSize(AXIS_TICK_LENGTH)
@@ -288,6 +287,19 @@ export function createSysChart(
     yAxisG.select('.domain').remove();
     yAxisG.selectAll('.tick line').attr('stroke', AXIS_LABEL_COLOR);
     yAxisG.selectAll('.tick text').attr('fill', AXIS_LABEL_COLOR);
+    // Second line for the outer ticks: `kWh` stacked under the value,
+    // right-aligned with it (the tspan reuses the tick text's x; the axis
+    // resets textContent on every call, so this never duplicates).
+    yAxisG.selectAll<SVGTextElement, number>('.tick text').each(function (value) {
+      const unit = yUnits.get(value);
+      if (unit !== undefined) {
+        select(this)
+          .append('tspan')
+          .attr('x', this.getAttribute('x') ?? '0')
+          .attr('dy', '1.15em')
+          .text(unit);
+      }
+    });
   };
 
   const config: ChartViewConfig<SysSpec> = {

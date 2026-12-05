@@ -20,8 +20,7 @@ const T0 = Date.UTC(2026, 10, 10, 0, 0, 0);
 const BOUNDS: TimeWindow = { from: T0, to: T0 + DAY };
 /** jsdom has no layout — the view falls back to 600 px wide (FALLBACK_*). */
 const WIDTH = 600;
-/** Sys-local left gutter (SYS_MARGIN): the outer y ticks carry `kWh`. */
-const PLOT_LEFT = 64;
+const PLOT_LEFT = 46;
 /** Fallback height 300 → plot top 16 + 24 px weather strip, bottom 274 →
  * the symmetric zero line sits at the data region's center, 157. */
 const ZERO_Y = 157;
@@ -95,6 +94,23 @@ describe('sys chart view (SysChartHandle)', () => {
 
     const tickTexts = [...svg!.querySelectorAll('g.tick text')];
     expect(tickTexts.length).toBeGreaterThan(0);
+    view.dispose();
+    el.remove();
+  });
+
+  it('stacks kWh as a second, right-aligned line under the outer y ticks', () => {
+    const el = mount();
+    const view = createSysChart(el, () => {});
+    view.setSpec(buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH));
+    const unitLines = [...el.querySelectorAll('g.tick text tspan')];
+    // Top + bottom y ticks only; the x-axis dates never carry a unit.
+    expect(unitLines).toHaveLength(2);
+    expect(unitLines[0]?.textContent).toBe('kWh');
+    expect(unitLines[1]?.textContent).toBe('kWh');
+    // Same x as the value line above (d3's tick text x = −(tick + padding)),
+    // so both lines right-align; dy drops it one line down.
+    expect(unitLines[0]?.getAttribute('x')).toBe('-5.5');
+    expect(unitLines[0]?.getAttribute('dy')).toBe('1.15em');
     view.dispose();
     el.remove();
   });
