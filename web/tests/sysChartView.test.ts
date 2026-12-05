@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SeriesResult } from '../../src/api/types';
 import { createSysChart, WEATHER_STRIP_PX } from '../src/pages/sysChartView';
 import { MARGIN, FALLBACK_HEIGHT } from '../src/pages/chartViewCore';
-import { buildSysSpec, BATTERY_COLOR, GRID_COLOR, SOLAR_COLOR, type SysData } from '../src/pages/sysChart';
+import { buildSysSpec, BATTERY_COLOR, GRID_COLOR, HOME_LOAD_COLOR, SOLAR_COLOR, type SysData } from '../src/pages/sysChart';
 import { iconColor, iconStride } from '../src/pages/weatherIcons';
 import type { TimeWindow } from '../src/pages/bsocChart';
 
@@ -74,16 +74,10 @@ describe('sys chart view (SysChartHandle)', () => {
 
     const fills = [...svg!.querySelectorAll('path.area')];
     expect(fills).toHaveLength(6);
-    const fillOf = (key: string): string | null | undefined =>
-      fills.find((p) => p.classList.contains(`area-${key}`))?.getAttribute('fill');
-    expect(fillOf('solar')).toBe(SOLAR_COLOR);
-    // One color per group: import/export and charge/discharge pair up.
-    expect(fillOf('gridImport')).toBe(GRID_COLOR);
-    expect(fillOf('gridExport')).toBe(GRID_COLOR);
-    expect(fillOf('batteryCharge')).toBe(BATTERY_COLOR);
-    expect(fillOf('batteryDischarge')).toBe(BATTERY_COLOR);
     for (const fill of fills) {
       expect((fill.getAttribute('d') ?? '').length).toBeGreaterThan(0);
+      // Fills paint through their per-series alpha ramp, not a flat color.
+      expect(fill.getAttribute('fill')).toMatch(/^url\(#[^)]+\)$/);
     }
     expect(svg!.querySelectorAll('path.area-edge')).toHaveLength(6);
 
@@ -94,6 +88,45 @@ describe('sys chart view (SysChartHandle)', () => {
 
     const tickTexts = [...svg!.querySelectorAll('g.tick text')];
     expect(tickTexts.length).toBeGreaterThan(0);
+    view.dispose();
+    el.remove();
+  });
+
+  it('ramps fill alpha from the chart extreme to the centerline, vertical', () => {
+    const el = mount();
+    const view = createSysChart(el, () => {});
+    view.setSpec(buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH));
+    const svg = el.querySelector('svg')!;
+    const gradientOf = (key: string): SVGLinearGradientElement =>
+      svg.querySelector(`linearGradient[id$="-${key}"]`) as SVGLinearGradientElement;
+    const stops = (key: string): Element[] => [...gradientOf(key).querySelectorAll('stop')];
+
+    // Above the centerline: box from the shown peak (solar 3 → dataTop)
+    // down to the zero line, dark at the peak, clear at the centerline.
+    const solar = gradientOf('solar');
+    expect(solar.getAttribute('gradientUnits')).toBe('userSpaceOnUse');
+    expect(solar.getAttribute('x1')).toBe('0');
+    expect(solar.getAttribute('x2')).toBe('0'); // vertical — never angled
+    expect(Number(solar.getAttribute('y1'))).toBeCloseTo(MARGIN.top + WEATHER_STRIP_PX);
+    expect(Number(solar.getAttribute('y2'))).toBeCloseTo(ZERO_Y);
+    expect(stops('solar')[0]?.getAttribute('stop-opacity')).toBe('0.35');
+    expect(stops('solar')[0]?.getAttribute('stop-color')).toBe(SOLAR_COLOR);
+    expect(stops('solar')[1]?.getAttribute('stop-opacity')).toBe('0');
+    expect(stops('solar')[1]?.getAttribute('stop-color')).toBe(SOLAR_COLOR);
+
+    // Below the centerline the ramp reflects: clear at zero, darkest at the
+    // trough (home load −2.4 → its y pixel), same box for every below series.
+    const home = gradientOf('homeLoad');
+    expect(Number(home.getAttribute('y1'))).toBeCloseTo(ZERO_Y);
+    expect(Number(home.getAttribute('y2'))).toBeCloseTo(250.6, 5);
+    expect(stops('homeLoad')[0]?.getAttribute('stop-opacity')).toBe('0');
+    expect(stops('homeLoad')[1]?.getAttribute('stop-opacity')).toBe('0.35');
+    expect(stops('homeLoad')[1]?.getAttribute('stop-color')).toBe(HOME_LOAD_COLOR);
+
+    // Group colors pair up through the ramps.
+    expect(stops('gridImport')[0]?.getAttribute('stop-color')).toBe(GRID_COLOR);
+    expect(stops('gridExport')[1]?.getAttribute('stop-color')).toBe(GRID_COLOR);
+    expect(stops('batteryCharge')[0]?.getAttribute('stop-color')).toBe(BATTERY_COLOR);
     view.dispose();
     el.remove();
   });
