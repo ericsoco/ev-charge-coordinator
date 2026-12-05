@@ -168,7 +168,7 @@ type Rgb = readonly [number, number, number];
 const RAMP: ReadonlyArray<readonly [wm2: number, rgb: Rgb]> = [
   [0, [11, 16, 32]], // #0b1020
   [100, [65, 86, 122]], // #41567a
-  [500, [255, 233, 168]], // #ffe9a8
+  [500, [255, 239, 193]], // #ffe9a8
   [800, [255, 249, 230]], // #fff9e6
 ];
 
