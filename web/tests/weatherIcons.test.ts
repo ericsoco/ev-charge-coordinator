@@ -164,15 +164,15 @@ describe('irradianceColor', () => {
   it('hits the ramp stops and clamps beyond them', () => {
     expect(irradianceColor(0)).toBe('#0b1020');
     expect(irradianceColor(100)).toBe('#41567a');
-    expect(irradianceColor(500)).toBe('#ffe9a8');
+    expect(irradianceColor(500)).toBe('#ffefc1');
     expect(irradianceColor(800)).toBe('#fff9e6');
     expect(irradianceColor(-50)).toBe('#0b1020');
     expect(irradianceColor(5_000)).toBe('#fff9e6');
   });
 
   it('interpolates linearly between stops', () => {
-    expect(irradianceColor(150)).toBe('#596880'); // t = 0.125 across the 100→500 stop
-    expect(irradianceColor(600)).toBe('#ffeebd'); // t = 1/3 across the 500→800 stop
+    expect(irradianceColor(150)).toBe('#596983'); // t = 0.125 across the 100→500 stop
+    expect(irradianceColor(600)).toBe('#fff2cd'); // t = 1/3 across the 500→800 stop
   });
 
   it('null → no fill (the hour renders as a gap)', () => {
