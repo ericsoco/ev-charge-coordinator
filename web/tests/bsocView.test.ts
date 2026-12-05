@@ -7,7 +7,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { SeriesResult, SessionSummary } from '../../src/api/types';
-import { createChart } from '../src/pages/bsocChartView';
+import { createChart, AREA_FILL_OPACITY } from '../src/pages/bsocChartView';
 import {
   buildBsocSpec,
   EV_COLOR,
@@ -100,13 +100,14 @@ describe('d3 chart view (ChartHandle)', () => {
     const svg = el.querySelector('svg');
     expect(svg).not.toBeNull();
 
-    // ev line, home line, dashed EV segments, session edge line
+    // home-area fill, ev line, home line, dashed EV segments, session edge line
     const paths = [...svg!.querySelectorAll('path')];
-    expect(paths.length).toBe(4);
+    expect(paths.length).toBe(5);
     expect(paths[0].getAttribute('d')).toBeTruthy();
     expect(paths[1].getAttribute('d')).toBeTruthy();
-    expect(paths[2].getAttribute('d')).toContain('M'); // gap/edge dashes
-    expect(paths[3].getAttribute('d')).toContain('M'); // session edge line
+    expect(paths[2].getAttribute('d')).toBeTruthy();
+    expect(paths[3].getAttribute('d')).toContain('M'); // gap/edge dashes
+    expect(paths[4].getAttribute('d')).toContain('M'); // session edge line
 
     // Session band carries the exported tint.
     expect(svg!.querySelector('.band-outer')?.getAttribute('fill')).toBe(SESSION_TINT);
@@ -127,6 +128,38 @@ describe('d3 chart view (ChartHandle)', () => {
 
     view.dispose();
     expect(el.querySelector('svg')).toBeNull();
+    el.remove();
+  });
+
+  it('fills under the home line with an alpha ramp to the 0% baseline', () => {
+    const el = mount();
+    const view = createChart(el, () => {});
+    view.setSpec(buildBsocSpec(data([session()]), BOUNDS, BOUNDS, NOW, WIDTH));
+    const svg = el.querySelector('svg')!;
+    const fill = svg.querySelector('path.home-area');
+    expect(fill).not.toBeNull();
+    expect(fill?.getAttribute('stroke')).toBe('none');
+    const url = fill?.getAttribute('fill') ?? '';
+    expect(url).toMatch(/^url\(#[^)]+-home-fill\)$/);
+    const gradient = svg.querySelector(`#${url.slice(5, -1)}`) as SVGLinearGradientElement;
+    expect(gradient.getAttribute('gradientUnits')).toBe('userSpaceOnUse');
+    expect(gradient.getAttribute('x1')).toBe('0');
+    expect(gradient.getAttribute('x2')).toBe('0'); // vertical — never angled
+    // Box: the home line's highest visible point (71% → its y pixel) down
+    // to the 0% baseline (the fallback-height plot bottom, 274).
+    expect(Number(gradient.getAttribute('y1'))).toBeCloseTo(90.82, 5);
+    expect(Number(gradient.getAttribute('y2'))).toBe(274);
+    // Dark at the peak, clear at the baseline, home color throughout.
+    const stops = [...gradient.querySelectorAll('stop')];
+    expect(stops[0]?.getAttribute('stop-opacity')).toBe(String(AREA_FILL_OPACITY));
+    expect(stops[0]?.getAttribute('stop-color')).toBe(HOME_COLOR);
+    expect(stops[1]?.getAttribute('stop-opacity')).toBe('0');
+    expect(stops[1]?.getAttribute('stop-color')).toBe(HOME_COLOR);
+
+    // Hidden home: the fill empties along with the line.
+    view.setSpec(buildBsocSpec(data([]), BOUNDS, BOUNDS, NOW, WIDTH, { ev: true, home: false }));
+    expect(el.querySelector('path.home-area')?.getAttribute('d')).toBe('');
+    view.dispose();
     el.remove();
   });
 
@@ -326,8 +359,8 @@ describe('d3 chart view (ChartHandle)', () => {
     view.setSpec(
       buildBsocSpec({ ...base, ev: { ...base.ev, points: evPoints } }, BOUNDS, BOUNDS, NOW, WIDTH)
     );
-    const paths = [...el.querySelectorAll('svg path')]; // [ev, home, ev-dashes, edge]
-    const [evSolid, homeSolid, evDashed] = paths;
+    const paths = [...el.querySelectorAll('svg path')]; // [home-area, ev, home, ev-dashes, edge]
+    const [, evSolid, homeSolid, evDashed] = paths;
     // Two solid runs around the null break → two subpaths.
     expect((evSolid!.getAttribute('d')!.match(/M/g) ?? []).length).toBe(2);
     expect(evDashed!.getAttribute('d')).toContain('M');
@@ -340,10 +373,10 @@ describe('d3 chart view (ChartHandle)', () => {
     const el = mount();
     const view = createChart(el, () => {});
     view.setSpec(buildBsocSpec(data([]), BOUNDS, BOUNDS, NOW, WIDTH, { ev: false, home: true }));
-    const paths = [...el.querySelectorAll('svg path')]; // [ev, home, ev-dashes, edge]
-    expect(paths[0]!.getAttribute('d')).toBe(''); // ev line
-    expect(paths[2]!.getAttribute('d')).toBe(''); // its dashes
-    expect(paths[1]!.getAttribute('d')).toBeTruthy(); // home line
+    const paths = [...el.querySelectorAll('svg path')]; // [home-area, ev, home, ev-dashes, edge]
+    expect(paths[1]!.getAttribute('d')).toBe(''); // ev line
+    expect(paths[3]!.getAttribute('d')).toBe(''); // its dashes
+    expect(paths[2]!.getAttribute('d')).toBeTruthy(); // home line
     view.dispose();
     el.remove();
   });
