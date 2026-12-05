@@ -1,9 +1,10 @@
 /**
  * D3 binding for the BSoC chart — consumes the renderer-neutral
  * `BsocSpec` and implements the `ChartHandle` seam `Then.svelte` drives.
- * Scene rendering (dual lines, bands, gap dashes, axes) lives here;
- * interaction handling, cursor overlays, transitions, and the handle
- * plumbing are shared with the system-monitor view in `chartViewCore.ts`.
+ * Scene rendering (dual lines, the home-line alpha fill, bands, gap
+ * dashes, axes) lives here; interaction handling, cursor overlays,
+ * transitions, and the handle plumbing are shared with the
+ * system-monitor view in `chartViewCore.ts`.
  *
  * SVG + HTML overlays, no `getBBox` (jsdom-testable): lines/axes/bands are
  * SVG; the down-only cursor rule and intersection dots stay absolutely
@@ -12,7 +13,7 @@
 import { axisBottom, axisLeft } from 'd3-axis';
 import { select } from 'd3-selection';
 import { scaleLinear, scaleTime, type ScaleLinear, type ScaleTime } from 'd3-scale';
-import { line } from 'd3-shape';
+import { area, line } from 'd3-shape';
 import {
   AXIS_LABEL_COLOR,
   AXIS_TICK_LENGTH,
@@ -35,6 +36,9 @@ import {
 
 export type ChartHandle = CoreChartHandle<BsocSpec>;
 
+/** Fill opacity at the home-line ramp's dark end — mirrors the sys chart. */
+export const AREA_FILL_OPACITY = 0.75;
+
 export function createChart(
   el: HTMLElement,
   onDataZoom: (win: TimeWindow) => void
@@ -52,16 +56,38 @@ export function createChart(
   if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
   const clipId = nextClipId();
   const svg = select(el).append('svg');
-  const clipRect = svg
-    .append('defs')
-    .append('clipPath')
-    .attr('id', clipId)
-    .append('rect');
+  const defs = svg.append('defs');
+  const clipRect = defs.append('clipPath').attr('id', clipId).append('rect');
+  // Alpha ramp for the home-battery under-line fill: dark at the line's
+  // highest visible point, clear at the 0% baseline — vertical
+  // (x1 = x2), userSpaceOnUse; the sys chart's area-ramp technique.
+  const homeFillGradient = defs
+    .append('linearGradient')
+    .attr('id', `${clipId}-home-fill`)
+    .attr('gradientUnits', 'userSpaceOnUse')
+    .attr('x1', 0)
+    .attr('x2', 0);
+  homeFillGradient
+    .append('stop')
+    .attr('offset', '0%')
+    .attr('stop-color', HOME_COLOR)
+    .attr('stop-opacity', AREA_FILL_OPACITY);
+  homeFillGradient
+    .append('stop')
+    .attr('offset', '100%')
+    .attr('stop-color', HOME_COLOR)
+    .attr('stop-opacity', 0);
   const plot = svg.append('g').attr('clip-path', `url(#${clipId})`);
   const bandsG = plot.append('g');
   // Charging spans ride in their own group so they always stack above the
   // outer tint but below the series lines.
   const bandsInnerG = plot.append('g');
+  // Home-battery under-line fill: above the session bands, below the lines.
+  const homeAreaPath = plot
+    .append('path')
+    .attr('class', 'home-area')
+    .attr('stroke', 'none')
+    .attr('fill', `url(#${clipId}-home-fill)`);
   const linesG = plot.append('g');
   const edgesG = plot.append('g');
   const xAxisG = svg.append('g');
@@ -101,10 +127,25 @@ export function createChart(
       .attr('width', Math.max(0, w - MARGIN.left - MARGIN.right))
       .attr('height', Math.max(0, bottom - top));
 
+    // Ramp box: the home line's highest visible point → the 0% baseline
+    // (the fill's bottom edge), vertical. Hidden/empty → box collapses
+    // to the top (the fill has no points to paint anyway).
+    let peakY = Infinity;
+    for (const point of homeReadout) {
+      if (point[0] < win.from || point[0] > win.to) continue;
+      peakY = Math.min(peakY, y!(point[1]));
+    }
+    homeFillGradient.attr('y1', Number.isFinite(peakY) ? peakY : top).attr('y2', y!(0));
+
     const gen = line<BsocPoint | null>()
       .defined((d): d is BsocPoint => d !== null)
       .x((d) => x!(d![0]))
       .y((d) => y!(d![1]));
+    const genHomeArea = area<BsocPoint>()
+      .x((d) => x!(d[0]))
+      .y0(y!(0))
+      .y1((d) => y!(d[1]));
+    homeAreaPath.attr('d', genHomeArea(spec.series.home.points) ?? '');
     evPath
       .attr('stroke', spec.colors.ev)
       .attr('d', gen(spec.series.ev.points) ?? '');
