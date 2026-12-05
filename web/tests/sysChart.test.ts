@@ -100,6 +100,17 @@ describe('buildSysSpec', () => {
     ]);
   });
 
+  it('labels only the outermost y ticks with the kWh unit', () => {
+    const spec = buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH);
+    const labels = spec.yTicks.map((tick) => tick.label);
+    expect(labels.length).toBeGreaterThan(2);
+    expect(labels[0]).toMatch(/ kWh$/);
+    expect(labels[labels.length - 1]).toMatch(/ kWh$/);
+    // Interior ticks — including zero — stay bare.
+    expect(labels.slice(1, -1).every((label) => !label.endsWith(' kWh'))).toBe(true);
+    expect(labels).toContain('0');
+  });
+
   it('builds a symmetric domain around zero from the shown series', () => {
     const spec = buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH);
     // Max |value| across series = 3 (solar); nice([-3, 3]) stays [-3, 3].

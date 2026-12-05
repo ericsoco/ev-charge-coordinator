@@ -925,14 +925,23 @@
     grid-column: 1 / -1;
   }
 
-  /* Each row spans both tracks and splits into them (label cell | value).
-     column-gap restates the parent's so the subgrid's gutters can't
-     diverge from the shared tracks (the base row gap of 6px would win the
-     cascade otherwise). */
+  /* Each row spans both tracks and splits into them (label cell | value) —
+     without the span, rows auto-flow side-by-side across the two tracks.
+     Gutters restate the parent's: the base row gap of 6px would otherwise
+     win the cascade over the inherited subgrid gutters. */
   .sys-readout .readout-item {
+    grid-column: 1 / -1;
     display: grid;
     grid-template-columns: subgrid;
     column-gap: var(--evcc-space-3, 16px);
+  }
+
+  /* Tick labels at the weather glyph's 12 px: they'd otherwise inherit
+     the 16 px body size, which the `kWh`-suffixed outer ticks cannot fit
+     in the y-axis gutter. :global — the d3 tick nodes exist only at
+     runtime, so Svelte's selector pruning can't see them. */
+  .sys-chart :global(.tick text) {
+    font-size: 12px;
   }
 
   .legend-cell {

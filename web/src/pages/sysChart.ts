@@ -205,10 +205,17 @@ export function buildSysSpec(
   }
   const yDomain = niceDomain(maxAbs);
   const yScale = scaleLinear().domain([yDomain.min, yDomain.max]);
+  const tickValues = yScale.ticks(5);
   return {
     window: { visible, domain },
     xTicks: xTicksMs(visible, widthPx).map((ts) => ({ ts, label: formatXTick(ts) })),
-    yTicks: yScale.ticks(5).map((value) => ({ value, label: formatKwh(value) })),
+    // kWh (energy per bucket) rides only the outermost displayed ticks —
+    // the unit is self-evident mid-ladder and the gutter only has room
+    // there. Interior ticks stay bare.
+    yTicks: tickValues.map((value, index) => ({
+      value,
+      label: formatKwh(value) + (index === 0 || index === tickValues.length - 1 ? ' kWh' : ''),
+    })),
     yDomain,
     series,
     shown,

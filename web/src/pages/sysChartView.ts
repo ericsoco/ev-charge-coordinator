@@ -51,6 +51,13 @@ export type SysChartHandle = CoreChartHandle<SysSpec>;
  */
 export const WEATHER_STRIP_PX = 24;
 
+/**
+ * Plot box: the shared MARGIN with a wider left gutter — the y-axis's
+ * outermost ticks carry a `kWh` suffix the shared 46 px cannot hold at
+ * the chart's tick font size.
+ */
+const SYS_MARGIN = { ...MARGIN, left: 64 };
+
 /** One color per group — import/export and charge/discharge share theirs. */
 const SERIES_COLORS: Record<SysSeriesKey, string> = {
   solar: SOLAR_COLOR,
@@ -108,6 +115,22 @@ export function createSysChart(
     .append('g')
     .attr('class', 'weather-bar')
     .attr('aria-hidden', 'true');
+  // Corner annotations: which side of the zero line is which. Appended
+  // after the areas so they paint above them; low-contrast ink that
+  // inverts with the color scheme (same contrast on either surface).
+  const cornerG = plot.append('g').attr('class', 'corner-labels');
+  const labelAdded = cornerG
+    .append('text')
+    .attr('class', 'corner-label')
+    .attr('font-size', '11px')
+    .attr('style', 'fill: light-dark(#a0a0a0, #5f5f5f)')
+    .text('Energy added');
+  const labelUsed = cornerG
+    .append('text')
+    .attr('class', 'corner-label')
+    .attr('font-size', '11px')
+    .attr('style', 'fill: light-dark(#a0a0a0, #5f5f5f)')
+    .text('Energy used');
   const xAxisG = svg.append('g');
   const yAxisG = svg.append('g');
   const zeroPath = zeroG
@@ -126,23 +149,26 @@ export function createSysChart(
 
     const w = chartWidth();
     const h = el.clientHeight || FALLBACK_HEIGHT;
-    const top = MARGIN.top;
+    const top = SYS_MARGIN.top;
     // Areas live below the reserved weather strip.
     const dataTop = top + WEATHER_STRIP_PX;
-    const bottom = h - MARGIN.bottom;
+    const bottom = h - SYS_MARGIN.bottom;
     svg.attr('width', w).attr('height', h);
+    // Corners: top just under the weather strip, bottom just above the axis.
+    labelAdded.attr('x', SYS_MARGIN.left + 6).attr('y', dataTop + 14);
+    labelUsed.attr('x', SYS_MARGIN.left + 6).attr('y', bottom - 6);
     x = scaleTime()
       .domain([win.from, win.to])
-      .range([MARGIN.left, w - MARGIN.right]);
+      .range([SYS_MARGIN.left, w - SYS_MARGIN.right]);
     // Bipolar domain: min < 0 < max, so y(0) lands at the data region's
     // center — below the strip, which keeps the areas out of the bar.
     y = scaleLinear()
       .domain([spec.yDomain.min, spec.yDomain.max])
       .range([bottom, dataTop]);
     clipRect
-      .attr('x', MARGIN.left)
+      .attr('x', SYS_MARGIN.left)
       .attr('y', top)
-      .attr('width', Math.max(0, w - MARGIN.left - MARGIN.right))
+      .attr('width', Math.max(0, w - SYS_MARGIN.left - SYS_MARGIN.right))
       .attr('height', Math.max(0, bottom - top));
 
     // Areas span zero → value: positive series rise, negative sink.
@@ -182,7 +208,7 @@ export function createSysChart(
 
     zeroPath
       .attr('stroke', spec.colors.zeroLine)
-      .attr('d', `M${MARGIN.left},${y(0)}L${w - MARGIN.right},${y(0)}`);
+      .attr('d', `M${SYS_MARGIN.left},${y(0)}L${w - SYS_MARGIN.right},${y(0)}`);
 
     // Weather bar: per-hour ramp rects (60% alpha) + stride-thinned
     // weather-icons glyphs in the reserved strip; the hidden class fades it
@@ -253,7 +279,7 @@ export function createSysChart(
     xAxisG.selectAll('.tick line').attr('stroke', AXIS_LABEL_COLOR);
     xAxisG.selectAll('.tick text').attr('fill', AXIS_LABEL_COLOR);
 
-    yAxisG.attr('transform', `translate(${MARGIN.left},0)`).call(
+    yAxisG.attr('transform', `translate(${SYS_MARGIN.left},0)`).call(
       axisLeft(y)
         .tickValues(spec.yTicks.map((t) => t.value))
         .tickSize(AXIS_TICK_LENGTH)
