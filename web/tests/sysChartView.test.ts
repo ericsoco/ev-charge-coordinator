@@ -7,7 +7,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { SeriesResult } from '../../src/api/types';
-import { createSysChart, WEATHER_STRIP_PX } from '../src/pages/sysChartView';
+import { createSysChart, AREA_FILL_OPACITY, WEATHER_STRIP_PX } from '../src/pages/sysChartView';
 import { MARGIN, FALLBACK_HEIGHT } from '../src/pages/chartViewCore';
 import { buildSysSpec, BATTERY_COLOR, GRID_COLOR, HOME_LOAD_COLOR, SOLAR_COLOR, type SysData } from '../src/pages/sysChart';
 import { iconColor, iconStride } from '../src/pages/weatherIcons';
@@ -109,7 +109,7 @@ describe('sys chart view (SysChartHandle)', () => {
     expect(solar.getAttribute('x2')).toBe('0'); // vertical — never angled
     expect(Number(solar.getAttribute('y1'))).toBeCloseTo(MARGIN.top + WEATHER_STRIP_PX);
     expect(Number(solar.getAttribute('y2'))).toBeCloseTo(ZERO_Y);
-    expect(stops('solar')[0]?.getAttribute('stop-opacity')).toBe('0.35');
+    expect(stops('solar')[0]?.getAttribute('stop-opacity')).toBe(String(AREA_FILL_OPACITY));
     expect(stops('solar')[0]?.getAttribute('stop-color')).toBe(SOLAR_COLOR);
     expect(stops('solar')[1]?.getAttribute('stop-opacity')).toBe('0');
     expect(stops('solar')[1]?.getAttribute('stop-color')).toBe(SOLAR_COLOR);
@@ -120,7 +120,9 @@ describe('sys chart view (SysChartHandle)', () => {
     expect(Number(home.getAttribute('y1'))).toBeCloseTo(ZERO_Y);
     expect(Number(home.getAttribute('y2'))).toBeCloseTo(250.6, 5);
     expect(stops('homeLoad')[0]?.getAttribute('stop-opacity')).toBe('0');
-    expect(stops('homeLoad')[1]?.getAttribute('stop-opacity')).toBe('0.35');
+    expect(stops('homeLoad')[1]?.getAttribute('stop-opacity')).toBe(
+      String(AREA_FILL_OPACITY)
+    );
     expect(stops('homeLoad')[1]?.getAttribute('stop-color')).toBe(HOME_LOAD_COLOR);
 
     // Group colors pair up through the ramps.
