@@ -2779,6 +2779,31 @@ commit for easy iteration/rollback, as requested.
   order/opacity/color per side and group. Gate: `npm run check` green —
   root 1203 passed / 2 skipped, web 233/233, svelte-check 0/0.
 
+### 2026-12-05 — BSoC home-line alpha fill + test sync for the user's tweaks
+
+Branch `feat/sys-chart-energy-direction`, commits `ebb0b37` + `2ee45f9`.
+
+- **Test sync** (`ebb0b37`): the user's `61234b7` ("Tweak colors and
+  legend layout") renamed three legend labels (🔋⬆️/🪫⬇️/🏠⚡️ →
+  🏠🔋📈/🏠🪫📉/🏠🔌⚡️) and raised `AREA_FILL_OPACITY` 0.35 → 0.75 —
+  both without updating tests, so 3 failed. Tests now pin the new labels,
+  and both views **export** `AREA_FILL_OPACITY` so the assertions read
+  `String(AREA_FILL_OPACITY)` — future opacity tweaks can't break them.
+- **BSoC home-line fill** (`2ee45f9`): a `path.home-area` layer sits
+  above the session bands and below the two lines, filled through a
+  `<linearGradient>` (`${clipId}-home-fill`, `userSpaceOnUse`,
+  `x1 = x2` — vertical): dark at `AREA_FILL_OPACITY` from the home
+  line's highest visible (in-window) point down to **0 at the 0%
+  baseline** — the sys-chart ramp technique, box recomputed per render;
+  `home: false` empties it with the line. bsoc's opacity set to **0.75**
+  to match the user's sys-chart choice. New test pins box geometry
+  (71% → `y = 90.82`, baseline `274`), stops, and the hidden case;
+  three existing path-index assertions shifted for the added path.
+- Gate: `npm run check` green — root 1203 passed / 2 skipped, web
+  234/234, svelte-check 0/0. **Left uncommitted (user WIP):**
+  `SOLAR_COLOR #f96525` in `sysChart.ts`, `SESSION_TINT` alpha 0.0 +
+  commented alternates in `bsocChart.ts`.
+
 ## Queued plan — self-hosted ntfy (2026-11-01; NOT started)
 
 Purpose: (1) kill the "anyone who learns the topic name can publish/read it"
