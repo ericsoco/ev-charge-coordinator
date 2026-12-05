@@ -40,7 +40,7 @@ import {
   type SysSeriesKey,
   type SysSpec,
 } from './sysChart';
-import { iconColor, iconGlyph, iconStride, irradianceColor, wmoIcon } from './weatherIcons';
+import { iconColor, iconGlyph, iconStride, IRRADIANCE_FILL_ALPHA, irradianceColor, wmoIcon } from './weatherIcons';
 
 export type SysChartHandle = CoreChartHandle<SysSpec>;
 
@@ -291,7 +291,7 @@ export function createSysChart(
       .attr('y', top)
       .attr('height', WEATHER_STRIP_PX)
       .attr('fill', (d) => d.fill)
-      .attr('fill-opacity', 0.6);
+      .attr('fill-opacity', IRRADIANCE_FILL_ALPHA);
 
     const hourWidthPx = Math.abs(x!(win.from + HOUR_MS) - x!(win.from));
     const stride = iconStride(hourWidthPx);
@@ -319,6 +319,19 @@ export function createSysChart(
       // white/black contrast ink; gap hours carry no override.
       .attr('style', (d) => (d.color === null ? null : `fill: ${d.color}`))
       .text((d) => d.glyph);
+
+    // Top + bottom rules in the axis-tick color frame the strip (they ride
+    // the group's fade past the one-month visibility gate).
+    weatherG
+      .selectAll<SVGLineElement, number>('line.weather-edge')
+      .data([0, 1])
+      .join('line')
+      .attr('class', 'weather-edge')
+      .attr('x1', MARGIN.left)
+      .attr('x2', w - MARGIN.right)
+      .attr('y1', (d) => (d === 0 ? top : top + WEATHER_STRIP_PX))
+      .attr('y2', (d) => (d === 0 ? top : top + WEATHER_STRIP_PX))
+      .attr('stroke', AXIS_LABEL_COLOR);
 
     const tickTs = spec.xTicks
       .filter((t) => t.ts >= win.from && t.ts <= win.to)

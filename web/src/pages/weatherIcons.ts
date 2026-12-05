@@ -168,9 +168,16 @@ type Rgb = readonly [number, number, number];
 const RAMP: ReadonlyArray<readonly [wm2: number, rgb: Rgb]> = [
   [0, [11, 16, 32]], // #0b1020
   [100, [65, 86, 122]], // #41567a
-  [500, [255, 233, 168]], // #41567a
-  [800, [255, 249, 230]], // #ffe9a8
+  [500, [255, 233, 168]], // #ffe9a8
+  [800, [255, 249, 230]], // #fff9e6
 ];
+
+/**
+ * Alpha of the irradiance background rects over the theme surface — the
+ * single source for both the rendered fill and `iconColor`'s composite,
+ * so the glyph ink is always chosen against what actually paints.
+ */
+export const IRRADIANCE_FILL_ALPHA = 0.4;
 
 /**
  * Ramp fill as RGB: linear interpolation between the stops, clamped to
@@ -207,12 +214,13 @@ export function irradianceColor(wm2: number | null): string | null {
 }
 
 /**
- * Noph `--np-color-surface` (light/dark) — the backdrop the weather strip's
- * 60%-alpha ramp fills composite over (the body surface the chart sits on).
- * Keep in sync with noph-ui's defaultTheme.
+ * Noph `--np-color-surface` (light/dark) — the backdrop the weather
+ * strip's `IRRADIANCE_FILL_ALPHA`-alpha ramp fill composites over (the
+ * body surface the chart sits on). Keep in sync with noph-ui's
+ * defaultTheme.
  */
-const SURFACE_LIGHT: Rgb = [247, 250, 254]; // #f7fafe
-const SURFACE_DARK: Rgb = [11, 15, 18]; // #0b0f12
+export const SURFACE_LIGHT: Rgb = [247, 250, 254]; // #f7fafe
+export const SURFACE_DARK: Rgb = [11, 15, 18]; // #0b0f12
 
 /** WCAG relative luminance of an sRGB triple. */
 function relativeLuminance([r, g, b]: Rgb): number {
@@ -231,21 +239,23 @@ function contrastInk(background: Rgb): string {
 
 /**
  * CSS fill for a weather glyph over the hour's ramp background: white on
- * darker backgrounds, black on lighter ones. The rendered background is the
- * ramp fill at its 60% opacity over the theme surface — different under the
- * light and dark schemes — so each scheme's ink is picked against its own
- * composite and both ride one `light-dark()` value the browser resolves at
- * paint time. null → no override: a gap hour puts the glyph on the bare
- * surface, where the CSS `currentColor` fallback fits.
+ * darker backgrounds, black on lighter ones. The rendered background is
+ * the ramp fill at `IRRADIANCE_FILL_ALPHA` over the theme surface —
+ * different under the light and dark schemes — so each scheme's ink is
+ * picked against its own composite and both ride one `light-dark()` value
+ * the browser resolves at paint time. null → no override: a gap hour puts
+ * the glyph on the bare surface, where the CSS `currentColor` fallback
+ * fits.
  */
 export function iconColor(wm2: number | null): string | null {
   const ramp = rampRgb(wm2);
   if (ramp === null) return null;
+  const a = IRRADIANCE_FILL_ALPHA;
   const ink = (surface: Rgb): string =>
     contrastInk([
-      0.6 * ramp[0] + 0.4 * surface[0],
-      0.6 * ramp[1] + 0.4 * surface[1],
-      0.6 * ramp[2] + 0.4 * surface[2],
+      a * ramp[0] + (1 - a) * surface[0],
+      a * ramp[1] + (1 - a) * surface[1],
+      a * ramp[2] + (1 - a) * surface[2],
     ]);
   return `light-dark(${ink(SURFACE_LIGHT)}, ${ink(SURFACE_DARK)})`;
 }
