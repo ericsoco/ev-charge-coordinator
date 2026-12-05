@@ -367,13 +367,13 @@ describe('System monitor', () => {
     expect(screen.getByText('42.34 kWh')).toBeTruthy();
     expect(screen.getByText('🏭➡️🏠 Imported from grid:')).toBeTruthy();
     expect(screen.getByText('0 kWh')).toBeTruthy();
-    expect(screen.getByText('🔋⬆️ Battery charged:')).toBeTruthy();
+    expect(screen.getByText('🏠🔋📈 Battery charged:')).toBeTruthy();
     expect(screen.getByText('5.5 kWh')).toBeTruthy();
-    expect(screen.getByText('🪫⬇️ Battery discharged:')).toBeTruthy();
+    expect(screen.getByText('🏠🪫📉 Battery discharged:')).toBeTruthy();
     expect(screen.getByText('7.5 kWh')).toBeTruthy();
     expect(screen.getByText('🏠➡️🏭 Exported to grid:')).toBeTruthy();
     expect(screen.getByText('0.1 kWh')).toBeTruthy();
-    expect(screen.getByText('🏠⚡️ Home load:')).toBeTruthy();
+    expect(screen.getByText('🏠🔌⚡️ Home load:')).toBeTruthy();
     expect(screen.getByText('12.34 kWh')).toBeTruthy();
     // Irradiance row: the weather hour covering the newest sample (Nov 13 10:30).
     await waitFor(() => expect(screen.getByText('250 W/m²')).toBeTruthy());
@@ -410,10 +410,10 @@ describe('System monitor', () => {
     expect(labels).toEqual([
       '☀️⚡️ Solar produced:',
       '🏭➡️🏠 Imported from grid:',
-      '🔋⬆️ Battery charged:',
-      '🪫⬇️ Battery discharged:',
+      '🏠🔋📈 Battery charged:',
+      '🏠🪫📉 Battery discharged:',
       '🏠➡️🏭 Exported to grid:',
-      '🏠⚡️ Home load:',
+      '🏠🔌⚡️ Home load:',
       '☀️⬇️ Solar irradiance:',
     ]);
     // The BSoC readout keeps its inline separators (only the sys legend stacks).

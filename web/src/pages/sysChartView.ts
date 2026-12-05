@@ -53,7 +53,7 @@ export type SysChartHandle = CoreChartHandle<SysSpec>;
 export const WEATHER_STRIP_PX = 24;
 
 /** Area fill opacity at the gradient's dark end — the former flat fill. */
-const AREA_FILL_OPACITY = 0.75;
+export const AREA_FILL_OPACITY = 0.75;
 
 /** One color per group — import/export and charge/discharge share theirs. */
 const SERIES_COLORS: Record<SysSeriesKey, string> = {
