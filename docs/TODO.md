@@ -66,6 +66,8 @@ CHART/APP REFINEMENTS
         * energy exported to grid
         * energy used by home
 
+[ ] gesture detection for swipe between pages is too forgiving -- a slow/small sideways
+    tap-drag (to scroll) is interpreted as a swipe, causing unintentional navigation
 [ ] for both charts: leave the vertical rule + intersection points visible after touch/click is removed
 [ ] when rotating small viewport to landscape, move the navbar to the left side
 [ ] take a careful look at the chart, some charging sessions appear strange.
