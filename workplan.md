@@ -2666,6 +2666,49 @@ not in time". Fixes both; the known limitation above is resolved.
   (throwaway jsdom + SVG-renderer probe): labels land exactly at
   `customValues`, no scale-tick leakage.
 
+### 2026-12-04 — Sys chart: into/out-of-system direction, paired groups, table legend
+
+Branch `feat/sys-chart-energy-direction` — resolves TODO.md "everything is
+rendering above the centerline" with the user's clean into/out-of-system
+divide. Two commits.
+
+- **API** (`da8f8cd`): `battery_charge` / `battery_discharge` added as
+  `/api/series` integrate metrics over `power_w` (`MAX(-power_w,0)` /
+  `MAX(power_w,0)`) — the data was already ingested (the sampler writes
+  `power_w` + the day-so-far counters every tick), only the series
+  registry lacked them; no new Franklin call, no migration. **Sign
+  finding:** the repo's "positive = charging" comments were wrong —
+  verified against the live store: `power_w ≈ home_load − solar − grid`
+  holds to 1.4 W mean residual over 20,415 samples (positive =
+  discharging) and counter correlation agrees (1701:35 / 2011:46
+  pure-charge/discharge intervals). Comments corrected in
+  `BatterySampler`, `types/battery.ts`, `series.ts`, `docs/api.md`.
+- **Chart** (`b80faf2`): six series in `SYS_SERIES_KEYS` order —
+  solar, gridImport, batteryCharge | batteryDischarge, gridExport,
+  homeLoad — with `SYS_DIRECTION` (+ above = into system, − below = out)
+  applied in `buildSysSpec`; `SysData`/readout stay magnitudes. Visibility
+  re-keyed to groups (`solar/grid/battery/homeLoad` via `SYS_GROUP_OF`):
+  a pair shares one toggle + one `aria-pressed`, so charge/discharge and
+  import/export can never diverge. One color per group (user-picked):
+  solar `#f9a825`, grid `#9775fa`, battery `#94d82d`, home `#15aabf`.
+- **Legend** (`Then.svelte`): the user's exact labels/order as a
+  two-column table — `.sys-readout` grid of `max-content` label/value
+  tracks, rows via `subgrid` (both gutters pinned to the 16 px token) so
+  every kWh value left-aligns; `.sys-legend-sep` spans both tracks
+  (labels+values width exactly) as a 1 px `#9aa0a6` border with 2 px
+  margins between the into- and out-of-system groups. Irradiance row
+  reworded to `☀️⬇️ Solar irradiance: <x W/m²>`, kept as the final
+  non-toggle row. Chart aria-label updated.
+- Tests: series-order + direction pins, group-exclusion from points and
+  domain, pair-color equality (`sysChart`/`sysChartView`), readout-label
+  splits + legend structure/order + linked-pair toggle end-to-end
+  (`then.test.ts`), battery sign-split integration at exact 0.275 /
+  0.1375 kWh (`tests/api/series.test.ts`). Gate: `npm run check` green —
+  root 1203 passed / 2 skipped, web 229/229, svelte-check 0/0.
+  Not done (deliberately): `docs/TODO.md` left for the user to tick;
+  `docs/requirements.md` system-monitor section still lists the old
+  four-value layout (dated-update style — user's call to append).
+
 ## Queued plan — self-hosted ntfy (2026-11-01; NOT started)
 
 Purpose: (1) kill the "anyone who learns the topic name can publish/read it"
