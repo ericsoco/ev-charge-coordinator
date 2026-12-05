@@ -8,7 +8,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SeriesResult } from '../../src/api/types';
 import { createSysChart, WEATHER_STRIP_PX } from '../src/pages/sysChartView';
-import { MARGIN } from '../src/pages/chartViewCore';
+import { MARGIN, FALLBACK_HEIGHT } from '../src/pages/chartViewCore';
 import { buildSysSpec, BATTERY_COLOR, GRID_COLOR, SOLAR_COLOR, type SysData } from '../src/pages/sysChart';
 import { iconColor, iconStride } from '../src/pages/weatherIcons';
 import type { TimeWindow } from '../src/pages/bsocChart';
@@ -20,7 +20,8 @@ const T0 = Date.UTC(2026, 10, 10, 0, 0, 0);
 const BOUNDS: TimeWindow = { from: T0, to: T0 + DAY };
 /** jsdom has no layout — the view falls back to 600 px wide (FALLBACK_*). */
 const WIDTH = 600;
-const PLOT_LEFT = 46;
+/** Sys-local left gutter (SYS_MARGIN): the outer y ticks carry `kWh`. */
+const PLOT_LEFT = 64;
 /** Fallback height 300 → plot top 16 + 24 px weather strip, bottom 274 →
  * the symmetric zero line sits at the data region's center, 157. */
 const ZERO_Y = 157;
@@ -94,6 +95,27 @@ describe('sys chart view (SysChartHandle)', () => {
 
     const tickTexts = [...svg!.querySelectorAll('g.tick text')];
     expect(tickTexts.length).toBeGreaterThan(0);
+    view.dispose();
+    el.remove();
+  });
+
+  it('overlays Energy added / Energy used corner labels in scheme-aware low-contrast ink', () => {
+    const el = mount();
+    const view = createSysChart(el, () => {});
+    view.setSpec(buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH));
+    const corners = [...el.querySelectorAll('text.corner-label')];
+    expect(corners).toHaveLength(2);
+    expect(corners[0]?.textContent).toBe('Energy added');
+    expect(corners[1]?.textContent).toBe('Energy used');
+    // Top sits just under the reserved weather strip; bottom just above the axis.
+    expect(corners[0]?.getAttribute('x')).toBe(String(PLOT_LEFT + 6));
+    expect(corners[0]?.getAttribute('y')).toBe(String(MARGIN.top + WEATHER_STRIP_PX + 14));
+    expect(corners[1]?.getAttribute('x')).toBe(String(PLOT_LEFT + 6));
+    expect(corners[1]?.getAttribute('y')).toBe(String(FALLBACK_HEIGHT - MARGIN.bottom - 6));
+    // #a0a0a0 on light surfaces, the inverted value on dark — same contrast.
+    expect(corners[0]?.getAttribute('style')).toBe('fill: light-dark(#a0a0a0, #5f5f5f)');
+    expect(corners[1]?.getAttribute('style')).toBe('fill: light-dark(#a0a0a0, #5f5f5f)');
+    expect(corners[0]?.getAttribute('font-size')).toBe('11px');
     view.dispose();
     el.remove();
   });
