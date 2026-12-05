@@ -1,14 +1,15 @@
 /**
  * System-monitor D3 view tests: the SVG scene renders from a real
- * spec — four area fills + edges around a centered zero line, gap breaks,
- * down-only cursor rule with markers, window/pointer sinks, resize and
- * dispose. No `getBBox` anywhere (jsdom-safe by construction).
+ * spec — six area fills + edges around a centered zero line (into-system
+ * above, out-of-system below), gap breaks, down-only cursor rule with
+ * markers, window/pointer sinks, resize and dispose. No `getBBox`
+ * anywhere (jsdom-safe by construction).
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { SeriesResult } from '../../src/api/types';
 import { createSysChart, WEATHER_STRIP_PX } from '../src/pages/sysChartView';
 import { MARGIN } from '../src/pages/chartViewCore';
-import { buildSysSpec, SOLAR_COLOR, type SysData } from '../src/pages/sysChart';
+import { buildSysSpec, BATTERY_COLOR, GRID_COLOR, SOLAR_COLOR, type SysData } from '../src/pages/sysChart';
 import { iconColor, iconStride } from '../src/pages/weatherIcons';
 import type { TimeWindow } from '../src/pages/bsocChart';
 
@@ -42,9 +43,11 @@ function data(overrides: Partial<SysData> = {}): SysData {
       [T0 + HOUR, 3],
       [T0 + 2 * HOUR, 2],
     ]),
+    gridImport: series([[T0 + HOUR, 1.2]]),
+    batteryCharge: series([[T0 + HOUR, 0.8]]),
+    batteryDischarge: series([[T0 + HOUR, 1.6]]),
     gridExport: series([[T0 + HOUR, 0.5]]),
-    gridImport: series([[T0 + HOUR, -1.2]]),
-    homeLoad: series([[T0 + HOUR, -2.4]]),
+    homeLoad: series([[T0 + HOUR, 2.4]]),
     bounds: BOUNDS,
     ...overrides,
   };
@@ -62,7 +65,7 @@ function ys(d: string | null | undefined): number[] {
 }
 
 describe('sys chart view (SysChartHandle)', () => {
-  it('renders four area fills, edges, and a centered zero line', () => {
+  it('renders six area fills, edges, and a centered zero line', () => {
     const el = mount();
     const view = createSysChart(el, () => {});
     view.setSpec(buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH));
@@ -70,14 +73,19 @@ describe('sys chart view (SysChartHandle)', () => {
     expect(svg).not.toBeNull();
 
     const fills = [...svg!.querySelectorAll('path.area')];
-    expect(fills).toHaveLength(4);
-    expect(fills.find((p) => p.classList.contains('area-solar'))?.getAttribute('fill')).toBe(
-      SOLAR_COLOR
-    );
+    expect(fills).toHaveLength(6);
+    const fillOf = (key: string): string | null | undefined =>
+      fills.find((p) => p.classList.contains(`area-${key}`))?.getAttribute('fill');
+    expect(fillOf('solar')).toBe(SOLAR_COLOR);
+    // One color per group: import/export and charge/discharge pair up.
+    expect(fillOf('gridImport')).toBe(GRID_COLOR);
+    expect(fillOf('gridExport')).toBe(GRID_COLOR);
+    expect(fillOf('batteryCharge')).toBe(BATTERY_COLOR);
+    expect(fillOf('batteryDischarge')).toBe(BATTERY_COLOR);
     for (const fill of fills) {
       expect((fill.getAttribute('d') ?? '').length).toBeGreaterThan(0);
     }
-    expect(svg!.querySelectorAll('path.area-edge')).toHaveLength(4);
+    expect(svg!.querySelectorAll('path.area-edge')).toHaveLength(6);
 
     // Zero line: full plot width, dead center of the symmetric domain.
     const zero = svg!.querySelector('path.zero-line');
@@ -90,17 +98,23 @@ describe('sys chart view (SysChartHandle)', () => {
     el.remove();
   });
 
-  it('places positive series above the zero line and negative below', () => {
+  it('places into-system series above the zero line and out-of-system below', () => {
     const el = mount();
     const view = createSysChart(el, () => {});
     view.setSpec(buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH));
     const svg = el.querySelector('svg');
-    const solarYs = ys(svg!.querySelector('path.area-edge-solar')?.getAttribute('d'));
-    expect(solarYs.length).toBeGreaterThan(0);
-    expect(solarYs.every((y) => y < ZERO_Y)).toBe(true);
-    const importYs = ys(svg!.querySelector('path.area-edge-gridImport')?.getAttribute('d'));
-    expect(importYs.length).toBeGreaterThan(0);
-    expect(importYs.every((y) => y > ZERO_Y)).toBe(true);
+    const edgeYs = (key: string): number[] =>
+      ys(svg!.querySelector(`path.area-edge-${key}`)?.getAttribute('d'));
+    for (const key of ['solar', 'gridImport', 'batteryCharge']) {
+      const points = edgeYs(key);
+      expect(points.length).toBeGreaterThan(0);
+      expect(points.every((y) => y < ZERO_Y)).toBe(true);
+    }
+    for (const key of ['batteryDischarge', 'gridExport', 'homeLoad']) {
+      const points = edgeYs(key);
+      expect(points.length).toBeGreaterThan(0);
+      expect(points.every((y) => y > ZERO_Y)).toBe(true);
+    }
     view.dispose();
     el.remove();
   });

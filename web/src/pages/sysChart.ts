@@ -17,39 +17,81 @@ import {
   type TimeWindow,
 } from './bsocChart';
 
-/** The four area series: two above the zero line, two below. */
-export type SysSeriesKey = 'solar' | 'gridExport' | 'gridImport' | 'homeLoad';
+/** The six area series: three above the zero line (into the system), three below (out of it). */
+export type SysSeriesKey =
+  | 'solar'
+  | 'gridImport'
+  | 'batteryCharge'
+  | 'batteryDischarge'
+  | 'gridExport'
+  | 'homeLoad';
 
+/** Draw + legend order: the into-system group, then the out-of-system group. */
 export const SYS_SERIES_KEYS: readonly SysSeriesKey[] = [
   'solar',
-  'gridExport',
   'gridImport',
+  'batteryCharge',
+  'batteryDischarge',
+  'gridExport',
   'homeLoad',
 ] as const;
 
+/**
+ * Visibility groups — one toggle + one swatch per group: the battery is
+ * always charging OR discharging and the grid always importing OR
+ * exporting, so a pair shares a single on/off state.
+ */
+export type SysGroupKey = 'solar' | 'grid' | 'battery' | 'homeLoad';
+
+export const SYS_GROUP_OF: Record<SysSeriesKey, SysGroupKey> = {
+  solar: 'solar',
+  gridImport: 'grid',
+  gridExport: 'grid',
+  batteryCharge: 'battery',
+  batteryDischarge: 'battery',
+  homeLoad: 'homeLoad',
+};
+
 export interface SysData {
   solar: SeriesResult;
-  gridExport: SeriesResult;
   gridImport: SeriesResult;
+  batteryCharge: SeriesResult;
+  batteryDischarge: SeriesResult;
+  gridExport: SeriesResult;
   homeLoad: SeriesResult;
   /** The fetched (loaded) window — gates refetching. */
   bounds: TimeWindow;
 }
 
-/** Per-series visibility toggles — the sys readout row's tap targets. */
-export interface SysVisibility extends Record<SysSeriesKey, boolean> {}
+/** Per-group visibility toggles — the sys readout row's tap targets. */
+export interface SysVisibility extends Record<SysGroupKey, boolean> {}
 
 export const ALL_SYS_SHOWN: SysVisibility = {
   solar: true,
-  gridExport: true,
-  gridImport: true,
+  grid: true,
+  battery: true,
   homeLoad: true,
 };
 
-export const SOLAR_COLOR = '#f59e0b';
-export const GRID_EXPORT_COLOR = '#2f9e44';
-export const GRID_IMPORT_COLOR = '#e03131';
-export const HOME_LOAD_COLOR = '#868e96';
+/**
+ * Chart direction: +1 renders above the zero line (energy into the
+ * system), −1 below (energy out). SysData carries magnitudes; only the
+ * scene flips sign.
+ */
+const SYS_DIRECTION: Record<SysSeriesKey, 1 | -1> = {
+  solar: 1,
+  gridImport: 1,
+  batteryCharge: 1,
+  batteryDischarge: -1,
+  gridExport: -1,
+  homeLoad: -1,
+};
+
+/** One color per group: import/export share the grid purple, charge/discharge the battery lime. */
+export const SOLAR_COLOR = '#f9a825';
+export const GRID_COLOR = '#9775fa';
+export const BATTERY_COLOR = '#94d82d';
+export const HOME_LOAD_COLOR = '#15aabf';
 export const ZERO_LINE_COLOR = '#9aa0a6';
 
 /** The weather bar shows only at this span or narrower (one month). */
@@ -117,9 +159,9 @@ function niceDomain(maxAbs: number): { min: number; max: number } {
 
 /**
  * Renderer-neutral scene for the system monitor: shared calendar x ticks,
- * a bipolar kWh y ladder, four null-broken area series (hidden → no points
- * and no contribution to the domain), and colors. Nothing renderer-shaped —
- * the D3 view (`sysChartView.ts`) consumes it directly.
+ * a bipolar kWh y ladder, six null-broken area series (hidden group → no
+ * points and no contribution to the domain), and colors. Nothing
+ * renderer-shaped — the D3 view (`sysChartView.ts`) consumes it directly.
  */
 export interface SysSpec {
   window: { visible: TimeWindow; domain: TimeWindow };
@@ -137,13 +179,7 @@ export interface SysSpec {
    * flag). null = nothing fetched yet.
    */
   weather: { hours: WeatherHour[]; visible: boolean } | null;
-  colors: {
-    solar: string;
-    gridExport: string;
-    gridImport: string;
-    homeLoad: string;
-    zeroLine: string;
-  };
+  colors: Record<SysSeriesKey, string> & { zeroLine: string };
 }
 
 export function buildSysSpec(
@@ -157,9 +193,13 @@ export function buildSysSpec(
   const series = {} as Record<SysSeriesKey, Array<SysPoint | null>>;
   let maxAbs = 0;
   for (const key of SYS_SERIES_KEYS) {
-    const points = shown[key] ? brokenPoints(data[key]) : [];
-    series[key] = points;
-    for (const point of points) {
+    const source = shown[SYS_GROUP_OF[key]] ? brokenPoints(data[key]) : [];
+    // Direction: out-of-system series sink below the zero line.
+    series[key] =
+      SYS_DIRECTION[key] === -1
+        ? source.map((point): SysPoint | null => (point === null ? null : [point[0], -point[1]]))
+        : source;
+    for (const point of source) {
       if (point !== null) maxAbs = Math.max(maxAbs, Math.abs(point[1]));
     }
   }
@@ -175,8 +215,10 @@ export function buildSysSpec(
     weather: weather ?? null,
     colors: {
       solar: SOLAR_COLOR,
-      gridExport: GRID_EXPORT_COLOR,
-      gridImport: GRID_IMPORT_COLOR,
+      gridImport: GRID_COLOR,
+      gridExport: GRID_COLOR,
+      batteryCharge: BATTERY_COLOR,
+      batteryDischarge: BATTERY_COLOR,
       homeLoad: HOME_LOAD_COLOR,
       zeroLine: ZERO_LINE_COLOR,
     },
@@ -197,7 +239,7 @@ export function weatherHoursInWindow(
   return hours.filter((h) => h.tsMs >= win.from - HOUR_MS && h.tsMs <= win.to + HOUR_MS);
 }
 
-/** Newest loaded sample timestamp across the four series, if any. */
+/** Newest loaded sample timestamp across the six series, if any. */
 export function newestSysTs(data: SysData): number | null {
   const lastTs = (points: Array<[number, number]>): number | null =>
     points.length > 0 ? points[points.length - 1][0] : null;
@@ -212,8 +254,10 @@ export interface SysReadout {
   tsMs: number | null;
   tsLabel: string;
   solarLabel: string;
-  gridExportLabel: string;
   gridImportLabel: string;
+  batteryChargeLabel: string;
+  batteryDischargeLabel: string;
+  gridExportLabel: string;
   homeLoadLabel: string;
   /** Irradiance at `tsMs` (whole W/m²); `—` when no weather hour covers it. */
   irradianceLabel: string;
@@ -244,7 +288,7 @@ function irradianceAtOrBefore(hours: WeatherHour[] | null, tsMs: number | null):
 }
 
 /**
- * Static sys readout row content: ts + the four series values at `tsMs` +
+ * Static sys readout row content: ts + the six series values at `tsMs` +
  * the irradiance of the weather hour covering it. `weatherHours` are the
  * loaded hour rows (omit when none fetched).
  */
@@ -257,8 +301,10 @@ export function sysReadoutAt(
     tsMs,
     tsLabel: tsMs === null ? '—' : formatReadoutTs(tsMs),
     solarLabel: kwhAtOrBefore(data.solar.points, tsMs),
-    gridExportLabel: kwhAtOrBefore(data.gridExport.points, tsMs),
     gridImportLabel: kwhAtOrBefore(data.gridImport.points, tsMs),
+    batteryChargeLabel: kwhAtOrBefore(data.batteryCharge.points, tsMs),
+    batteryDischargeLabel: kwhAtOrBefore(data.batteryDischarge.points, tsMs),
+    gridExportLabel: kwhAtOrBefore(data.gridExport.points, tsMs),
     homeLoadLabel: kwhAtOrBefore(data.homeLoad.points, tsMs),
     irradianceLabel: irradianceAtOrBefore(weatherHours ?? null, tsMs),
   };
