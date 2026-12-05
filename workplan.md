@@ -2839,6 +2839,43 @@ user's TODO.md item (ticked by them as done).
   stays unstaged in the working tree alongside `docs/TODO.md`,
   `sysChart.ts` (solar color), and `weatherIcons.ts`.
 
+### 2026-12-05 (3) — Weather/irradiance bar: edge rules, 40% alpha, contrast ink, hourly recency
+
+Branch `feat/sys-chart-energy-direction`, commits `b2d8423` +
+`441daef` — the user's four-item weather-bar TODO block (their in-flight
+`weatherIcons.ts` ramp edit was folded in and finished: stale stop
+comments corrected).
+
+- **Edge rules** (`b2d8423`): two `line.weather-edge` rules frame the
+  strip (top = `MARGIN.top`, bottom = `+ WEATHER_STRIP_PX`, plot width)
+  in `AXIS_LABEL_COLOR` — appended after the rects/glyphs each render so
+  they paint on top, inside `weatherG` so they ride the one-month fade.
+- **40% fill + contrast ink**: new `IRRADIANCE_FILL_ALPHA = 0.4` in
+  weatherIcons is the single source for both the rect `fill-opacity`
+  (was a literal 0.6) and `iconColor`'s composite, so the glyph ink is
+  always chosen against what actually paints. `SURFACE_LIGHT/DARK` now
+  exported for the test. At 40% the surface dominates each scheme's
+  composite (light → black ink, dark → white ink across the whole ramp —
+  the old white→black flip no longer exists), so the flip test was
+  replaced with a **contrast sweep**: for every 25 W/m² from 0–800, the
+  chosen ink must hit ≥ 4.5:1 against the alpha composite of that
+  scheme's surface (worst case ≈ 5.2:1 at full sun/dark).
+- **Recency fix** (`441daef`): the bar's missing most-recent ~12 h —
+  diagnosed live: `weather_history` stopped at 04:00 UTC while the clock
+  read 18:53, because `WeatherHistory` ran on a **24 h** cadence (and
+  `WeatherSampler` writes only `weather_forecast`, which the chart never
+  reads). The task now ticks **hourly** (`RECENT_INTERVAL_MS`) with the
+  365-day archive sweep throttled to once a day
+  (`ARCHIVE_INTERVAL_MS`, `lastArchiveMs` gate; first run still sweeps).
+  Test pins: hourly tick → tail only (no archive URLs), day later →
+  sweep again, `everyMs` = hourly.
+- **Ops note:** the running daemon still has the old code —
+  `evcc daemon restart` picks up the hourly cadence, and its immediate
+  boot run backfills the current gap.
+- Gate: `npm run check` green — root 1204 passed / 2 skipped, web
+  239/239, svelte-check 0/0 (this also clears the 3 weatherIcons
+  failures that were failing against the user's ramp WIP).
+
 ## Queued plan — self-hosted ntfy (2026-11-01; NOT started)
 
 Purpose: (1) kill the "anyone who learns the topic name can publish/read it"
