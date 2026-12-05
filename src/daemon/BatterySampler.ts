@@ -9,7 +9,9 @@
  * *_w columns are watts, so the sampler converts (×1000). Totals are day-so-far
  * counters in kWh as named; their midnight-reset semantics are non-critical
  * downstream because sessionAggregates.monotonicDelta skips resets.
- * `batteryUse` sign follows the types/battery.ts contract (positive = charging).
+ * `power_w` follows the gateway's `battery_use` sign: positive =
+ * discharging, negative = charging (verified against the power balance
+ * and the charge/discharge counters).
  * `soc_kwh` stays NULL: getStats does not carry available energy.
  */
 import type { DatabaseSync } from 'node:sqlite';

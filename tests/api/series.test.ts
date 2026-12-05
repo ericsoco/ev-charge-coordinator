@@ -38,7 +38,9 @@ beforeAll(() => {
   for (let i = 0; i < 10; i += 1) {
     evStore.insertSample(db, { vehicleId: VIN, tsMs: T0 + i * 60_000, socPercent: 50 + i });
   }
-  // Battery: 12 five-minute samples; grid imports 600 W then exports 400 W.
+  // Battery: 12 five-minute samples; grid imports 600 W then exports 400 W;
+  // the battery charges at 600 W (power_w negative), then discharges at
+  // 300 W, with the direction change on the i=5 → i=6 pair.
   for (let i = 0; i < 12; i += 1) {
     homeBattery.insertSample(db, {
       homeBatteryId: 'GW',
@@ -47,7 +49,7 @@ beforeAll(() => {
       gridW: i < 6 ? 600 : -400,
       solarW: 1000,
       homeLoadW: 500,
-      powerW: 100,
+      powerW: i < 6 ? -600 : 300,
     });
   }
   // Gap probe: +10 min, then +20 min (second gap exceeds the 15-min cap),
@@ -125,7 +127,7 @@ describe('querySeries', () => {
     expect(battery.points).toEqual([[T0, 75.5]]); // avg 70..81
   });
 
-  it('integrates W columns into kWh per bucket (sign-split grid, clamped solar)', () => {
+  it('integrates W columns into kWh per bucket (sign-split grid + battery, clamped solar)', () => {
     const query = (metric: string) =>
       querySeries(
         db,
@@ -141,6 +143,11 @@ describe('querySeries', () => {
     expect(query('grid_export').points[0][1]).toBeCloseTo(0.1833333333, 8);
     expect(query('solar').points[0][1]).toBeCloseTo(0.9166666667, 8);
     expect(query('home_load').points[0][1]).toBeCloseTo(0.4583333333, 8);
+    // Battery sign-split over the same pairs: charge = the five −600 W pairs
+    // (0.25) plus the falling half of the crossing pair (0.025); discharge =
+    // the rising half of the crossing pair (0.0125) + five 300 W pairs (0.125).
+    expect(query('battery_charge').points[0][1]).toBeCloseTo(0.275, 10);
+    expect(query('battery_discharge').points[0][1]).toBeCloseTo(0.1375, 10);
   });
 
   it('skips pairs beyond the 15-minute gap cap and null-power rows', () => {
