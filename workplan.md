@@ -2746,6 +2746,39 @@ three user follow-ups on the change above.
   sys-local gutter). Gate: `npm run check` green — root 1203 passed /
   2 skipped, web 231/231, svelte-check 0/0.
 
+### 2026-12-04 (3) — Sys chart: two-line kWh ticks, one-decimal labels, alpha-ramp fills
+
+Branch `feat/sys-chart-energy-direction`, two commits (`201e7db`,
+`c7e83d2`) — three user follow-ups; the gradient was isolated in its own
+commit for easy iteration/rollback, as requested.
+
+- **Two-line y-tick units** (`201e7db`): the suffix form was cramping
+  the chart through a widened gutter, so `SysSpec.yTicks` gained an
+  optional `unit` (outermost ticks only) and the view stacks it as a
+  `<tspan>` under the value — `x` copied from the tick text (d3's
+  `−(tickSize 2.5 + padding 3) = −5.5`) so both lines right-align; the
+  axis resets `textContent` each call, so re-renders never duplicate it.
+  The widened `SYS_MARGIN` is gone — shared 46 px gutter again, charts
+  realigned — and the 12 px font pin is gone too (d3-axis itself sets
+  `font-size: 10` on the axis group; the pin had existed only to fit the
+  suffix).
+- **One-decimal labels** (`201e7db`): `formatKwh` now rounds to at most
+  one decimal below 10 — `0.5` (was `0.50`), `1.0` from `1.01`, `12`
+  whole above. Readout formatting (`formatKwhReadout`) untouched.
+- **Alpha-ramp fills** (`c7e83d2`, single commit): each series fills
+  through its own `<linearGradient>` (`userSpaceOnUse`, `x1 = x2` —
+  vertical): `AREA_FILL_OPACITY` 0.35 (the former flat fill) at the
+  shown, in-window extreme pixel — peak above / trough below, i.e.
+  reflected over the centerline — down to 0 **at** the centerline; below
+  series carry the stops in reverse so the darkest end is the trough.
+  `SYS_DIRECTION` is now exported for the side test. Edge strokes,
+  zero line, weather bar unchanged.
+- Tests: unit second-line geometry (`x = -5.5`, `dy = 1.15em`, exactly
+  two tspans), `formatKwh` cases (`0.5`/`1.01`/`0.05`), gradient box
+  pins (peak → `ZERO_Y`, `ZERO_Y` → trough `250.6`), stop
+  order/opacity/color per side and group. Gate: `npm run check` green —
+  root 1203 passed / 2 skipped, web 233/233, svelte-check 0/0.
+
 ## Queued plan — self-hosted ntfy (2026-11-01; NOT started)
 
 Purpose: (1) kill the "anyone who learns the topic name can publish/read it"
