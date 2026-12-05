@@ -13,11 +13,13 @@ import type { DatabaseSync } from 'node:sqlite';
 import { openStore } from '../../src/store/database.js';
 import * as historyStore from '../../src/store/WeatherHistoryStore.js';
 import {
+  ARCHIVE_INTERVAL_MS,
   ARCHIVE_LAG_DAYS,
   CHUNK_DAYS,
-  HISTORY_DAYS,
   createWeatherHistoryTask,
   fetchArchiveHours,
+  HISTORY_DAYS,
+  RECENT_INTERVAL_MS,
 } from '../../src/daemon/WeatherHistory.js';
 import { createOpenMeteoClient } from '../../src/daemon/WeatherSampler.js';
 
@@ -141,6 +143,31 @@ describe('weather-history backfill', () => {
     const afterSecond = historyStore.readRange(db, 0, now);
     expect(afterSecond.length).toBe(2);
     expect(afterSecond.every((row) => row.fetchedTsMs === now)).toBe(true);
+  });
+
+  it('ticks hourly: the recent tail runs every tick, the archive sweep once a day', async () => {
+    let now = NOW;
+    const { task, urls } = makeTask(
+      (url) =>
+        url.includes('/v1/forecast') ? payload(['2026-11-01T11:00']) : payload(['2026-06-01T00:00']),
+      { now: () => now }
+    );
+    expect(task.everyMs).toBe(RECENT_INTERVAL_MS);
+
+    await task.run(); // boot: tail + archive sweep
+    expect(urls.filter((url) => url.includes('archive-api')).length).toBeGreaterThan(0);
+    const afterBoot = urls.length;
+
+    now += RECENT_INTERVAL_MS; // an hour later: tail only — the sweep is throttled
+    await task.run();
+    const afterHour = urls.slice(afterBoot);
+    expect(afterHour).toHaveLength(1);
+    expect(afterHour[0]).toContain('/v1/forecast');
+    expect(afterHour.every((url) => !url.includes('archive-api'))).toBe(true);
+
+    now += ARCHIVE_INTERVAL_MS; // a day later: the sweep runs again
+    await task.run();
+    expect(urls.slice(afterBoot + 1).some((url) => url.includes('archive-api'))).toBe(true);
   });
 
   it('skips without the home location — notice logged once, no requests', async () => {
