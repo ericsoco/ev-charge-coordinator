@@ -8,8 +8,11 @@ import {
   iconColor,
   iconGlyph,
   iconStride,
+  IRRADIANCE_FILL_ALPHA,
   irradianceColor,
   MIN_ICON_SPACING_PX,
+  SURFACE_DARK,
+  SURFACE_LIGHT,
   wmoIcon,
 } from '../src/pages/weatherIcons';
 
@@ -160,15 +163,16 @@ describe('iconGlyph', () => {
 describe('irradianceColor', () => {
   it('hits the ramp stops and clamps beyond them', () => {
     expect(irradianceColor(0)).toBe('#0b1020');
-    expect(irradianceColor(300)).toBe('#41567a');
-    expect(irradianceColor(800)).toBe('#ffe9a8');
+    expect(irradianceColor(100)).toBe('#41567a');
+    expect(irradianceColor(500)).toBe('#ffe9a8');
+    expect(irradianceColor(800)).toBe('#fff9e6');
     expect(irradianceColor(-50)).toBe('#0b1020');
-    expect(irradianceColor(5_000)).toBe('#ffe9a8');
+    expect(irradianceColor(5_000)).toBe('#fff9e6');
   });
 
   it('interpolates linearly between stops', () => {
-    expect(irradianceColor(150)).toBe('#26334d'); // midpoint of stop 0→1
-    expect(irradianceColor(600)).toBe('#b3ae96'); // t = 0.6 across stop 1→2
+    expect(irradianceColor(150)).toBe('#596880'); // t = 0.125 across the 100→500 stop
+    expect(irradianceColor(600)).toBe('#ffeebd'); // t = 1/3 across the 500→800 stop
   });
 
   it('null → no fill (the hour renders as a gap)', () => {
@@ -181,13 +185,14 @@ describe('iconColor', () => {
     expect(iconColor(null)).toBeNull();
   });
 
-  it('white on darker backgrounds, black on lighter ones — per scheme', () => {
-    // Both schemes agree at the extremes; in between they flip at different
-    // irradiance because the 60% ramp composites over different surfaces.
-    expect(iconColor(0)).toBe('light-dark(#ffffff, #ffffff)'); // night
-    expect(iconColor(300)).toBe('light-dark(#000000, #ffffff)'); // mid: light bg only under the light scheme
-    expect(iconColor(600)).toBe('light-dark(#000000, #ffffff)'); // dark scheme still dark-ish
-    expect(iconColor(800)).toBe('light-dark(#000000, #000000)'); // full sun
+  it('picks ink per scheme: black on the light surface, white on the dark', () => {
+    // At IRRADIANCE_FILL_ALPHA the surface dominates each scheme's
+    // composite, so the ink is stable across the whole ramp — but it is
+    // still recomputed against each scheme's own composite (the contrast
+    // sweep below pins exactly that).
+    expect(iconColor(0)).toBe('light-dark(#000000, #ffffff)'); // night
+    expect(iconColor(400)).toBe('light-dark(#000000, #ffffff)');
+    expect(iconColor(800)).toBe('light-dark(#000000, #ffffff)'); // full sun
   });
 
   it('clamps with the ramp (extremes map to the end fills)', () => {
@@ -195,18 +200,41 @@ describe('iconColor', () => {
     expect(iconColor(5_000)).toBe(iconColor(800));
   });
 
-  it('flips exactly once per scheme, white then black, as irradiance rises', () => {
-    const pattern = /^light-dark\((#\w+), (#\w+)\)$/;
-    for (const scheme of [1, 2] as const) {
-      const inks = Array.from({ length: 161 }, (_, i) => {
-        const match = pattern.exec(iconColor(i * 5)!);
-        expect(match, `wm2 ${i * 5}`).not.toBeNull();
-        return match![scheme];
-      });
-      const firstBlack = inks.indexOf('#000000');
-      expect(firstBlack, `scheme ${scheme}`).toBeGreaterThan(0);
-      expect(inks.slice(0, firstBlack).every((ink) => ink === '#ffffff')).toBe(true);
-      expect(inks.slice(firstBlack).every((ink) => ink === '#000000')).toBe(true);
+  it('keeps ≥ 4.5:1 contrast against the alpha composite in both schemes', () => {
+    const hexToRgb = (hex: string): [number, number, number] => [
+      parseInt(hex.slice(1, 3), 16),
+      parseInt(hex.slice(3, 5), 16),
+      parseInt(hex.slice(5, 7), 16),
+    ];
+    const luminance = ([r, g, b]: [number, number, number]): number => {
+      const channel = (value: number): number => {
+        const s = value / 255;
+        return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+    };
+    const contrast = (a: number, b: number): number =>
+      (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    const pattern = /^light-dark\((#\w{6}), (#\w{6})\)$/;
+
+    for (let wm2 = 0; wm2 <= 800; wm2 += 25) {
+      const match = pattern.exec(iconColor(wm2)!);
+      expect(match, `wm2 ${wm2}`).not.toBeNull();
+      const ramp = hexToRgb(irradianceColor(wm2)!);
+      const composite = (surface: readonly number[]): [number, number, number] =>
+        ramp.map((channel, i) =>
+          IRRADIANCE_FILL_ALPHA * channel + (1 - IRRADIANCE_FILL_ALPHA) * surface[i]
+        ) as [number, number, number];
+      // What actually paints behind the glyph = the ramp fill at the shared
+      // alpha over the theme's surface, per scheme.
+      expect(
+        contrast(luminance(hexToRgb(match![1])), luminance(composite(SURFACE_LIGHT))),
+        `light ${wm2} W/m²`
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrast(luminance(hexToRgb(match![2])), luminance(composite(SURFACE_DARK))),
+        `dark ${wm2} W/m²`
+      ).toBeGreaterThanOrEqual(4.5);
     }
   });
 });

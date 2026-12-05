@@ -10,8 +10,8 @@ import type { SeriesResult } from '../../src/api/types';
 import { createSysChart, AREA_FILL_OPACITY, WEATHER_STRIP_PX } from '../src/pages/sysChartView';
 import { MARGIN, FALLBACK_HEIGHT } from '../src/pages/chartViewCore';
 import { buildSysSpec, BATTERY_COLOR, GRID_COLOR, HOME_LOAD_COLOR, SOLAR_COLOR, type SysData } from '../src/pages/sysChart';
-import { iconColor, iconStride } from '../src/pages/weatherIcons';
-import type { TimeWindow } from '../src/pages/bsocChart';
+import { iconColor, iconStride, IRRADIANCE_FILL_ALPHA } from '../src/pages/weatherIcons';
+import { AXIS_LABEL_COLOR, type TimeWindow } from '../src/pages/bsocChart';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -278,9 +278,20 @@ describe('sys chart view (SysChartHandle)', () => {
     const rects = [...bar!.querySelectorAll('rect')];
     expect(rects).toHaveLength(25);
     expect(rects[0].getAttribute('fill')).toMatch(/^#[0-9a-f]{6}$/);
-    expect(rects[0].getAttribute('fill-opacity')).toBe('0.6');
+    expect(rects[0].getAttribute('fill-opacity')).toBe(String(IRRADIANCE_FILL_ALPHA));
     expect(rects[0].getAttribute('y')).toBe(String(MARGIN.top));
     expect(rects[0].getAttribute('height')).toBe(String(WEATHER_STRIP_PX));
+
+    // Top + bottom rules frame the strip in the axis-tick color.
+    const edges = [...bar!.querySelectorAll('line.weather-edge')];
+    expect(edges).toHaveLength(2);
+    expect(edges[0].getAttribute('y1')).toBe(String(MARGIN.top));
+    expect(edges[0].getAttribute('y2')).toBe(String(MARGIN.top));
+    expect(edges[1].getAttribute('y1')).toBe(String(MARGIN.top + WEATHER_STRIP_PX));
+    expect(edges[1].getAttribute('y2')).toBe(String(MARGIN.top + WEATHER_STRIP_PX));
+    expect(edges[0].getAttribute('x1')).toBe(String(MARGIN.left));
+    expect(edges[0].getAttribute('x2')).toBe(String(WIDTH - MARGIN.right));
+    expect(edges.every((edge) => edge.getAttribute('stroke') === AXIS_LABEL_COLOR)).toBe(true);
 
     const stride = iconStride((WIDTH - PLOT_LEFT - 16) / 24);
     const kept = hours.filter((hour) => Math.floor(hour.tsMs / HOUR) % stride === 0);
@@ -335,9 +346,11 @@ describe('sys chart view (SysChartHandle)', () => {
       })
     );
     expect(texts[0].getAttribute('style')).toBeNull(); // gap hour → theme color
-    expect(texts[1].getAttribute('style')).toBe('fill: light-dark(#ffffff, #ffffff)'); // night
+    // Per-scheme ink at the shared fill alpha: light scheme → black,
+    // dark scheme → white (the contrast sweep lives in weatherIcons.test).
+    expect(texts[1].getAttribute('style')).toBe('fill: light-dark(#000000, #ffffff)'); // night
     expect(texts[2].getAttribute('style')).toBe('fill: light-dark(#000000, #ffffff)'); // mid
-    expect(texts[3].getAttribute('style')).toBe('fill: light-dark(#000000, #000000)'); // full sun
+    expect(texts[3].getAttribute('style')).toBe('fill: light-dark(#000000, #ffffff)'); // full sun
 
     view.dispose();
     el.remove();
