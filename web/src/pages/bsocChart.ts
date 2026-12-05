@@ -252,9 +252,15 @@ export function formatBsocValue(value: number | null): string {
  * spacing is a day or more), local `(H)H(:MM) am/pm` otherwise — no leading
  * zero, no trailing `:00` (e.g. `8am`, `8:30am`, `11pm`); `12pm` at noon.
  */
+/** Exact local midnight — where `formatXTick` renders a date, not a time. */
+function isLocalMidnight(tsMs: number): boolean {
+  const d = new Date(tsMs);
+  return d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0 && d.getMilliseconds() === 0;
+}
+
 export function formatXTick(tsMs: number): string {
   const d = new Date(tsMs);
-  if (d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0 && d.getMilliseconds() === 0) {
+  if (isLocalMidnight(tsMs)) {
     return `${MONTH_ABBRS[d.getMonth()]}-${String(d.getDate()).padStart(2, '0')}`;
   }
   const hour12 = d.getHours() % 12 || 12;
@@ -501,6 +507,20 @@ export function xTicksMs(visible: TimeWindow, widthPx: number): number[] {
 }
 
 /**
+ * Whether an x tick marks a significant period boundary worth bolding:
+ * only date labels (local midnight) ever bold; every date label while the
+ * grid is sub-day (hours + occasional dates), the first day of the month
+ * at the 1-day step, and nothing once the grid skips days — the 1st is
+ * then not necessarily on the grid at all.
+ */
+export function isSignificantXTick(tsMs: number, stepMs: number): boolean {
+  if (!isLocalMidnight(tsMs)) return false;
+  if (stepMs > DAY_MS) return false;
+  if (stepMs < DAY_MS) return true;
+  return new Date(tsMs).getDate() === 1;
+}
+
+/**
  * Renderer-neutral scene description of the Then chart: every fact a
  * renderer needs — window, ticks with labels, series points + gap segments,
  * session bands/edge lines, colors — and nothing renderer-shaped. The D3
@@ -511,7 +531,7 @@ export interface BsocSpec {
   /** Displayed window and the DOMAIN (axis extent / percent base). */
   window: { visible: TimeWindow; domain: TimeWindow };
   /** X calendar ticks: epoch-ms positions + preformatted labels. */
-  xTicks: Array<{ ts: number; label: string }>;
+  xTicks: Array<{ ts: number; label: string; bold: boolean }>;
   /** Y value ticks: percent values + preformatted labels. */
   yTicks: Array<{ value: number; label: string }>;
   /** Dual BSoC lines: null-broken solid runs + dashed EV gap segments. */
@@ -566,9 +586,14 @@ export function buildBsocSpec(
     domain.to
   );
   const sessions = sessionsInWindow(data.sessions, data.bounds, nowMs);
+  const tickStep = xTickStepMs(spanOf(visible), widthPx);
   return {
     window: { visible, domain },
-    xTicks: xTicksMs(visible, widthPx).map((ts) => ({ ts, label: formatXTick(ts) })),
+    xTicks: xTicksMs(visible, widthPx).map((ts) => ({
+      ts,
+      label: formatXTick(ts),
+      bold: isSignificantXTick(ts, tickStep),
+    })),
     yTicks: Y_TICK_VALUES.map((value) => ({ value, label: `${value}%` })),
     series: {
       ev: {

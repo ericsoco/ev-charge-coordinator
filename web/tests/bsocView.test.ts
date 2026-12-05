@@ -163,6 +163,39 @@ describe('d3 chart view (ChartHandle)', () => {
     el.remove();
   });
 
+  it('bolds significant period-boundary x ticks: mark + label', () => {
+    const el = mount();
+    const view = createChart(el, () => {});
+    const localAt = (y: number, mo: number, d: number, h = 0): number =>
+      new Date(y, mo, d, h).getTime();
+    // 8 d on 800 px → the 1-day step; the window holds Oct 1 (a month
+    // start, months are 0-based: 8 = September) plus ordinary days, well
+    // clear of the edge margins.
+    const visible = { from: localAt(2026, 8, 24, 6), to: localAt(2026, 9, 2, 6) };
+    view.setSpec(buildBsocSpec(data([]), visible, visible, NOW, 800));
+    const xGroup = [...el.querySelectorAll('svg g')].find((g) =>
+      (g.getAttribute('transform') ?? '').startsWith('translate(0,')
+    );
+    expect(xGroup).toBeTruthy();
+    const tickOf = (label: string): Element | undefined =>
+      [...xGroup!.querySelectorAll('.tick')].find(
+        (tick) => tick.querySelector('text')?.textContent === label
+      );
+
+    const monthStart = tickOf('Oct-01');
+    expect(monthStart).toBeTruthy();
+    expect(monthStart!.querySelector('text')!.getAttribute('font-weight')).toBe('bold');
+    expect(monthStart!.querySelector('line')!.getAttribute('stroke-width')).toBe('2');
+
+    const plainDay = tickOf('Sep-25');
+    expect(plainDay).toBeTruthy();
+    expect(plainDay!.querySelector('text')!.getAttribute('font-weight')).toBeNull();
+    expect(plainDay!.querySelector('line')!.getAttribute('stroke-width')).toBeNull();
+
+    view.dispose();
+    el.remove();
+  });
+
   it('keeps the cursor timestamp anchored through a wheel zoom', () => {
     const el = mount();
     const sink = vi.fn();

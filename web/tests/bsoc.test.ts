@@ -11,6 +11,7 @@ import {
   formatReadoutTs,
   formatXTick,
   HOME_COLOR,
+  isSignificantXTick,
   MAX_EVENT_ZOOM,
   MAX_SPAN_MS,
   MIN_SPAN_MS,
@@ -609,6 +610,36 @@ describe('sessionEdgesVisible', () => {
   });
 });
 
+describe('isSignificantXTick', () => {
+  /** Local-time construction so expectations hold in any TZ. */
+  const at = (y: number, mo: number, d: number, h = 0, mi = 0): number =>
+    new Date(y, mo, d, h, mi).getTime();
+
+  it('bolds date labels only while the grid is sub-day', () => {
+    const subDay = xTickStepMs(DAY, 800); // the 4 h step
+    expect(subDay).toBeLessThan(DAY);
+    expect(isSignificantXTick(at(2026, 10, 12), subDay)).toBe(true); // midnight → date
+    expect(isSignificantXTick(at(2026, 10, 12, 4), subDay)).toBe(false);
+    expect(isSignificantXTick(at(2026, 10, 12, 12, 30), subDay)).toBe(false);
+  });
+
+  it('bolds month starts — and only them — at the 1-day step', () => {
+    const dayStep = xTickStepMs(8 * DAY, 800); // the 1 d step
+    expect(dayStep).toBe(DAY);
+    expect(isSignificantXTick(at(2026, 11, 1), dayStep)).toBe(true);
+    expect(isSignificantXTick(at(2026, 11, 2), dayStep)).toBe(false);
+    // A non-midnight is a time label, never a bolding candidate.
+    expect(isSignificantXTick(at(2026, 11, 1, 12), dayStep)).toBe(false);
+  });
+
+  it('bolds nothing once the grid skips days', () => {
+    const skipped = xTickStepMs(30 * DAY, 800); // the 4 d step
+    expect(skipped).toBeGreaterThan(DAY);
+    expect(isSignificantXTick(at(2026, 11, 1), skipped)).toBe(false);
+    expect(isSignificantXTick(at(2026, 11, 12), skipped)).toBe(false);
+  });
+});
+
 describe('buildBsocSpec (renderer-neutral scene, requirements 2b)', () => {
   const NOW = T0 + 20 * HOUR;
   /** Chart width passed to the builder (tick spacing is pixel-based). */
@@ -654,6 +685,28 @@ describe('buildBsocSpec (renderer-neutral scene, requirements 2b)', () => {
     // Labels are baked at build time, exactly as formatXTick would render them
     // (formatXTick's own rules are pinned in its block above).
     expect(s.xTicks.every((t) => t.label === formatXTick(t.ts))).toBe(true);
+  });
+
+  it('flags significant period-boundary x ticks for bolding', () => {
+    const at = (y: number, mo: number, d: number, h = 0): number =>
+      new Date(y, mo, d, h).getTime();
+
+    // Sub-day grid (1.5 d on 800 px → the 4 h step): every date label
+    // bolds (here the Oct-13 midnight), round-time labels never do.
+    // (Months are 0-based: 9 = October.)
+    const subDay = spec([], { from: at(2026, 9, 12, 0), to: at(2026, 9, 13, 12) });
+    expect(subDay.xTicks.filter((t) => t.bold).map((t) => t.label)).toEqual(['Oct-13']);
+    expect(subDay.xTicks.filter((t) => !t.bold).every((t) => /am|pm/.test(t.label))).toBe(true);
+
+    // 1-day grid (8 d on 800 px): all labels are dates; only the month start bolds.
+    const dayStep = spec([], { from: at(2026, 8, 24, 6), to: at(2026, 9, 2, 6) });
+    expect(dayStep.xTicks.filter((t) => t.bold).map((t) => t.label)).toEqual(['Oct-01']);
+    expect(dayStep.xTicks.find((t) => t.label === 'Sep-25')?.bold).toBe(false);
+
+    // Skipped days (30 d on 800 px → the 4 d step): nothing bolds, even
+    // though the window crosses a month boundary.
+    const skipped = spec([], { from: at(2026, 8, 25), to: at(2026, 9, 25) });
+    expect(skipped.xTicks.some((t) => t.bold)).toBe(false);
   });
 
   it('carries the 0–100 % y ticks at 25 % steps', () => {
