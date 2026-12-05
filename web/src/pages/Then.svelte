@@ -936,14 +936,6 @@
     column-gap: var(--evcc-space-3, 16px);
   }
 
-  /* Tick labels at the weather glyph's 12 px: they'd otherwise inherit
-     the 16 px body size, which the `kWh`-suffixed outer ticks cannot fit
-     in the y-axis gutter. :global — the d3 tick nodes exist only at
-     runtime, so Svelte's selector pruning can't see them. */
-  .sys-chart :global(.tick text) {
-    font-size: 12px;
-  }
-
   .legend-cell {
     display: inline-flex;
     align-items: center;

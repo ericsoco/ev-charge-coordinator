@@ -104,13 +104,13 @@ export const HOUR_MS = 3_600_000;
 export type SysPoint = BsocPoint;
 
 /**
- * kWh label: adaptive precision — `0.05`, `1.2`, `12` (whole numbers drop
- * the decimal; zero is `0`). ASCII minus so labels render in SVG text.
+ * kWh label: at most one decimal — `0.5`, `1.0`, `12` (whole numbers above
+ * ten drop the decimal; zero is `0`). ASCII minus so labels render in SVG
+ * text.
  */
 export function formatKwh(value: number): string {
   const abs = Math.abs(value);
   if (abs === 0) return '0';
-  if (abs < 1) return value.toFixed(2);
   if (abs < 10) return value.toFixed(1);
   return value.toFixed(0);
 }
@@ -166,7 +166,8 @@ function niceDomain(maxAbs: number): { min: number; max: number } {
 export interface SysSpec {
   window: { visible: TimeWindow; domain: TimeWindow };
   xTicks: Array<{ ts: number; label: string }>;
-  yTicks: Array<{ value: number; label: string }>;
+  /** `unit` (outermost ticks only) renders as a second line under `label`. */
+  yTicks: Array<{ value: number; label: string; unit?: string }>;
   /** Bipolar domain: min < 0 < max (symmetric — the zero line's home). */
   yDomain: { min: number; max: number };
   series: Record<SysSeriesKey, Array<SysPoint | null>>;
@@ -209,12 +210,12 @@ export function buildSysSpec(
   return {
     window: { visible, domain },
     xTicks: xTicksMs(visible, widthPx).map((ts) => ({ ts, label: formatXTick(ts) })),
-    // kWh (energy per bucket) rides only the outermost displayed ticks —
-    // the unit is self-evident mid-ladder and the gutter only has room
-    // there. Interior ticks stay bare.
+    // kWh (energy per bucket) rides the outermost ticks only, as its own
+    // line under the value — a suffix would widen the y-axis gutter.
     yTicks: tickValues.map((value, index) => ({
       value,
-      label: formatKwh(value) + (index === 0 || index === tickValues.length - 1 ? ' kWh' : ''),
+      label: formatKwh(value),
+      unit: index === 0 || index === tickValues.length - 1 ? 'kWh' : undefined,
     })),
     yDomain,
     series,
