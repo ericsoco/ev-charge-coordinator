@@ -780,7 +780,7 @@
           >
             <span class="legend-cell">
               <span class="swatch" style:background-color={BATTERY_COLOR}></span>
-              <span class="legend-label">🔋⬆️ Battery charged:</span>
+              <span class="legend-label">🏠🔋📈 Battery charged:</span>
             </span>
             <span class="legend-value">{sysReadout.batteryChargeLabel}</span>
           </button>
@@ -796,7 +796,7 @@
           >
             <span class="legend-cell">
               <span class="swatch" style:background-color={BATTERY_COLOR}></span>
-              <span class="legend-label">🪫⬇️ Battery discharged:</span>
+              <span class="legend-label">🏠🪫📉 Battery discharged:</span>
             </span>
             <span class="legend-value">{sysReadout.batteryDischargeLabel}</span>
           </button>
@@ -824,7 +824,7 @@
           >
             <span class="legend-cell">
               <span class="swatch" style:background-color={HOME_LOAD_COLOR}></span>
-              <span class="legend-label">🏠⚡️ Home load:</span>
+              <span class="legend-label">🏠🔌⚡️ Home load:</span>
             </span>
             <span class="legend-value">{sysReadout.homeLoadLabel}</span>
           </button>
@@ -832,7 +832,7 @@
                label column aligned with the items above. -->
           <span class="readout-item">
             <span class="legend-cell">
-              <span class="swatch" aria-hidden="true"></span>
+              <span class="swatch swatch-empty" aria-hidden="true"></span>
               <span class="legend-label">☀️⬇️ Solar irradiance:</span>
             </span>
             <span class="legend-value">{sysReadout.irradianceLabel}</span>
@@ -936,6 +936,10 @@
     column-gap: var(--evcc-space-3, 16px);
   }
 
+  .sys-readout .legend-value {
+    text-align: left;
+  }
+
   .legend-cell {
     display: inline-flex;
     align-items: center;
@@ -997,6 +1001,10 @@
     height: 10px;
     border-radius: 2px;
     flex: none;
+  }
+
+  .swatch-empty {
+    box-shadow: inset 0 0 0 2px #9aa0a6;
   }
 
   /* Sessions selector (requirements 2b) — full container width. */
