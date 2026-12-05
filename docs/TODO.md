@@ -71,7 +71,7 @@ CHART/APP REFINEMENTS
 - When zoomed out where tick labels display only date, bold the labels that display the first day of the month.
 - When zoomed out where tick labels skip some days and the first day of the month is not necessarily visible, don't bold any labels.
 
-[ ] Make changes to the weather/irradiance bar:
+[X] Make changes to the weather/irradiance bar:
 - Draw a line along the top and bottom of the bar of the same color used for axis tick labels
 - Reduce alpha of irradiance background rects to 40%
 - Ensure icon fill colors are chosen to provide sufficient contrast even after the alpha change
