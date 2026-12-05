@@ -5,6 +5,10 @@
  * date chunks (bounded payloads; rows stay hourly regardless of chunking).
  * Past hours are final, so writes are idempotent upserts into
  * weather_history; future hours the forecast payload includes are dropped.
+ *
+ * Cadence split: the recent tail runs every tick (hourly — the chart's
+ * bar must keep up with the clock), while the archive sweep is throttled
+ * to once a day (it's the 365-day chunked backfill).
  */
 import type { AxiosInstance } from 'axios';
 import type { DatabaseSync } from 'node:sqlite';
@@ -23,6 +27,10 @@ export const HISTORY_DAYS = 365;
 export const ARCHIVE_LAG_DAYS = 10;
 /** Archive requests span at most this many days per HTTP call — payload bound only. */
 export const CHUNK_DAYS = 30;
+/** Recent-tail cadence: the bar's newest hours must keep up with the clock. */
+export const RECENT_INTERVAL_MS = 60 * 60 * 1000;
+/** The archive sweep runs at most this often (the tail runs every tick). */
+export const ARCHIVE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 const HOURLY = 'hourly=weather_code,is_day,shortwave_radiation&timezone=UTC';
 
@@ -98,21 +106,24 @@ export interface WeatherHistoryDeps {
 }
 
 /**
- * Daily backfill task: recent tail first (its fresher hours win the
- * overlap), then archive chunks back to the history horizon. A failed tail
- * degrades to archive-only coverage out to `now` instead of aborting the
- * run. Runs at boot + every 24 h (the scheduler runs all jobs immediately).
+ * Backfill task: recent tail first on every tick (its fresher hours win
+ * the overlap), archive chunks back to the history horizon at most once a
+ * day. A failed tail degrades to archive-only coverage out to `now`
+ * instead of aborting the run. Runs at boot + hourly (the scheduler runs
+ * all jobs immediately).
  */
 export function createWeatherHistoryTask(deps: WeatherHistoryDeps): ScheduledTask {
   const nowMs = deps.nowMs ?? Date.now;
   const log = deps.log ?? (() => {});
   const client = deps.client ?? createOpenMeteoClient();
   let skipLogged = false;
+  /** When the archive sweep last ran — the tail is unthrottled. */
+  let lastArchiveMs = 0;
   const dateISO = (ts: number): string => new Date(ts).toISOString().slice(0, 10);
 
   return {
     name: 'weather-history',
-    everyMs: 24 * 60 * 60 * 1000,
+    everyMs: RECENT_INTERVAL_MS,
     run: async () => {
       const location = await deps.getHomeLocation();
       if (!location) {
@@ -138,6 +149,10 @@ export function createWeatherHistoryTask(deps: WeatherHistoryDeps): ScheduledTas
       }
       if (recent.length > 0) history.upsertHours(deps.db, recent, now);
 
+      // The archive sweep is the expensive half — at most once a day; the
+      // recent tail alone keeps the bar's newest hours current.
+      if (now - lastArchiveMs < ARCHIVE_INTERVAL_MS) return;
+
       const archiveEnd = tailOk ? now - ARCHIVE_LAG_DAYS * DAY_MS : now;
       const endDate = dateISO(archiveEnd);
       let cursor = now - HISTORY_DAYS * DAY_MS;
@@ -155,6 +170,7 @@ export function createWeatherHistoryTask(deps: WeatherHistoryDeps): ScheduledTas
         if (rows.length > 0) history.upsertHours(deps.db, rows, now);
         cursor = chunkEnd + DAY_MS; // continue on the day after the chunk's last date
       }
+      lastArchiveMs = now;
     },
   };
 }
