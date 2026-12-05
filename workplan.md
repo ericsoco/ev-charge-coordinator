@@ -2709,6 +2709,43 @@ divide. Two commits.
   `docs/requirements.md` system-monitor section still lists the old
   four-value layout (dated-update style — user's call to append).
 
+### 2026-12-04 (2) — Sys chart refinements: y-tick units, corner labels, legend single-line fix
+
+Branch `feat/sys-chart-energy-direction` (same branch, commit `fb6a44f`) —
+three user follow-ups on the change above.
+
+- **y-axis units:** the outermost displayed y ticks (top and bottom only)
+  now read `<value> kWh` — **kWh, not kW**: the series are energy per
+  bucket (`aggregation: integrate`, `unit: kwh`), which also matches the
+  legend's `<x kWh>`; the user's "I believe this should be kW" was
+  corrected in-flight and they can override. The suffix needs gutter room
+  the shared 46 px cannot hold, so the sys view gained a local
+  `SYS_MARGIN = { ...MARGIN, left: 64 }` (BSoC untouched — note: the two
+  charts' plot left edges now differ by 18 px; widening the shared
+  MARGIN instead is a one-liner if the user prefers alignment) and the
+  sys chart's tick text is pinned to 12 px (was the inherited 16 px body
+  size — chosen to match the weather glyph; `:global` because Svelte
+  prunes selectors whose nodes are d3-created at runtime).
+- **Corner labels:** SVG `text.corner-label` pair overlaid above the
+  areas — "Energy added" top-left (just under the reserved weather
+  strip) and "Energy used" bottom-left (just above the x-axis), 11 px,
+  `fill: light-dark(#a0a0a0, #5f5f5f)` — the literal inversion, so both
+  schemes get ~2.6:1 low contrast. Dark mode exists (`<meta
+  name="color-scheme" content="light dark">` in index.html; the weather
+  icons already used `light-dark()`).
+- **Legend single-line fix:** the user's screenshot showed items flowing
+  side-by-side in two columns with values dropped to a second line —
+  root cause: `.sys-readout .readout-item` was missing
+  `grid-column: 1 / -1` (only `.readout-ts` and the separator had it),
+  so buttons auto-flowed across the two `max-content` tracks and each
+  button's subgrid collapsed to one column. One-line fix; the table
+  layout (their chosen option) stays: one item per row, label cell |
+  value cell, values left-aligned.
+- Tests: outer-tick unit pin (interior ticks — including zero — stay
+  bare), corner-label geometry + style pins (`PLOT_LEFT` 46 → 64 for the
+  sys-local gutter). Gate: `npm run check` green — root 1203 passed /
+  2 skipped, web 231/231, svelte-check 0/0.
+
 ## Queued plan — self-hosted ntfy (2026-11-01; NOT started)
 
 Purpose: (1) kill the "anyone who learns the topic name can publish/read it"
