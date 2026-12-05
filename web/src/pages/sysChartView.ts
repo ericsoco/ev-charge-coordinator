@@ -33,6 +33,7 @@ import {
   HOME_LOAD_COLOR,
   HOUR_MS,
   SOLAR_COLOR,
+  SYS_DIRECTION,
   SYS_SERIES_KEYS,
   weatherHoursInWindow,
   type SysPoint,
@@ -50,6 +51,9 @@ export type SysChartHandle = CoreChartHandle<SysSpec>;
  * visibility gate.
  */
 export const WEATHER_STRIP_PX = 24;
+
+/** Area fill opacity at the gradient's dark end — the former flat fill. */
+const AREA_FILL_OPACITY = 0.35;
 
 /** One color per group — import/export and charge/discharge share theirs. */
 const SERIES_COLORS: Record<SysSeriesKey, string> = {
@@ -96,11 +100,39 @@ export function createSysChart(
   if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
   const clipId = nextClipId();
   const svg = select(el).append('svg');
-  const clipRect = svg
-    .append('defs')
-    .append('clipPath')
-    .attr('id', clipId)
-    .append('rect');
+  const defs = svg.append('defs');
+  const clipRect = defs.append('clipPath').attr('id', clipId).append('rect');
+  // Per-series alpha ramp for the area fills: AREA_FILL_OPACITY at the
+  // chart's extreme pixel (peak above / trough below the zero line)
+  // down to zero AT the centerline — vertical (x1 = x2), userSpaceOnUse
+  // so every series shares the same extreme positions.
+  for (const key of SYS_SERIES_KEYS) {
+    const gradient = defs
+      .append('linearGradient')
+      .attr('id', `${clipId}-${key}`)
+      .attr('gradientUnits', 'userSpaceOnUse')
+      .attr('x1', 0)
+      .attr('x2', 0);
+    // Above: dark at y1 (the peak). Below the ramp reflects — dark at y2
+    // (the trough), clear at y1 (the centerline).
+    const stops =
+      SYS_DIRECTION[key] === 1
+        ? [
+            { offset: '0%', opacity: AREA_FILL_OPACITY },
+            { offset: '100%', opacity: 0 },
+          ]
+        : [
+            { offset: '0%', opacity: 0 },
+            { offset: '100%', opacity: AREA_FILL_OPACITY },
+          ];
+    for (const stop of stops) {
+      gradient
+        .append('stop')
+        .attr('offset', stop.offset)
+        .attr('stop-color', SERIES_COLORS[key])
+        .attr('stop-opacity', stop.opacity);
+    }
+  }
   const plot = svg.append('g').attr('clip-path', `url(#${clipId})`);
   const fillsG = plot.append('g');
   const edgesG = plot.append('g');
@@ -170,6 +202,30 @@ export function createSysChart(
       .attr('width', Math.max(0, w - MARGIN.left - MARGIN.right))
       .attr('height', Math.max(0, bottom - top));
 
+    // Ramp box: the shown series' extreme pixels within the window → the
+    // centerline, vertical (no angle). Above series ramp down from the
+    // peak; below series ramp up from the centerline to the trough.
+    let peakY = Infinity;
+    let troughY = -Infinity;
+    for (const key of SYS_SERIES_KEYS) {
+      for (const point of readoutPoints[key]) {
+        if (point[0] < win.from || point[0] > win.to) continue;
+        const pointY = y(point[1]);
+        peakY = Math.min(peakY, pointY);
+        troughY = Math.max(troughY, pointY);
+      }
+    }
+    if (!Number.isFinite(peakY)) peakY = y(spec.yDomain.max);
+    if (!Number.isFinite(troughY)) troughY = y(spec.yDomain.min);
+    for (const key of SYS_SERIES_KEYS) {
+      const gradient = defs.select<SVGLinearGradientElement>(`#${clipId}-${key}`);
+      if (SYS_DIRECTION[key] === 1) {
+        gradient.attr('y1', peakY).attr('y2', y(0));
+      } else {
+        gradient.attr('y1', y(0)).attr('y2', troughY);
+      }
+    }
+
     // Areas span zero → value: positive series rise, negative sink.
     const genArea = area<SysPoint | null>()
       .defined((d): d is SysPoint => d !== null)
@@ -190,8 +246,7 @@ export function createSysChart(
       .join('path')
       .attr('class', (d) => `area area-${d.key}`)
       .attr('stroke', 'none')
-      .attr('fill', (d) => spec.colors[d.key])
-      .attr('fill-opacity', 0.35)
+      .attr('fill', (d) => `url(#${clipId}-${d.key})`)
       .attr('d', (d) => genArea(d.points) ?? '');
     edgesG
       .selectAll<SVGPathElement, { key: SysSeriesKey; points: Array<SysPoint | null> }>(

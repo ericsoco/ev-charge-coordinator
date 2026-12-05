@@ -78,7 +78,7 @@ export const ALL_SYS_SHOWN: SysVisibility = {
  * system), −1 below (energy out). SysData carries magnitudes; only the
  * scene flips sign.
  */
-const SYS_DIRECTION: Record<SysSeriesKey, 1 | -1> = {
+export const SYS_DIRECTION: Record<SysSeriesKey, 1 | -1> = {
   solar: 1,
   gridImport: 1,
   batteryCharge: 1,
