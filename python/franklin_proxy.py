@@ -236,8 +236,11 @@ def handle_franklin_errors(f):
                     reason = "upstream timeout, already retried"
                 else:
                     reason = "network failure, no local action"
+                # The ERROR: prefix is the severity marker: log files are
+                # read without a terminal (no colour), so the text itself
+                # must make a final failure greppable and loud.
                 print(
-                    f"franklinwh gave up: {type(e).__name__}: {str(e) or 'no message'} "
+                    f"ERROR: franklinwh gave up: {type(e).__name__}: {str(e) or 'no message'} "
                     f"({reason} - traceback suppressed)",
                     file=sys.stderr,
                 )
@@ -461,7 +464,15 @@ def shutdown():
 
 
 def _exit_on_sigterm(signum, frame):
-    """Main-thread SIGTERM: unwind serve_forever instead of hard-killing."""
+    """Main-thread SIGTERM: unwind serve_forever instead of hard-killing.
+
+    One-shot: disarm first, because a repeat SIGTERM (stopProxy's immediate
+    kill races the /shutdown route's own delayed one) arriving during
+    interpreter shutdown raises SystemExit inside threading's atexit join and
+    dumps an "Exception ignored on threading shutdown" traceback into the
+    daemon log on every proxy stop.
+    """
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
     raise SystemExit(0)
 
 

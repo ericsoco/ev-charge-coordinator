@@ -242,7 +242,8 @@ suite('proxy security smoke', () => {
     // Live incident: a Wi-Fi outage made every Franklin call raise
     // httpx.ConnectError, and handle_franklin_errors answered each with a
     // ~40-frame traceback forwarded into daemon.log ([proxy] ...). The
-    // handler must emit the compact "gave up" line for those — while
+    // handler must emit the compact "gave up" line for those — prefixed
+    // ERROR: so it reads as a failure in plain log files — while
     // unexpected errors keep their traceback.
     const script = [
       "import sys, io, contextlib; sys.path.insert(0, 'python')",
@@ -260,19 +261,37 @@ suite('proxy security smoke', () => {
       'assert status == 500, status',
       "assert resp.get_json()['details'].startswith('[Errno 8]'), resp.get_json()",
       'err = buf.getvalue()',
-      "assert 'franklinwh gave up' in err, err",
+      "assert 'ERROR: franklinwh gave up' in err, err",
       "assert 'network failure, no local action' in err, err",
       "assert 'Traceback' not in err, err",
+      // ConnectTimeout (Wi-Fi outage, TCP connect never completes) is a
+      // retried-transient timeout: same compact ERROR line, timeout reason.
+      // Empty message mirrors how httpx raises it live ("no message").
       '@m.handle_franklin_errors',
-      'def bug():',
-      "    raise ValueError('boom')",
+      'def timed():',
+      "    raise m.httpx.ConnectTimeout('')",
       'buf2 = io.StringIO()',
       'with m.app.app_context():',
       '    with contextlib.redirect_stderr(buf2):',
-      '        out2 = bug()',
+      '        out2 = timed()',
       '        resp2, status2 = out2 if isinstance(out2, tuple) else (out2, out2.status_code)',
       'assert status2 == 500, status2',
-      "assert 'Traceback' in buf2.getvalue(), buf2.getvalue()",
+      "assert resp2.get_json()['details'] == 'ConnectTimeout', resp2.get_json()",
+      'err2 = buf2.getvalue()',
+      "assert 'ERROR: franklinwh gave up: ConnectTimeout: no message' in err2, err2",
+      "assert 'upstream timeout, already retried' in err2, err2",
+      "assert 'Traceback' not in err2, err2",
+      '@m.handle_franklin_errors',
+      'def bug():',
+      "    raise ValueError('boom')",
+      'buf3 = io.StringIO()',
+      'with m.app.app_context():',
+      '    with contextlib.redirect_stderr(buf3):',
+      '        out3 = bug()',
+      '        resp3, status3 = out3 if isinstance(out3, tuple) else (out3, out3.status_code)',
+      'assert status3 == 500, status3',
+      "assert 'Traceback' in buf3.getvalue(), buf3.getvalue()",
+      "assert 'ERROR: franklinwh gave up' not in buf3.getvalue(), buf3.getvalue()",
       "print('ok')",
     ].join('\n');
     const result = spawnSync(
@@ -309,9 +328,16 @@ suite('proxy security smoke', () => {
       headers: { 'X-Proxy-Token': TOKEN },
     });
     expect(res.status).toBe(200);
+    // stopProxy() sends its own SIGTERM immediately after this response,
+    // racing the route's deferred one — seen live as 202
+    // "Exception ignored on threading shutdown" tracebacks in daemon.log.
+    // The handler must disarm after the first signal so the repeat is a
+    // no-op: exit stays 0 and stderr stays free of both markers.
+    proxy!.child.kill('SIGTERM');
     const code = await waitForExit(proxy!.child, 10_000);
     expect(code).toBe(0);
     // A hard kill or crash would leave a mark in stderr.
     expect(proxy!.stderr()).not.toContain('Traceback');
+    expect(proxy!.stderr()).not.toContain('Exception ignored');
   }, 20_000);
 });
