@@ -64,8 +64,12 @@ export const SESSION_LINE_COLOR = '#9aa0a6';
 export const SESSION_TINT = 'rgba(151, 117, 250, 0.04)';
 /** Stronger same-hue tint for the charging spans nested inside a session band. */
 export const SESSION_TINT_INNER = 'rgba(151, 117, 250, 0.22)';
-/** Axis tick label color (medium-dark grey). Tweak here to restyle the ticks. */
+/** Axis tick label color (medium-dark grey). Y tick labels and tick marks. */
 export const AXIS_LABEL_COLOR = '#909090';
+/** X tick labels at significant period boundaries (bolded) — darker ink. */
+export const AXIS_LABEL_STRONG_COLOR = '#616161';
+/** All other x tick labels — lighter than AXIS_LABEL_COLOR for contrast. */
+export const AXIS_LABEL_MUTED_COLOR = '#a8a8a8';
 /** Axis tick length (px). */
 export const AXIS_TICK_LENGTH = 2.5;
 /**

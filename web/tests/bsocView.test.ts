@@ -10,6 +10,8 @@ import type { SeriesResult, SessionSummary } from '../../src/api/types';
 import { createChart, AREA_FILL_OPACITY } from '../src/pages/bsocChartView';
 import {
   buildBsocSpec,
+  AXIS_LABEL_MUTED_COLOR,
+  AXIS_LABEL_STRONG_COLOR,
   EV_COLOR,
   HOME_COLOR,
   SESSION_LINE_COLOR,
@@ -194,11 +196,18 @@ describe('d3 chart view (ChartHandle)', () => {
     expect(monthStart).toBeTruthy();
     expect(monthStart!.querySelector('text')!.getAttribute('font-weight')).toBe('bold');
     expect(monthStart!.querySelector('line')!.getAttribute('stroke-width')).toBe('2');
+    // Boundary ink is darker; the rest of the labels are lighter than before.
+    expect(monthStart!.querySelector('text')!.getAttribute('fill')).toBe(
+      AXIS_LABEL_STRONG_COLOR
+    );
 
     const plainDay = tickOf('Sep-25');
     expect(plainDay).toBeTruthy();
     expect(plainDay!.querySelector('text')!.getAttribute('font-weight')).toBeNull();
     expect(plainDay!.querySelector('line')!.getAttribute('stroke-width')).toBeNull();
+    expect(plainDay!.querySelector('text')!.getAttribute('fill')).toBe(
+      AXIS_LABEL_MUTED_COLOR
+    );
 
     view.dispose();
     el.remove();

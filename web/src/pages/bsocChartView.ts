@@ -16,6 +16,8 @@ import { scaleLinear, scaleTime, type ScaleLinear, type ScaleTime } from 'd3-sca
 import { area, line } from 'd3-shape';
 import {
   AXIS_LABEL_COLOR,
+  AXIS_LABEL_MUTED_COLOR,
+  AXIS_LABEL_STRONG_COLOR,
   AXIS_TICK_LENGTH,
   EV_COLOR,
   HOME_COLOR,
@@ -214,15 +216,16 @@ export function createChart(
     );
     xAxisG.select('.domain').remove();
     xAxisG.selectAll('.tick line').attr('stroke', AXIS_LABEL_COLOR);
-    xAxisG.selectAll('.tick text').attr('fill', AXIS_LABEL_COLOR);
     // Significant period boundaries (date labels at sub-day zoom, month
-    // starts at the 1-day step): bolder tick mark + label.
+    // starts at the 1-day step): bolder tick mark + label in darker ink; the
+    // ordinary labels stay lighter so the boundary reads at a glance.
     xAxisG
       .selectAll<SVGLineElement, number>('.tick line')
       .attr('stroke-width', (d) => (xBold.has(d) ? 2 : null));
     xAxisG
       .selectAll<SVGTextElement, number>('.tick text')
-      .attr('font-weight', (d) => (xBold.has(d) ? 'bold' : null));
+      .attr('font-weight', (d) => (xBold.has(d) ? 'bold' : null))
+      .attr('fill', (d) => (xBold.has(d) ? AXIS_LABEL_STRONG_COLOR : AXIS_LABEL_MUTED_COLOR));
 
     yAxisG.attr('transform', `translate(${MARGIN.left},0)`).call(
       axisLeft(y)

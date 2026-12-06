@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { SeriesResult, WeatherHour } from '../../src/api/types';
 import {
   formatXTick,
+  isSignificantXTick,
   spanOf,
   xTickStepMs,
   xTicksMs,
@@ -191,10 +192,12 @@ describe('buildSysSpec', () => {
     const spec = buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH);
     // Positions bake over the loaded bounds at the visible span's step — the
     // shared pipeline (its own rules are pinned in bsoc.test).
+    const step = xTickStepMs(spanOf(BOUNDS), WIDTH);
     expect(spec.xTicks).toEqual(
-      xTicksMs(BOUNDS, xTickStepMs(spanOf(BOUNDS), WIDTH)).map((ts) => ({
+      xTicksMs(BOUNDS, step).map((ts) => ({
         ts,
         label: formatXTick(ts),
+        bold: isSignificantXTick(ts, step),
       }))
     );
     expect(spec.colors.solar).toBe(SOLAR_COLOR);
@@ -206,6 +209,21 @@ describe('buildSysSpec', () => {
     expect(spec.colors.homeLoad).toBe(HOME_LOAD_COLOR);
     expect(spec.colors.zeroLine).toBe(ZERO_LINE_COLOR);
     expect(spec.window).toEqual({ visible: BOUNDS, domain: BOUNDS });
+  });
+
+  it('flags significant period-boundary x ticks for bolding (as the BSoC chart)', () => {
+    const at = (y: number, mo: number, d: number, h = 0): number =>
+      new Date(y, mo, d, h).getTime();
+    // Sub-day grid (1.5 d at 800 px → the 4 h step): the window's midnights
+    // bold, round-time labels never do (rule pinned in bsoc.test).
+    // (Months are 0-based: 9 = October.)
+    const visible = { from: at(2026, 9, 12, 0), to: at(2026, 9, 13, 12) };
+    const spec = buildSysSpec({ ...data(), bounds: visible }, visible, visible, 800);
+    expect(spec.xTicks.filter((t) => t.bold).map((t) => t.label)).toEqual([
+      'Oct-12',
+      'Oct-13',
+    ]);
+    expect(spec.xTicks.filter((t) => !t.bold).every((t) => /am|pm/.test(t.label))).toBe(true);
   });
 
   it('falls back to a small symmetric domain when every series is empty', () => {

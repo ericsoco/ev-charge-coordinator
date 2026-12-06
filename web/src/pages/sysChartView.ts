@@ -13,6 +13,8 @@ import { scaleLinear, scaleTime, type ScaleLinear, type ScaleTime } from 'd3-sca
 import { area, line } from 'd3-shape';
 import {
   AXIS_LABEL_COLOR,
+  AXIS_LABEL_MUTED_COLOR,
+  AXIS_LABEL_STRONG_COLOR,
   AXIS_TICK_LENGTH,
   formatXTick,
   xTicksInWindow,
@@ -83,6 +85,8 @@ export function createSysChart(
   /** Baked tick labels from the spec (renderer stays label-agnostic). */
   let xLabels = new Map<number, string>();
   let yLabels = new Map<number, string>();
+  /** Ts of the significant period-boundary ticks — bolder mark + label. */
+  let xBold = new Set<number>();
   /** Unit strings for the outermost y ticks — the second line under them. */
   let yUnits = new Map<number, string>();
   /** Null-free point copies for the readout dot lookup. */
@@ -169,6 +173,7 @@ export function createSysChart(
 
   const render = (spec: SysSpec, win: TimeWindow): void => {
     xLabels = new Map(spec.xTicks.map((t) => [t.ts, t.label]));
+    xBold = new Set(spec.xTicks.filter((t) => t.bold).map((t) => t.ts));
     yLabels = new Map(spec.yTicks.map((t) => [t.value, t.label]));
     yUnits = new Map<number, string>();
     for (const tick of spec.yTicks) {
@@ -350,7 +355,16 @@ export function createSysChart(
     );
     xAxisG.select('.domain').remove();
     xAxisG.selectAll('.tick line').attr('stroke', AXIS_LABEL_COLOR);
-    xAxisG.selectAll('.tick text').attr('fill', AXIS_LABEL_COLOR);
+    // Significant period boundaries (date labels at sub-day zoom, month
+    // starts at the 1-day step): bolder tick mark + label in darker ink; the
+    // ordinary labels stay lighter so the boundary reads at a glance.
+    xAxisG
+      .selectAll<SVGLineElement, number>('.tick line')
+      .attr('stroke-width', (d) => (xBold.has(d) ? 2 : null));
+    xAxisG
+      .selectAll<SVGTextElement, number>('.tick text')
+      .attr('font-weight', (d) => (xBold.has(d) ? 'bold' : null))
+      .attr('fill', (d) => (xBold.has(d) ? AXIS_LABEL_STRONG_COLOR : AXIS_LABEL_MUTED_COLOR));
 
     yAxisG.attr('transform', `translate(${MARGIN.left},0)`).call(
       axisLeft(y)

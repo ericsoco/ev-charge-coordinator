@@ -11,7 +11,13 @@ import { createSysChart, AREA_FILL_OPACITY, WEATHER_STRIP_PX } from '../src/page
 import { MARGIN, FALLBACK_HEIGHT } from '../src/pages/chartViewCore';
 import { buildSysSpec, BATTERY_COLOR, GRID_COLOR, HOME_LOAD_COLOR, SOLAR_COLOR, type SysData } from '../src/pages/sysChart';
 import { iconColor, iconStride, IRRADIANCE_FILL_ALPHA } from '../src/pages/weatherIcons';
-import { AXIS_LABEL_COLOR, xTicksInWindow, type TimeWindow } from '../src/pages/bsocChart';
+import {
+  AXIS_LABEL_COLOR,
+  AXIS_LABEL_MUTED_COLOR,
+  AXIS_LABEL_STRONG_COLOR,
+  xTicksInWindow,
+  type TimeWindow,
+} from '../src/pages/bsocChart';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -167,6 +173,45 @@ describe('sys chart view (SysChartHandle)', () => {
     expect(corners[0]?.getAttribute('style')).toBe('fill: light-dark(#a0a0a0, #5f5f5f)');
     expect(corners[1]?.getAttribute('style')).toBe('fill: light-dark(#a0a0a0, #5f5f5f)');
     expect(corners[0]?.getAttribute('font-size')).toBe('11px');
+    view.dispose();
+    el.remove();
+  });
+
+  it('bolds significant period-boundary x ticks: mark + label (as the BSoC chart)', () => {
+    const el = mount();
+    const view = createSysChart(el, () => {});
+    const localAt = (y: number, mo: number, d: number, h = 0): number =>
+      new Date(y, mo, d, h).getTime();
+    // 8 d on 800 px → the 1-day step; the window holds Oct 1 (a month
+    // start, months are 0-based: 8 = September) plus ordinary days, well
+    // clear of the edge margins. Bounds cover the window so the bake spans it.
+    const visible = { from: localAt(2026, 8, 24, 6), to: localAt(2026, 9, 2, 6) };
+    view.setSpec(buildSysSpec({ ...data(), bounds: visible }, visible, visible, 800));
+    const xGroup = [...el.querySelectorAll('svg g')].find((g) =>
+      (g.getAttribute('transform') ?? '').startsWith('translate(0,')
+    );
+    expect(xGroup).toBeTruthy();
+    const tickOf = (label: string): Element | undefined =>
+      [...xGroup!.querySelectorAll('.tick')].find(
+        (tick) => tick.querySelector('text')?.textContent === label
+      );
+
+    const monthStart = tickOf('Oct-01');
+    expect(monthStart).toBeTruthy();
+    expect(monthStart!.querySelector('text')!.getAttribute('font-weight')).toBe('bold');
+    expect(monthStart!.querySelector('line')!.getAttribute('stroke-width')).toBe('2');
+    expect(monthStart!.querySelector('text')!.getAttribute('fill')).toBe(
+      AXIS_LABEL_STRONG_COLOR
+    );
+
+    const plainDay = tickOf('Sep-25');
+    expect(plainDay).toBeTruthy();
+    expect(plainDay!.querySelector('text')!.getAttribute('font-weight')).toBeNull();
+    expect(plainDay!.querySelector('line')!.getAttribute('stroke-width')).toBeNull();
+    expect(plainDay!.querySelector('text')!.getAttribute('fill')).toBe(
+      AXIS_LABEL_MUTED_COLOR
+    );
+
     view.dispose();
     el.remove();
   });

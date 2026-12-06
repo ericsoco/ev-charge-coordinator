@@ -11,6 +11,7 @@ import {
   EV_GAP_RATIO,
   formatReadoutTs,
   formatXTick,
+  isSignificantXTick,
   sampleAtOrBefore,
   spanOf,
   xTickStepMs,
@@ -167,7 +168,8 @@ function niceDomain(maxAbs: number): { min: number; max: number } {
  */
 export interface SysSpec {
   window: { visible: TimeWindow; domain: TimeWindow };
-  xTicks: Array<{ ts: number; label: string }>;
+  /** X calendar ticks: positions + preformatted labels + boundary emphasis. */
+  xTicks: Array<{ ts: number; label: string; bold: boolean }>;
   /** `unit` (outermost ticks only) renders as a second line under `label`. */
   yTicks: Array<{ value: number; label: string; unit?: string }>;
   /** Bipolar domain: min < 0 < max (symmetric — the zero line's home). */
@@ -209,13 +211,15 @@ export function buildSysSpec(
   const yDomain = niceDomain(maxAbs);
   const yScale = scaleLinear().domain([yDomain.min, yDomain.max]);
   const tickValues = yScale.ticks(5);
+  const tickStep = xTickStepMs(spanOf(visible), widthPx);
   return {
     window: { visible, domain },
     // Positions cover the loaded bounds (the render buffer the series cover)
     // at the VISIBLE span's step; the views slice to the live window each draw.
-    xTicks: xTicksMs(data.bounds, xTickStepMs(spanOf(visible), widthPx)).map((ts) => ({
+    xTicks: xTicksMs(data.bounds, tickStep).map((ts) => ({
       ts,
       label: formatXTick(ts),
+      bold: isSignificantXTick(ts, tickStep),
     })),
     // kWh (energy per bucket) rides the outermost ticks only, as its own
     // line under the value — a suffix would widen the y-axis gutter.
