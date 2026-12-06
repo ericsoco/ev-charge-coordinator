@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Then from '../src/pages/Then.svelte';
+import thenSource from '../src/pages/Then.svelte?raw';
 import { session } from '../src/lib/apiSession.svelte';
 import { easeOutCubic } from '../src/pages/sessionsSelector';
 import type {
@@ -238,6 +239,37 @@ async function renderThen(): Promise<void> {
   await waitFor(() => expect(optionButton('2026-11-12 16:51')).toBeTruthy());
 }
 
+/**
+ * The component's `<style>` source. jsdom applies no media queries, so the
+ * legend's responsive switch is pinned as its CSS contract (on this source)
+ * plus the DOM selector contract the switch keys off (on the render).
+ */
+const thenStyle = /<style>([\s\S]*?)<\/style>/.exec(thenSource)?.[1] ?? '';
+
+/** The brace-balanced body of the `@media (<prelude>)` block in `css`. */
+function mediaBlock(css: string, prelude: string): string {
+  const start = css.indexOf(`@media (${prelude})`);
+  expect(start).toBeGreaterThanOrEqual(0);
+  const open = css.indexOf('{', start);
+  let depth = 1;
+  let i = open + 1;
+  while (depth > 0 && i < css.length) {
+    if (css[i] === '{') depth += 1;
+    else if (css[i] === '}') depth -= 1;
+    i += 1;
+  }
+  return css.slice(open + 1, i - 1);
+}
+
+/** The declarations of `selector`'s rule inside `css` (first match). */
+function ruleBody(css: string, selector: string): string {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, (ch) => '\\' + ch);
+  const pattern = escaped.replace(/\s+/g, '\\s+');
+  const body = new RegExp(`${pattern}\\s*\\{([^}]*)\\}`).exec(css)?.[1];
+  expect(body, `no rule for \`${selector}\``).toBeTruthy();
+  return body as string;
+}
+
 describe('Then preload', () => {
   it('the first series load preloads ×3 around the 24 h visible window', async () => {
     await renderThen();
@@ -419,6 +451,41 @@ describe('System monitor', () => {
     // The BSoC readout keeps its inline separators (only the sys legend stacks).
     const bsocLegend = document.querySelector('.readout:not(.sys-readout)') as HTMLElement;
     expect(bsocLegend.querySelector('.readout-sep')).not.toBeNull();
+  });
+
+  it('wide viewports split the legend into two columns around the separator', async () => {
+    await renderThen();
+    await waitFor(() => expect(sysChart.setSpec).toHaveBeenCalled());
+    const legend = document.querySelector('.sys-readout') as HTMLElement;
+    const labels = (els: NodeListOf<Element>): (string | null)[] =>
+      [...els].map((el) => el.querySelector('.legend-label')?.textContent ?? null);
+
+    // DOM contract: the wide-mode split keys off the separator — the sibling
+    // selector resolves to exactly the out-of-system rows (right column).
+    expect(labels(legend.querySelectorAll('.sys-legend-sep ~ .readout-item'))).toEqual([
+      '🏠🪫📉 Battery discharged:',
+      '🏠➡️🏭 Exported to grid:',
+      '🏠🔌⚡️ Home load:',
+      '☀️⬇️ Solar irradiance:',
+    ]);
+
+    // CSS contract (jsdom runs no media queries — pin the source): at the
+    // measured breakpoint the grid gains a gutter track between two
+    // label|value pairs; rows before the separator span the left pair, rows
+    // after it the right (left = the remaining three, per the stacked pin);
+    // dense flow top-aligns the columns despite the 3/4 row split; the
+    // hairline is dropped — the split replaces it.
+    const wide = mediaBlock(thenStyle, 'min-width: 768px');
+    const grid = ruleBody(wide, '.sys-readout');
+    expect(grid).toMatch(
+      /grid-template-columns:[^;]*max-content\s+max-content\s+var\([^)]*\)\s+max-content\s+max-content/
+    );
+    expect(grid).toMatch(/grid-auto-flow:\s*row\s+dense/);
+    expect(ruleBody(wide, '.sys-readout .readout-item')).toMatch(/grid-column:\s*1\s*\/\s*3/);
+    expect(ruleBody(wide, '.sys-readout .sys-legend-sep ~ .readout-item')).toMatch(
+      /grid-column:\s*4\s*\/\s*6/
+    );
+    expect(ruleBody(wide, '.sys-readout .sys-legend-sep')).toMatch(/display:\s*none/);
   });
 
   it('a sys-chart zoom fans out to the BSoC view while linked', async () => {

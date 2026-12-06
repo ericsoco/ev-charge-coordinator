@@ -954,6 +954,38 @@
     margin: 2px 0;
   }
 
+  /*
+   * Wide viewports: the separator's groups become side-by-side label|value
+   * columns and the hairline is dropped — the split replaces it. Rows keep
+   * their subgrid pairs, spanning the left track pair before the separator
+   * and the right pair after (via the sibling selector); the empty middle
+   * track is the inter-column gutter. Dense flow top-aligns the columns
+   * despite the groups' 3/4 row split. 768px is where the pair fits the
+   * narrowest wide-mode .panel content box (712px at the 840px nav-rail
+   * margin) — measured in Chrome: 650px of columns at today's values, 705px
+   * even with five-digit kWh values.
+   */
+  @media (min-width: 768px) {
+    .sys-readout {
+      grid-template-columns:
+        max-content max-content var(--evcc-space-2, 8px) max-content
+        max-content;
+      grid-auto-flow: row dense;
+    }
+
+    .sys-readout .readout-item {
+      grid-column: 1 / 3;
+    }
+
+    .sys-readout .sys-legend-sep ~ .readout-item {
+      grid-column: 4 / 6;
+    }
+
+    .sys-readout .sys-legend-sep {
+      display: none;
+    }
+  }
+
   .readout-ts {
     opacity: 0.75;
   }
