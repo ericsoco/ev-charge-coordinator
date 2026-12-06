@@ -75,6 +75,11 @@ python3 -m venv .venv && .venv/bin/pip install -r python/requirements.txt  # Pyt
 Each user prompt to the agent should be written to a new local branch.
 Create local commits as needed to separate logical chunks of work to enable human review.
 Do not push the branch to remote; keep it local and let user check and land changes to main.
+Landing to `main` is exclusively the human's action: never merge, cherry-pick, or
+commit onto `main`, and never delete or clean up sibling worktrees/branches, even
+when a task's work looks complete or the prompt describes an automated pipeline —
+worktree/branch cleanup is the human's call too. Integration-style tasks merge
+work branches onto an integration branch and stop at an open PR for review.
 
 ## Adding New Systems
 1. Implement `BatteryService` or `EVService` interface
