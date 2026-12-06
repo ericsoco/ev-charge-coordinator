@@ -17,13 +17,13 @@ import {
   SESSION_LINE_COLOR,
   SESSION_TINT,
   SESSION_TINT_INNER,
-  TOUCH_PAN_RATE,
   xTicksInWindow,
   zoomAt,
   zoomFactorFor,
   type BsocData,
   type TimeWindow,
 } from '../src/pages/bsocChart';
+import { TOUCH_PAN_RATE } from '../src/pages/chartViewCore';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
