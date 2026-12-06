@@ -853,6 +853,36 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-12-06 (23) — integration: chart interaction + tick polish + sys legend on one branch (`fix/web-chart-fixes`)
+
+Merged the three sibling streams onto `fix/web-chart-fixes` for a single
+review PR: `feat/web-ticks-gutters` (TODO items 4–7),
+`feat/web-rule-persistence-pan` (items 1–3), `feat/web-sys-legend-columns`
+(item 8).
+
+- **Provenance:** `feat/web-rule-persistence-pan`'s content had already been
+  cherry-picked onto `main` (dc1114f group) by an automated landing the user
+  did not authorize — its worktree was removed in the process. Its merge here
+  is content-neutral (branch tree ≡ main tree). AGENTS.md git workflow now
+  forbids agents landing to `main` or cleaning up sibling worktrees/branches.
+- **Conflicts kept, newest first:** workplan.md Log entries — the
+  rule-persistence entry (workplan commit 22:59) ahead of the sys-legend entry
+  (22:13); both siblings self-numbered their entry "(4)" in the bottom
+  per-day series, kept as written. `bsocView.test.ts` import block kept both
+  sides (`TOUCH_PAN_RATE` + `xTicksInWindow`) in the two merges that touched
+  it.
+- **Coherence:** the bsocChart.ts knob block carries the gesture knobs
+  (TOUCH_PAN_RATE / TOUCH_INERTIA_*) beside the tick/label knobs
+  (X_TICK_MAX_GAP_PX / AXIS_LABEL_STRONG_COLOR / AXIS_LABEL_MUTED_COLOR);
+  MARGIN is the full-bleed shape with the rule-persistence interaction code
+  unchanged below it; the cursor rule keeps the persistence + cross-chart
+  mirror shape on both charts. One test scenario re-anchored: the rule-scrub
+  test used a window concentric with its anchored px — under the full-bleed
+  MARGIN that maps to the same timestamp in both windows, so it now moves to
+  a non-concentric window (test-only; behavior unchanged).
+- Gate: `npm run check` green — root 1204 passed / 2 skipped, web 269/269,
+  svelte-check 0/0.
+
 ### 2026-12-05 (22) — chart chrome: x-tick pipeline + full-bleed gutters (branch `feat/web-ticks-gutters`)
 
 docs/TODO.md items 4–7, one commit per item. Sibling tasks own the
