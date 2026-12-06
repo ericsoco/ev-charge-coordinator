@@ -425,8 +425,10 @@ export function evGapLine(
   return { solid, dashed };
 }
 
-/** Keep x tick labels this far from the chart's left/right edges (px) so they
- * never clip the canvas; ticks closer than this are dropped.
+/**
+ * Keep x tick labels this far from the chart's left/right edges (px) so they
+ * never clip the canvas. Applied at render time (xTicksInWindow), against the
+ * live window, so it tracks the window the user is actually looking at.
  */
 export const X_TICK_EDGE_MARGIN_PX = 30;
 
@@ -458,7 +460,9 @@ const TICK_STEP_LADDER_MS = [
  * The x tick step for a `spanMs`-wide view on a `widthPx`-wide chart: the
  * smallest step whose pixel spacing clears X_TICK_MIN_GAP_PX, never below
  * X_TICK_MIN_INTERVAL_MS (a non-positive `widthPx` falls back to the time
- * floor alone).
+ * floor alone). The step derives from the VISIBLE span only — tick positions
+ * cover the wider coverage window and are sliced to the live window at render
+ * time — so spacing never changes while panning.
  */
 export function xTickStepMs(spanMs: number, widthPx: number): number {
   const pixelFloorMs = widthPx > 0 ? (spanMs * X_TICK_MIN_GAP_PX) / widthPx : 0;
@@ -472,38 +476,51 @@ export function xTickStepMs(spanMs: number, widthPx: number): number {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * The x ticks for a `visible` window on a `widthPx`-wide chart: a calendar
- * grid at xTickStepMs spacing — day steps land on local midnights (a global
- * day-index grid), sub-day steps on midnight-anchored round local times —
- * excluding ticks within X_TICK_EDGE_MARGIN_PX of either edge. Rendered via
- * ECharts' `axisTick/axisLabel.customValues`: exact positions, none of the
- * nice-tick level interleave that crowds labels in pixels.
+ * The x tick POSITIONS across `coverage` at `stepMs`, unfiltered — the render
+ * buffer (the loaded bounds / preload runway the data series cover) that the
+ * views slice to the live window at draw time via `xTicksInWindow`. A calendar
+ * grid: day steps land on local midnights (a global day-index grid), sub-day
+ * steps on midnight-anchored round local times. Each local day takes its share
+ * of one uniform axis anchored at the local-epoch midnights, so the grid never
+ * slides while panning and any whole fraction of a day spaces uniformly (on a
+ * DST boundary the local roundness wins and a cross-day gap can drift an hour
+ * off `stepMs`).
  */
-export function xTicksMs(visible: TimeWindow, widthPx: number): number[] {
-  const step = xTickStepMs(spanOf(visible), widthPx);
-  const marginMs = widthPx > 0 ? (spanOf(visible) * X_TICK_EDGE_MARGIN_PX) / widthPx : 0;
-  const lo = visible.from + marginMs;
-  const hi = visible.to - marginMs;
-  const stepDays = step % DAY_MS === 0 ? step / DAY_MS : 0;
+export function xTicksMs(coverage: TimeWindow, stepMs: number): number[] {
   const out: number[] = [];
-  const push = (t: number): void => {
-    if (t >= lo && t <= hi) out.push(t);
-  };
-  const day = new Date(visible.from);
+  if (!(stepMs > 0) || coverage.to < coverage.from) return out;
+  const day = new Date(coverage.from);
   day.setHours(0, 0, 0, 0);
-  while (day.getTime() <= visible.to) {
-    const next = new Date(day);
-    next.setDate(next.getDate() + 1);
-    if (stepDays > 0) {
-      // Whole-day rungs: a global day-index grid keeps ticks put while panning.
-      const dayIndex = Math.round(Date.UTC(day.getFullYear(), day.getMonth(), day.getDate()) / DAY_MS);
-      if (dayIndex % stepDays === 0) push(day.getTime());
-    } else {
-      for (let t = day.getTime(); t < next.getTime(); t += step) push(t);
+  for (; day.getTime() <= coverage.to; day.setDate(day.getDate() + 1)) {
+    const dayIndex = Math.round(
+      Date.UTC(day.getFullYear(), day.getMonth(), day.getDate()) / DAY_MS
+    );
+    // The day's slot on the global grid axis (local-epoch ms), re-mapped to
+    // real time through that day's midnight so DST never moves the wall clock.
+    const axisStart = dayIndex * DAY_MS;
+    for (let v = Math.ceil(axisStart / stepMs) * stepMs; v < axisStart + DAY_MS; v += stepMs) {
+      const t = day.getTime() + (v - axisStart);
+      if (t < coverage.from || t > coverage.to) continue;
+      if (out.length > 0 && t <= out[out.length - 1]) continue; // DST-day overlap
+      out.push(t);
     }
-    day.setDate(day.getDate() + 1);
   }
   return out;
+}
+
+/**
+ * The baked tick positions that render for the LIVE window: inside it, minus
+ * X_TICK_EDGE_MARGIN_PX at either edge (derived from the live span/width so
+ * labels never clip as the window moves). Views call this every draw — a pan
+ * within the baked coverage is labeled at once, without a spec rebuild.
+ */
+export function xTicksInWindow(
+  ticks: readonly number[],
+  win: TimeWindow,
+  widthPx: number
+): number[] {
+  const marginMs = widthPx > 0 ? (spanOf(win) * X_TICK_EDGE_MARGIN_PX) / widthPx : 0;
+  return ticks.filter((t) => t >= win.from + marginMs && t <= win.to - marginMs);
 }
 
 /**
@@ -589,7 +606,9 @@ export function buildBsocSpec(
   const tickStep = xTickStepMs(spanOf(visible), widthPx);
   return {
     window: { visible, domain },
-    xTicks: xTicksMs(visible, widthPx).map((ts) => ({
+    // Positions cover the loaded bounds (the render buffer the series cover)
+    // at the VISIBLE span's step; the views slice to the live window each draw.
+    xTicks: xTicksMs(data.bounds, tickStep).map((ts) => ({
       ts,
       label: formatXTick(ts),
       bold: isSignificantXTick(ts, tickStep),

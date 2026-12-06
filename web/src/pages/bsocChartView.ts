@@ -20,6 +20,7 @@ import {
   EV_COLOR,
   HOME_COLOR,
   formatXTick,
+  xTicksInWindow,
   type BsocPoint,
   type BsocSpec,
   type TimeWindow,
@@ -197,10 +198,14 @@ export function createChart(
       .attr('height', bandHeight)
       .attr('fill', spec.colors.sessionTintInner);
 
-    // Ticks are absolute spec values; clip the set to the visible window.
-    const tickTs = spec.xTicks
-      .filter((t) => t.ts >= win.from && t.ts <= win.to)
-      .map((t) => t.ts);
+    // Baked tick positions span the loaded bounds (the render buffer); slice
+    // to the live window every draw so a pan within loaded data is labeled at
+    // once — the debounced spec rebuild only refreshes labels/step.
+    const tickTs = xTicksInWindow(
+      spec.xTicks.map((t) => t.ts),
+      win,
+      w
+    );
     xAxisG.attr('transform', `translate(0,${bottom})`).call(
       axisBottom(x)
         .tickValues(tickTs)

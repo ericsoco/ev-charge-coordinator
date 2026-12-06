@@ -15,6 +15,7 @@ import {
   AXIS_LABEL_COLOR,
   AXIS_TICK_LENGTH,
   formatXTick,
+  xTicksInWindow,
   type TimeWindow,
 } from './bsocChart';
 import {
@@ -333,9 +334,14 @@ export function createSysChart(
       .attr('y2', (d) => (d === 0 ? top : top + WEATHER_STRIP_PX))
       .attr('stroke', AXIS_LABEL_COLOR);
 
-    const tickTs = spec.xTicks
-      .filter((t) => t.ts >= win.from && t.ts <= win.to)
-      .map((t) => t.ts);
+    // Baked tick positions span the loaded bounds (the render buffer); slice
+    // to the live window every draw so a pan within loaded data is labeled at
+    // once — the debounced spec rebuild only refreshes labels/step.
+    const tickTs = xTicksInWindow(
+      spec.xTicks.map((t) => t.ts),
+      win,
+      w
+    );
     xAxisG.attr('transform', `translate(0,${bottom})`).call(
       axisBottom(x)
         .tickValues(tickTs)

@@ -12,6 +12,8 @@ import {
   formatReadoutTs,
   formatXTick,
   sampleAtOrBefore,
+  spanOf,
+  xTickStepMs,
   xTicksMs,
   type BsocPoint,
   type TimeWindow,
@@ -209,7 +211,12 @@ export function buildSysSpec(
   const tickValues = yScale.ticks(5);
   return {
     window: { visible, domain },
-    xTicks: xTicksMs(visible, widthPx).map((ts) => ({ ts, label: formatXTick(ts) })),
+    // Positions cover the loaded bounds (the render buffer the series cover)
+    // at the VISIBLE span's step; the views slice to the live window each draw.
+    xTicks: xTicksMs(data.bounds, xTickStepMs(spanOf(visible), widthPx)).map((ts) => ({
+      ts,
+      label: formatXTick(ts),
+    })),
     // kWh (energy per bucket) rides the outermost ticks only, as its own
     // line under the value — a suffix would widen the y-axis gutter.
     yTicks: tickValues.map((value, index) => ({

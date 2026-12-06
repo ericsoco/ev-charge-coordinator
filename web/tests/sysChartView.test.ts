@@ -11,7 +11,7 @@ import { createSysChart, AREA_FILL_OPACITY, WEATHER_STRIP_PX } from '../src/page
 import { MARGIN, FALLBACK_HEIGHT } from '../src/pages/chartViewCore';
 import { buildSysSpec, BATTERY_COLOR, GRID_COLOR, HOME_LOAD_COLOR, SOLAR_COLOR, type SysData } from '../src/pages/sysChart';
 import { iconColor, iconStride, IRRADIANCE_FILL_ALPHA } from '../src/pages/weatherIcons';
-import { AXIS_LABEL_COLOR, type TimeWindow } from '../src/pages/bsocChart';
+import { AXIS_LABEL_COLOR, xTicksInWindow, type TimeWindow } from '../src/pages/bsocChart';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -352,6 +352,36 @@ describe('sys chart view (SysChartHandle)', () => {
     expect(texts[2].getAttribute('style')).toBe('fill: light-dark(#000000, #ffffff)'); // mid
     expect(texts[3].getAttribute('style')).toBe('fill: light-dark(#000000, #ffffff)'); // full sun
 
+    view.dispose();
+    el.remove();
+  });
+
+  it('keeps x ticks at the new window edges across pans (no spec rebuild)', () => {
+    const el = mount();
+    const view = createSysChart(el, () => {});
+    // Loaded bounds span 3 days around the visible middle day; the baked tick
+    // positions cover the bounds and the view slices them per draw.
+    const bounds: TimeWindow = { from: T0, to: T0 + 3 * DAY };
+    const visible: TimeWindow = { from: T0 + DAY, to: T0 + 2 * DAY };
+    const spec = buildSysSpec({ ...data(), bounds }, visible, bounds, WIDTH);
+    view.setSpec(spec);
+    const xTexts = (): Element[] => {
+      const xGroup = [...el.querySelectorAll('svg g')].find((g) =>
+        (g.getAttribute('transform') ?? '').startsWith('translate(0,')
+      );
+      return [...(xGroup?.querySelectorAll('.tick text') ?? [])];
+    };
+    const panned: TimeWindow = { from: T0 + 2 * DAY, to: T0 + 3 * DAY };
+    view.applyWindow(panned);
+    const shown = xTicksInWindow(
+      spec.xTicks.map((t) => t.ts),
+      panned,
+      WIDTH
+    );
+    expect(shown.length).toBeGreaterThan(0);
+    expect(xTexts()).toHaveLength(shown.length);
+    expect(shown[0]! - panned.from).toBeLessThanOrEqual(5 * HOUR);
+    expect(panned.to - shown[shown.length - 1]!).toBeLessThanOrEqual(5 * HOUR);
     view.dispose();
     el.remove();
   });

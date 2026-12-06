@@ -15,6 +15,7 @@ import {
   SESSION_LINE_COLOR,
   SESSION_TINT,
   SESSION_TINT_INNER,
+  xTicksInWindow,
   zoomAt,
   zoomFactorFor,
   type BsocData,
@@ -112,12 +113,19 @@ describe('d3 chart view (ChartHandle)', () => {
     // Session band carries the exported tint.
     expect(svg!.querySelector('.band-outer')?.getAttribute('fill')).toBe(SESSION_TINT);
 
-    // x calendar ticks = the spec's baked tick set (all inside the window).
+    // x calendar ticks = the live slice of the spec's baked tick set (the
+    // render buffer spans the loaded bounds; the view filters each draw).
     const xGroup = [...svg!.querySelectorAll('g')].find((g) =>
       (g.getAttribute('transform') ?? '').startsWith('translate(0,')
     );
     const xTexts = xGroup?.querySelectorAll('.tick text') ?? [];
-    expect(xTexts.length).toBe(spec.xTicks.length);
+    expect(xTexts.length).toBe(
+      xTicksInWindow(
+        spec.xTicks.map((t) => t.ts),
+        BOUNDS,
+        WIDTH
+      ).length
+    );
     expect(xTexts.length).toBeGreaterThan(0);
 
     // y ticks: 0–100 % at 25 % steps.
@@ -172,7 +180,7 @@ describe('d3 chart view (ChartHandle)', () => {
     // start, months are 0-based: 8 = September) plus ordinary days, well
     // clear of the edge margins.
     const visible = { from: localAt(2026, 8, 24, 6), to: localAt(2026, 9, 2, 6) };
-    view.setSpec(buildBsocSpec(data([]), visible, visible, NOW, 800));
+    view.setSpec(buildBsocSpec({ ...data([]), bounds: visible }, visible, visible, NOW, 800));
     const xGroup = [...el.querySelectorAll('svg g')].find((g) =>
       (g.getAttribute('transform') ?? '').startsWith('translate(0,')
     );
@@ -424,7 +432,13 @@ describe('d3 chart view (ChartHandle)', () => {
       (g.getAttribute('transform') ?? '').startsWith('translate(0,')
     );
     const ticks = [...xGroup!.querySelectorAll('g.tick')];
-    expect(ticks.length).toBe(spec.xTicks.length);
+    expect(ticks.length).toBe(
+      xTicksInWindow(
+        spec.xTicks.map((t) => t.ts),
+        BOUNDS,
+        WIDTH
+      ).length
+    );
     for (const tick of ticks) {
       const match = /^translate\(([^,]+),/.exec(tick.getAttribute('transform') ?? '');
       const x = Number(match?.[1]);
@@ -432,6 +446,40 @@ describe('d3 chart view (ChartHandle)', () => {
       expect(x).toBeLessThanOrEqual(600 - 16); // width − MARGIN.right
       expect(labels.has(tick.querySelector('text')?.textContent ?? '')).toBe(true);
     }
+    view.dispose();
+    el.remove();
+  });
+
+  it('keeps the new window edges labeled across pans without a spec rebuild', () => {
+    const el = mount();
+    const view = createChart(el, () => {});
+    // Loaded bounds span 3 days around the visible middle day — the tick
+    // positions bake over the bounds; the live window slices them per draw.
+    const bounds: TimeWindow = { from: T0, to: T0 + 3 * DAY };
+    const visible: TimeWindow = { from: T0 + DAY, to: T0 + 2 * DAY };
+    const spec = buildBsocSpec({ ...data([]), bounds }, visible, bounds, NOW, WIDTH);
+    view.setSpec(spec);
+    const baked = spec.xTicks.map((t) => t.ts);
+    expect(baked.some((t) => t < visible.from || t > visible.to)).toBe(true);
+
+    const xTexts = (): number =>
+      [...el.querySelectorAll('g.tick text')].filter((t) => /translate\(0,/.test(
+        t.parentElement?.parentElement?.getAttribute('transform') ?? ''
+      )).length;
+
+    // Pan to the last loaded day — no setSpec in between (Then rebuilds
+    // debounced). Ticks must already sit at both new edges.
+    const panned: TimeWindow = { from: T0 + 2 * DAY, to: T0 + 3 * DAY };
+    view.applyWindow(panned);
+    const shown = xTicksInWindow(baked, panned, WIDTH);
+    expect(shown.length).toBeGreaterThan(0);
+    expect(xTexts()).toBe(shown.length);
+    expect(shown[0]! - panned.from).toBeLessThanOrEqual(5 * HOUR);
+    expect(panned.to - shown[shown.length - 1]!).toBeLessThanOrEqual(5 * HOUR);
+
+    // Beyond the loaded bounds there is nothing to label (and no data either).
+    view.applyWindow({ from: T0 + 4 * DAY, to: T0 + 5 * DAY });
+    expect(xTexts()).toBe(0);
     view.dispose();
     el.remove();
   });

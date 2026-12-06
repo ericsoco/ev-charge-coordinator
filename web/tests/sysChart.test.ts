@@ -5,7 +5,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { SeriesResult, WeatherHour } from '../../src/api/types';
-import { formatXTick, xTicksMs, type TimeWindow } from '../src/pages/bsocChart';
+import {
+  formatXTick,
+  spanOf,
+  xTickStepMs,
+  xTicksMs,
+  type TimeWindow,
+} from '../src/pages/bsocChart';
 import {
   BATTERY_COLOR,
   buildSysSpec,
@@ -183,8 +189,13 @@ describe('buildSysSpec', () => {
 
   it('shares the BSoC calendar x ticks and the module colors', () => {
     const spec = buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH);
+    // Positions bake over the loaded bounds at the visible span's step — the
+    // shared pipeline (its own rules are pinned in bsoc.test).
     expect(spec.xTicks).toEqual(
-      xTicksMs(BOUNDS, WIDTH).map((ts) => ({ ts, label: formatXTick(ts) }))
+      xTicksMs(BOUNDS, xTickStepMs(spanOf(BOUNDS), WIDTH)).map((ts) => ({
+        ts,
+        label: formatXTick(ts),
+      }))
     );
     expect(spec.colors.solar).toBe(SOLAR_COLOR);
     // One color per group: import/export pair up, charge/discharge pair up.
