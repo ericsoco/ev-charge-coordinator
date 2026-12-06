@@ -13,7 +13,13 @@
 import { describe, expect, it } from 'vitest';
 import { AxiosError } from 'axios';
 import type { AxiosInstance } from 'axios';
-import { FranklinWHService, describeProxyHttpError } from '../../src/services/FranklinWHService.js';
+import {
+  FranklinWHService,
+  describeProxyHttpError,
+  isProxyErrorLine,
+  paintProxyLine,
+} from '../../src/services/FranklinWHService.js';
+import * as paint from '../../src/utils/color.js';
 
 /** A duck-typed axios failure carrying the proxy's error body. */
 function proxyHttpError(status: number, data: unknown): Error & { response: unknown } {
@@ -21,6 +27,87 @@ function proxyHttpError(status: number, data: unknown): Error & { response: unkn
     response: { status, data },
   });
 }
+
+describe('isProxyErrorLine', () => {
+  it('flags the compact ERROR line, tracebacks, and 4xx/5xx request lines', () => {
+    expect(
+      isProxyErrorLine(
+        '[proxy] ERROR: franklinwh gave up: ConnectTimeout: no message (upstream timeout, already retried - traceback suppressed)'
+      )
+    ).toBe(true);
+    expect(isProxyErrorLine('[proxy] Traceback (most recent call last):')).toBe(true);
+    expect(isProxyErrorLine('[proxy] Exception ignored on threading shutdown:')).toBe(true);
+    expect(
+      isProxyErrorLine(
+        '[proxy] 127.0.0.1 - - [06/Dec/2026 03:22:34] "POST /auth HTTP/1.1" 500 -'
+      )
+    ).toBe(true);
+    expect(
+      isProxyErrorLine(
+        '[proxy] 127.0.0.1 - - [06/Dec/2026 03:22:34] "GET /mode HTTP/1.1" 401 -'
+      )
+    ).toBe(true);
+  });
+
+  it('leaves routine proxy traffic unpainted', () => {
+    expect(
+      isProxyErrorLine(
+        '[proxy] 127.0.0.1 - - [06/Dec/2026 03:22:34] "GET /health HTTP/1.1" 200 -'
+      )
+    ).toBe(false);
+    expect(
+      isProxyErrorLine(
+        '[proxy] franklinwh read failed (attempt 1/3): ReadTimeout: timed out; retrying'
+      )
+    ).toBe(false);
+    expect(isProxyErrorLine('[proxy] Starting FranklinWH API Proxy on port 3001')).toBe(false);
+    // Classification must not depend on the [proxy] prefix the forwarder adds.
+    expect(isProxyErrorLine('ERROR: franklinwh gave up: ConnectError: boom')).toBe(true);
+    expect(isProxyErrorLine('franklinwh read failed (attempt 2/3): boom; retrying')).toBe(false);
+  });
+});
+
+describe('paintProxyLine', () => {
+  /** Force the colour gate for one assertion (same seam as color.test.ts). */
+  function withTty<T>(run: () => T): T {
+    const stdout = process.stdout as { isTTY?: boolean };
+    const hadTty = stdout.isTTY;
+    const hadNoColor = process.env.NO_COLOR;
+    stdout.isTTY = true;
+    delete process.env.NO_COLOR;
+    try {
+      return run();
+    } finally {
+      stdout.isTTY = hadTty;
+      if (hadNoColor === undefined) delete process.env.NO_COLOR;
+      else process.env.NO_COLOR = hadNoColor;
+    }
+  }
+
+  const errorLine = '[proxy] ERROR: franklinwh gave up: ConnectTimeout: no message';
+  const infoLine = '[proxy] Starting FranklinWH API Proxy on port 3001';
+
+  it('selects the error theme for failures and info for routine lines', () => {
+    withTty(() => {
+      expect(paintProxyLine(errorLine)).toBe(paint.error(errorLine));
+      expect(paintProxyLine(infoLine)).toBe(paint.info(infoLine));
+      // The branches must actually differ, or the pin above is vacuous.
+      expect(paintProxyLine(errorLine)).not.toBe(paintProxyLine(infoLine));
+    });
+  });
+
+  it('passes lines through unchanged without a TTY', () => {
+    const stdout = process.stdout as { isTTY?: boolean };
+    const hadTty = stdout.isTTY;
+    stdout.isTTY = false;
+    try {
+      expect(paintProxyLine(errorLine)).toBe(errorLine);
+      expect(paintProxyLine(infoLine)).toBe(infoLine);
+    } finally {
+      stdout.isTTY = hadTty;
+    }
+  });
+});
 
 describe('describeProxyHttpError', () => {
   it('surfaces the proxy error and the upstream detail from the body', () => {

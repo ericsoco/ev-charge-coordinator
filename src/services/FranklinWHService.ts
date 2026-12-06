@@ -114,6 +114,41 @@ function stripAnsi(text: string): string {
   return text.replaceAll(String.fromCharCode(27), '').replace(/\[[0-9;]*m/g, '');
 }
 
+/**
+ * True for forwarded proxy stderr lines that report a failure rather than
+ * routine traffic.
+ *
+ * The proxy prefixes its compact gave-up line with `ERROR:` (every
+ * known-failure reason: flaky upstream, retried timeout, network); a Python
+ * traceback header or "Exception ignored" is an unexpected error that kept
+ * its full output; a Werkzeug request line ending in 4xx/5xx means the
+ * route answered with an error status. Request 200s, read-retry attempts,
+ * and the startup banner stay routine.
+ */
+export function isProxyErrorLine(line: string): boolean {
+  const text = line.startsWith('[proxy] ') ? line.slice('[proxy] '.length) : line;
+  return (
+    text.startsWith('ERROR:') ||
+    text.startsWith('Traceback (most recent call last)') ||
+    text.startsWith('Exception ignored') ||
+    // Werkzeug access log: status follows the quoted request line
+    // (`"POST /auth HTTP/1.1" 500 -`); the trailing size may be `-` or a
+    // byte count, so anchor on the quote, not the line end.
+    /"\s[45]\d\d\s/.test(text)
+  );
+}
+
+/**
+ * Paint a forwarded proxy line by severity: failures red, the rest info
+ * grey. Colour gates inside paint (non-TTY / NO_COLOR → plain text), so a
+ * daemon.log written without a terminal keeps the bytes unchanged — the
+ * `ERROR:` marker in the line itself is what carries severity into the
+ * log file.
+ */
+export function paintProxyLine(text: string): string {
+  return isProxyErrorLine(text) ? paint.error(text) : paint.info(text);
+}
+
 /** True when the failure came with an HTTP response (i.e. from the proxy). */
 function hasHttpResponse(error: unknown): error is { response: { status?: number; data?: unknown } } {
   const response = (error as { response?: { status?: number } } | null)?.response;
@@ -330,7 +365,7 @@ export class FranklinWHService implements BatteryService {
             const clean = stripAnsi(line);
             const formatted = `[proxy] ${clean}`;
             if (proxyLogSink) proxyLogSink(formatted);
-            else console.log(paint.info(formatted));
+            else console.log(paintProxyLine(formatted));
           }
         }
       });
