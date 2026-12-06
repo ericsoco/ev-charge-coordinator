@@ -36,9 +36,13 @@ import {
   touchPanMsFor,
   touchReadout,
   X_TICK_EDGE_MARGIN_PX,
+  X_TICK_LABEL_HALF_PX,
+  X_TICK_MAX_GAP_PX,
   X_TICK_MIN_GAP_PX,
   X_TICK_MIN_INTERVAL_MS,
+  xTickLabelPlacement,
   xTickStepMs,
+  xTicksInWindow,
   xTicksMs,
   zoomAt,
   zoomFactorFor,
@@ -390,8 +394,8 @@ describe('xTickStepMs', () => {
   it('takes the smallest tick step clearing the pixel floor', () => {
     // 1 d on 350 px → 5.5 h desired → the 6 h step.
     expect(xTickStepMs(DAY, 350)).toBe(6 * HOUR);
-    // 1 d on 800 px → 2.4 h desired → the 4 h step.
-    expect(xTickStepMs(DAY, 800)).toBe(4 * HOUR);
+    // 1 d on 800 px → 2.4 h desired → the 2.5 h step.
+    expect(xTickStepMs(DAY, 800)).toBe(2.5 * HOUR);
     // 8 d on 800 px → 19.2 h desired → the 1 d step.
     expect(xTickStepMs(8 * DAY, 800)).toBe(DAY);
   });
@@ -420,6 +424,53 @@ describe('xTickStepMs', () => {
       }
     }
   });
+
+  it('caps the pixel-bound gap at X_TICK_MAX_GAP_PX (dense rungs, tiny overshoot)', () => {
+    for (const spanMs of [
+      2 * HOUR,
+      3 * HOUR,
+      8 * HOUR,
+      DAY,
+      3 * DAY,
+      8 * DAY,
+      30 * DAY,
+      120 * DAY,
+      MAX_SPAN_MS,
+    ]) {
+      for (const widthPx of [350, 800, 1400, 2560]) {
+        const step = xTickStepMs(spanMs, widthPx);
+        const gapPx = (step / spanMs) * widthPx;
+        expect(gapPx).toBeGreaterThanOrEqual(X_TICK_MIN_GAP_PX);
+        // Only the 30 min time floor may space ticks wider than the cap.
+        if (step > X_TICK_MIN_INTERVAL_MS) {
+          expect(gapPx).toBeLessThanOrEqual(X_TICK_MAX_GAP_PX);
+        }
+      }
+    }
+  });
+
+  it('keeps 3+ ticks across a 350 px chart wherever the time floor allows', () => {
+    // An interval of n grid steps always holds ≥ n ticks; the capped gap
+    // keeps span/step ≥ 3 at 350 px at every zoom level down to the 2 h floor.
+    for (const spanMs of [
+      2 * HOUR,
+      4 * HOUR,
+      8 * HOUR,
+      12 * HOUR,
+      DAY,
+      2 * DAY,
+      3 * DAY,
+      5 * DAY,
+      7 * DAY,
+      10 * DAY,
+      30 * DAY,
+      90 * DAY,
+      365 * DAY,
+      MAX_SPAN_MS,
+    ]) {
+      expect(Math.floor(spanMs / xTickStepMs(spanMs, 350))).toBeGreaterThanOrEqual(3);
+    }
+  });
 });
 
 describe('xTicksMs', () => {
@@ -428,10 +479,10 @@ describe('xTicksMs', () => {
     new Date(y, mo, d, h, mi).getTime();
 
   it('lands day-or-coarser steps on local midnights (so labels read MMM-DD)', () => {
-    // 5.5 d on 800 px → 13.2 h desired → the 1 d step: one tick per midnight
-    // in range (the window's own edges are not midnights).
-    const visible = { from: at(2026, 10, 10, 3), to: at(2026, 10, 15, 15) };
-    const ticks = xTicksMs(visible, 800);
+    // 5.5 d of coverage at the 1 d step: one tick per midnight in range
+    // (the window's own edges are not midnights).
+    const coverage = { from: at(2026, 10, 10, 3), to: at(2026, 10, 15, 15) };
+    const ticks = xTicksMs(coverage, DAY);
     expect(ticks.map((t) => formatXTick(t))).toEqual([
       'Nov-11',
       'Nov-12',
@@ -442,10 +493,21 @@ describe('xTicksMs', () => {
   });
 
   it('lands sub-day steps on round local times', () => {
-    // 2 h on 800 px → the 30 min floor: ticks on :00/:30.
-    const visible = { from: at(2026, 10, 12, 8, 7), to: at(2026, 10, 12, 10, 7) };
-    const ticks = xTicksMs(visible, 800);
+    const coverage = { from: at(2026, 10, 12, 8, 7), to: at(2026, 10, 12, 10, 7) };
+    const ticks = xTicksMs(coverage, 30 * MINUTE);
     expect(ticks.map((t) => formatXTick(t))).toEqual(['8:30am', '9am', '9:30am', '10am']);
+  });
+
+  it('spans the whole coverage window — the render buffer, not just the view', () => {
+    // 3 d of loaded bounds at the 4 h step: positions on both sides of the
+    // middle day, so a pan inside the buffer finds ticks at its new edges.
+    const coverage = { from: at(2026, 10, 10, 0), to: at(2026, 10, 13, 0) };
+    const ticks = xTicksMs(coverage, 4 * HOUR);
+    expect(ticks[0]).toBe(coverage.from);
+    expect(ticks[ticks.length - 1]).toBe(coverage.to);
+    const middleDay = { from: at(2026, 10, 11, 0), to: at(2026, 10, 12, 0) };
+    expect(ticks.some((t) => t < middleDay.from)).toBe(true);
+    expect(ticks.some((t) => t > middleDay.to)).toBe(true);
   });
 
   it('keeps consecutive ticks at least X_TICK_MIN_GAP_PX apart', () => {
@@ -457,7 +519,7 @@ describe('xTicksMs', () => {
     ]) {
       for (const widthPx of [350, 800, 1400]) {
         const visible = { from, to };
-        const ticks = xTicksMs(visible, widthPx);
+        const ticks = xTicksMs(visible, xTickStepMs(spanOf(visible), widthPx));
         for (let i = 1; i < ticks.length; i++) {
           const gapPx = ((ticks[i] - ticks[i - 1]) / spanOf(visible)) * widthPx;
           expect(gapPx).toBeGreaterThanOrEqual(X_TICK_MIN_GAP_PX);
@@ -466,22 +528,77 @@ describe('xTicksMs', () => {
     }
   });
 
-  it('drops ticks within X_TICK_EDGE_MARGIN_PX of either edge', () => {
-    const visible = { from: at(2026, 10, 12, 0, 15), to: at(2026, 10, 12, 23, 45) };
-    const ticks = xTicksMs(visible, 800);
-    const marginMs = (spanOf(visible) * X_TICK_EDGE_MARGIN_PX) / 800;
-    expect(ticks.length).toBeGreaterThan(0);
-    for (const t of ticks) {
-      expect(t - visible.from).toBeGreaterThanOrEqual(marginMs);
-      expect(visible.to - t).toBeGreaterThanOrEqual(marginMs);
-    }
-  });
-
   it('anchors the grid globally so panning does not slide the ticks', () => {
-    const a = xTicksMs({ from: at(2026, 10, 10, 0), to: at(2026, 10, 12, 0) }, 800);
-    const b = xTicksMs({ from: at(2026, 10, 11, 0), to: at(2026, 10, 13, 0) }, 800);
+    const step = xTickStepMs(2 * DAY, 800);
+    const a = xTicksMs({ from: at(2026, 10, 10, 0), to: at(2026, 10, 12, 0) }, step);
+    const b = xTicksMs({ from: at(2026, 10, 11, 0), to: at(2026, 10, 13, 0) }, step);
     const shared = a.filter((t) => b.includes(t));
     expect(shared.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('xTicksInWindow (live render slice)', () => {
+  /** Local-time window helpers so expectations hold in any TZ. */
+  const at = (y: number, mo: number, d: number, h = 0, mi = 0): number =>
+    new Date(y, mo, d, h, mi).getTime();
+
+  it('drops ticks within X_TICK_EDGE_MARGIN_PX of either edge of the live window', () => {
+    // Window edges sit ON grid ticks so the margin demonstrably drops them.
+    const win = { from: at(2026, 10, 12, 0, 0), to: at(2026, 10, 12, 23, 30) };
+    const ticks = xTicksMs(win, 30 * MINUTE);
+    const shown = xTicksInWindow(ticks, win, 800);
+    const marginMs = (spanOf(win) * X_TICK_EDGE_MARGIN_PX) / 800;
+    expect(shown.length).toBeGreaterThan(0);
+    for (const t of shown) {
+      expect(t - win.from).toBeGreaterThanOrEqual(marginMs);
+      expect(win.to - t).toBeGreaterThanOrEqual(marginMs);
+    }
+    expect(shown.length).toBeLessThan(ticks.length);
+  });
+
+  it('labels the new edges at once as the window pans inside the baked coverage', () => {
+    // Baked over 3 d of loaded bounds at the 4 h step (what buildBsocSpec
+    // does); the live window starts as the middle day and pans a day right
+    // with no rebake — the leading edge must still carry ticks.
+    const coverage = { from: at(2026, 10, 10, 0), to: at(2026, 10, 13, 0) };
+    const step = 4 * HOUR;
+    const baked = xTicksMs(coverage, step);
+    const panned = { from: at(2026, 10, 12, 0), to: at(2026, 10, 13, 0) };
+    const shown = xTicksInWindow(baked, panned, 600);
+    expect(shown.length).toBeGreaterThan(0);
+    expect(shown[0]! - panned.from).toBeLessThanOrEqual(step);
+    expect(panned.to - shown[shown.length - 1]!).toBeLessThanOrEqual(step);
+  });
+
+  it('yields nothing outside the baked coverage (no data there either)', () => {
+    const coverage = { from: at(2026, 10, 10, 0), to: at(2026, 10, 11, 0) };
+    const baked = xTicksMs(coverage, 2 * HOUR);
+    const beyond = { from: at(2026, 10, 12, 0), to: at(2026, 10, 13, 0) };
+    expect(xTicksInWindow(baked, beyond, 600)).toEqual([]);
+  });
+});
+
+describe('xTickLabelPlacement (edge labels never clip)', () => {
+  it('flips near-edge labels inward and centers interior labels on the tick', () => {
+    const pad = 3; // AXIS_TICK_LENGTH + 0.5
+    expect(xTickLabelPlacement(0, 350)).toEqual({ textAnchor: 'start', dxPx: pad });
+    expect(xTickLabelPlacement(X_TICK_LABEL_HALF_PX - 1, 350)).toEqual({
+      textAnchor: 'start',
+      dxPx: pad,
+    });
+    expect(xTickLabelPlacement(X_TICK_LABEL_HALF_PX, 350)).toEqual({
+      textAnchor: 'middle',
+      dxPx: 0,
+    });
+    expect(xTickLabelPlacement(350 - X_TICK_LABEL_HALF_PX, 350)).toEqual({
+      textAnchor: 'middle',
+      dxPx: 0,
+    });
+    expect(xTickLabelPlacement(350, 350)).toEqual({ textAnchor: 'end', dxPx: -pad });
+    expect(xTickLabelPlacement(350 - X_TICK_LABEL_HALF_PX + 1, 350)).toEqual({
+      textAnchor: 'end',
+      dxPx: -pad,
+    });
   });
 });
 
@@ -659,7 +776,7 @@ describe('isSignificantXTick', () => {
     new Date(y, mo, d, h, mi).getTime();
 
   it('bolds date labels only while the grid is sub-day', () => {
-    const subDay = xTickStepMs(DAY, 800); // the 4 h step
+    const subDay = xTickStepMs(DAY, 800); // the 2.5 h step
     expect(subDay).toBeLessThan(DAY);
     expect(isSignificantXTick(at(2026, 10, 12), subDay)).toBe(true); // midnight → date
     expect(isSignificantXTick(at(2026, 10, 12, 4), subDay)).toBe(false);
@@ -676,7 +793,7 @@ describe('isSignificantXTick', () => {
   });
 
   it('bolds nothing once the grid skips days', () => {
-    const skipped = xTickStepMs(30 * DAY, 800); // the 4 d step
+    const skipped = xTickStepMs(30 * DAY, 800); // the 3 d step
     expect(skipped).toBeGreaterThan(DAY);
     expect(isSignificantXTick(at(2026, 11, 1), skipped)).toBe(false);
     expect(isSignificantXTick(at(2026, 11, 12), skipped)).toBe(false);
@@ -694,11 +811,14 @@ describe('buildBsocSpec (renderer-neutral scene, requirements 2b)', () => {
     sessions: SessionSummary[],
     visible: TimeWindow = BOUNDS,
     evPoints: Array<[number, number]> = [[T0 + HOUR, 54]],
-    shown: SeriesVisibility = { ev: true, home: true }
+    shown: SeriesVisibility = { ev: true, home: true },
+    // Loaded bounds default to the visible window (in the app they are the
+    // padded preload around it); the tick pipeline bakes over the bounds.
+    bounds: TimeWindow = visible
   ): BsocSpec => {
     const base = data(sessions);
     return buildBsocSpec(
-      { ...base, ev: { ...base.ev, points: evPoints } },
+      { ...base, ev: { ...base.ev, points: evPoints }, bounds },
       visible,
       DOMAIN,
       NOW,
@@ -724,10 +844,22 @@ describe('buildBsocSpec (renderer-neutral scene, requirements 2b)', () => {
 
   it('carries x ticks at the xTicksMs positions with preformatted labels', () => {
     const s = spec([]);
-    expect(s.xTicks.map((t) => t.ts)).toEqual(xTicksMs(BOUNDS, WIDTH));
+    expect(s.xTicks.map((t) => t.ts)).toEqual(
+      xTicksMs(BOUNDS, xTickStepMs(spanOf(BOUNDS), WIDTH))
+    );
     // Labels are baked at build time, exactly as formatXTick would render them
     // (formatXTick's own rules are pinned in its block above).
     expect(s.xTicks.every((t) => t.label === formatXTick(t.ts))).toBe(true);
+  });
+
+  it('bakes tick positions across the loaded bounds, not just the visible window', () => {
+    const visible: TimeWindow = { from: T0 + DAY, to: T0 + 2 * DAY };
+    const bounds: TimeWindow = { from: T0, to: T0 + 3 * DAY };
+    const s = spec([], visible, undefined, undefined, bounds);
+    const step = xTickStepMs(spanOf(visible), WIDTH);
+    expect(s.xTicks.map((t) => t.ts)).toEqual(xTicksMs(bounds, step));
+    expect(s.xTicks.some((t) => t.ts < visible.from)).toBe(true);
+    expect(s.xTicks.some((t) => t.ts > visible.to)).toBe(true);
   });
 
   it('flags significant period-boundary x ticks for bolding', () => {
@@ -735,10 +867,13 @@ describe('buildBsocSpec (renderer-neutral scene, requirements 2b)', () => {
       new Date(y, mo, d, h).getTime();
 
     // Sub-day grid (1.5 d on 800 px → the 4 h step): every date label
-    // bolds (here the Oct-13 midnight), round-time labels never do.
+    // bolds (here both window-edge midnights), round-time labels never do.
     // (Months are 0-based: 9 = October.)
     const subDay = spec([], { from: at(2026, 9, 12, 0), to: at(2026, 9, 13, 12) });
-    expect(subDay.xTicks.filter((t) => t.bold).map((t) => t.label)).toEqual(['Oct-13']);
+    expect(subDay.xTicks.filter((t) => t.bold).map((t) => t.label)).toEqual([
+      'Oct-12',
+      'Oct-13',
+    ]);
     expect(subDay.xTicks.filter((t) => !t.bold).every((t) => /am|pm/.test(t.label))).toBe(true);
 
     // 1-day grid (8 d on 800 px): all labels are dates; only the month start bolds.
@@ -746,7 +881,7 @@ describe('buildBsocSpec (renderer-neutral scene, requirements 2b)', () => {
     expect(dayStep.xTicks.filter((t) => t.bold).map((t) => t.label)).toEqual(['Oct-01']);
     expect(dayStep.xTicks.find((t) => t.label === 'Sep-25')?.bold).toBe(false);
 
-    // Skipped days (30 d on 800 px → the 4 d step): nothing bolds, even
+    // Skipped days (30 d on 800 px → the 3 d step): nothing bolds, even
     // though the window crosses a month boundary.
     const skipped = spec([], { from: at(2026, 8, 25), to: at(2026, 9, 25) });
     expect(skipped.xTicks.some((t) => t.bold)).toBe(false);

@@ -13,8 +13,14 @@ import { scaleLinear, scaleTime, type ScaleLinear, type ScaleTime } from 'd3-sca
 import { area, line } from 'd3-shape';
 import {
   AXIS_LABEL_COLOR,
+  AXIS_LABEL_FONT_PX,
+  AXIS_LABEL_MUTED_COLOR,
+  AXIS_LABEL_STRONG_COLOR,
   AXIS_TICK_LENGTH,
   formatXTick,
+  xTickLabelPlacement,
+  xTicksInWindow,
+  Y_TICK_LABEL_INSET_PX,
   type TimeWindow,
 } from './bsocChart';
 import {
@@ -82,6 +88,8 @@ export function createSysChart(
   /** Baked tick labels from the spec (renderer stays label-agnostic). */
   let xLabels = new Map<number, string>();
   let yLabels = new Map<number, string>();
+  /** Ts of the significant period-boundary ticks — bolder mark + label. */
+  let xBold = new Set<number>();
   /** Unit strings for the outermost y ticks — the second line under them. */
   let yUnits = new Map<number, string>();
   /** Null-free point copies for the readout dot lookup. */
@@ -168,6 +176,7 @@ export function createSysChart(
 
   const render = (spec: SysSpec, win: TimeWindow): void => {
     xLabels = new Map(spec.xTicks.map((t) => [t.ts, t.label]));
+    xBold = new Set(spec.xTicks.filter((t) => t.bold).map((t) => t.ts));
     yLabels = new Map(spec.yTicks.map((t) => [t.value, t.label]));
     yUnits = new Map<number, string>();
     for (const tick of spec.yTicks) {
@@ -186,8 +195,9 @@ export function createSysChart(
     const bottom = h - MARGIN.bottom;
     svg.attr('width', w).attr('height', h);
     // Corners: top just under the weather strip, bottom just above the axis.
-    labelAdded.attr('x', MARGIN.left + 6).attr('y', dataTop + 14);
-    labelUsed.attr('x', MARGIN.left + 6).attr('y', bottom - 6);
+    // Right-inset (anchored inward) so they clear the inside-left y labels.
+    labelAdded.attr('x', w - 6).attr('y', dataTop + 14).attr('text-anchor', 'end');
+    labelUsed.attr('x', w - 6).attr('y', bottom - 6).attr('text-anchor', 'end');
     x = scaleTime()
       .domain([win.from, win.to])
       .range([MARGIN.left, w - MARGIN.right]);
@@ -333,9 +343,14 @@ export function createSysChart(
       .attr('y2', (d) => (d === 0 ? top : top + WEATHER_STRIP_PX))
       .attr('stroke', AXIS_LABEL_COLOR);
 
-    const tickTs = spec.xTicks
-      .filter((t) => t.ts >= win.from && t.ts <= win.to)
-      .map((t) => t.ts);
+    // Baked tick positions span the loaded bounds (the render buffer); slice
+    // to the live window every draw so a pan within loaded data is labeled at
+    // once — the debounced spec rebuild only refreshes labels/step.
+    const tickTs = xTicksInWindow(
+      spec.xTicks.map((t) => t.ts),
+      win,
+      w
+    );
     xAxisG.attr('transform', `translate(0,${bottom})`).call(
       axisBottom(x)
         .tickValues(tickTs)
@@ -344,17 +359,41 @@ export function createSysChart(
     );
     xAxisG.select('.domain').remove();
     xAxisG.selectAll('.tick line').attr('stroke', AXIS_LABEL_COLOR);
-    xAxisG.selectAll('.tick text').attr('fill', AXIS_LABEL_COLOR);
+    // Significant period boundaries (date labels at sub-day zoom, month
+    // starts at the 1-day step): bolder tick mark + label in darker ink; the
+    // ordinary labels stay lighter so the boundary reads at a glance.
+    xAxisG
+      .selectAll<SVGLineElement, number>('.tick line')
+      .attr('stroke-width', (d) => (xBold.has(d) ? 2 : null));
+    xAxisG
+      .selectAll<SVGTextElement, number>('.tick text')
+      .attr('font-size', AXIS_LABEL_FONT_PX)
+      .attr('text-anchor', (d) => xTickLabelPlacement(x!(d), w).textAnchor)
+      .attr('x', (d) => xTickLabelPlacement(x!(d), w).dxPx)
+      .attr('font-weight', (d) => (xBold.has(d) ? 'bold' : null))
+      .attr('fill', (d) => (xBold.has(d) ? AXIS_LABEL_STRONG_COLOR : AXIS_LABEL_MUTED_COLOR));
 
+    // Y labels live inside the plot (the x axis is full-bleed — nothing may
+    // consume the left gutter): inward tick marks, labels just right of the
+    // axis. The outer label blocks shift off their tick — the bottom one up
+    // (clears the x tick row), the top one down (clears the weather strip).
     yAxisG.attr('transform', `translate(${MARGIN.left},0)`).call(
       axisLeft(y)
         .tickValues(spec.yTicks.map((t) => t.value))
-        .tickSize(AXIS_TICK_LENGTH)
+        .tickSize(-AXIS_TICK_LENGTH)
         .tickFormat((d) => yLabels.get(+d) ?? formatKwh(+d))
     );
     yAxisG.select('.domain').remove();
     yAxisG.selectAll('.tick line').attr('stroke', AXIS_LABEL_COLOR);
-    yAxisG.selectAll('.tick text').attr('fill', AXIS_LABEL_COLOR);
+    yAxisG
+      .selectAll<SVGTextElement, number>('.tick text')
+      .attr('fill', AXIS_LABEL_COLOR)
+      .attr('font-size', AXIS_LABEL_FONT_PX)
+      .attr('x', Y_TICK_LABEL_INSET_PX)
+      .attr('text-anchor', 'start')
+      .attr('dy', (_, i) =>
+        i === 0 ? '-1.65em' : i === spec.yTicks.length - 1 ? '1.02em' : '0.32em'
+      );
     // Second line for the outer ticks: `kWh` stacked under the value,
     // right-aligned with it (the tspan reuses the tick text's x; the axis
     // resets textContent on every call, so this never duplicates).

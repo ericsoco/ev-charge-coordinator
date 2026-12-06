@@ -64,10 +64,27 @@ export const SESSION_LINE_COLOR = '#9aa0a6';
 export const SESSION_TINT = 'rgba(151, 117, 250, 0.04)';
 /** Stronger same-hue tint for the charging spans nested inside a session band. */
 export const SESSION_TINT_INNER = 'rgba(151, 117, 250, 0.22)';
-/** Axis tick label color (medium-dark grey). Tweak here to restyle the ticks. */
+/** Axis tick label color (medium-dark grey). Y tick labels and tick marks. */
 export const AXIS_LABEL_COLOR = '#909090';
+/** X tick labels at significant period boundaries (bolded) — darker ink. */
+export const AXIS_LABEL_STRONG_COLOR = '#616161';
+/** All other x tick labels — lighter than AXIS_LABEL_COLOR for contrast. */
+export const AXIS_LABEL_MUTED_COLOR = '#a8a8a8';
+/** Axis tick label font size (px) — chart chrome is uniformly this size. */
+export const AXIS_LABEL_FONT_PX = 11;
 /** Axis tick length (px). */
 export const AXIS_TICK_LENGTH = 2.5;
+/**
+ * X inset for y tick labels — inside the plot (the x axis is full-bleed, so
+ * nothing may consume the left gutter or clip outside the svg).
+ */
+export const Y_TICK_LABEL_INSET_PX = 5.5;
+/**
+ * Half-width of the widest x tick label at AXIS_LABEL_FONT_PX (e.g.
+ * `12:15am` ≈ 42 px) — inside this distance from an svg edge the label flips
+ * to an inward anchor instead of centering on its tick.
+ */
+export const X_TICK_LABEL_HALF_PX = 24;
 /**
  * Floor on the spacing between x-axis ticks, ms (30 min). Tweak here to change
  * tick density: larger = fewer, more widely spaced ticks (ECharts may still
@@ -81,6 +98,15 @@ export const X_TICK_MIN_INTERVAL_MS = 30 * 60 * 1000;
  * here: larger = fewer, more widely spaced ticks.
  */
 export const X_TICK_MIN_GAP_PX = 80;
+/**
+ * Ceiling on the gap between adjacent x-axis ticks (px) — the step ladder's
+ * overshoot budget over X_TICK_MIN_GAP_PX: consecutive rungs sit ≤ 1.43×
+ * apart, so a pixel-bound step lands within 1.43 × 80 px ≈ this cap. That
+ * keeps 3+ ticks across a 350 px chart (350 / 115 ≈ 3) at every span; only
+ * the X_TICK_MIN_INTERVAL_MS time floor may space ticks wider (a span that
+ * narrow cannot carry more ticks anyway).
+ */
+export const X_TICK_MAX_GAP_PX = 115;
 
 export interface TimeWindow {
   from: number;
@@ -473,32 +499,64 @@ export function evGapLine(
   return { solid, dashed };
 }
 
-/** Keep x tick labels this far from the chart's left/right edges (px) so they
- * never clip the canvas; ticks closer than this are dropped.
+/**
+ * Keep x ticks this far from the chart's left/right edges (px) so their tick
+ * marks are not glued to the svg border (labels themselves cannot clip — edge
+ * labels anchor inward, see xTickLabelPlacement). Applied at render time
+ * (xTicksInWindow), against the live window.
  */
-export const X_TICK_EDGE_MARGIN_PX = 30;
+export const X_TICK_EDGE_MARGIN_PX = 6;
 
 /**
  * The tick steps the x axis snaps to — rounded up to the next rung so the
  * rendered spacing always clears both floors. Every rung is a whole number of
- * days or a whole fraction of one, so the grid lands on round local times.
+ * days or a rational fraction of one (45 min = 1/32 day, 2.5 d = 5/2 day), so
+ * the grid lands on round local times. Consecutive rungs sit ≤ 1.43× apart —
+ * intermediate rungs keep the gap between X_TICK_MIN_GAP_PX and
+ * X_TICK_MAX_GAP_PX on narrow viewports instead of doubling it.
  */
 const TICK_STEP_LADDER_MS = [
   30 * 60 * 1000,
+  40 * 60 * 1000,
+  45 * 60 * 1000,
   60 * 60 * 1000,
+  75 * 60 * 1000,
+  90 * 60 * 1000,
   2 * 60 * 60 * 1000,
+  2.5 * 60 * 60 * 1000,
+  3 * 60 * 60 * 1000,
   4 * 60 * 60 * 1000,
+  5 * 60 * 60 * 1000,
   6 * 60 * 60 * 1000,
+  8 * 60 * 60 * 1000,
+  10 * 60 * 60 * 1000,
   12 * 60 * 60 * 1000,
+  15 * 60 * 60 * 1000,
+  18 * 60 * 60 * 1000,
   24 * 60 * 60 * 1000,
+  30 * 60 * 60 * 1000,
+  36 * 60 * 60 * 1000,
   2 * 24 * 60 * 60 * 1000,
+  2.5 * 24 * 60 * 60 * 1000,
+  3 * 24 * 60 * 60 * 1000,
   4 * 24 * 60 * 60 * 1000,
+  5 * 24 * 60 * 60 * 1000,
   7 * 24 * 60 * 60 * 1000,
-  16 * 24 * 60 * 60 * 1000,
+  10 * 24 * 60 * 60 * 1000,
+  14 * 24 * 60 * 60 * 1000,
+  20 * 24 * 60 * 60 * 1000,
+  25 * 24 * 60 * 60 * 1000,
   30 * 24 * 60 * 60 * 1000,
+  36 * 24 * 60 * 60 * 1000,
+  45 * 24 * 60 * 60 * 1000,
   60 * 24 * 60 * 60 * 1000,
+  72 * 24 * 60 * 60 * 1000,
   90 * 24 * 60 * 60 * 1000,
+  120 * 24 * 60 * 60 * 1000,
+  150 * 24 * 60 * 60 * 1000,
   180 * 24 * 60 * 60 * 1000,
+  225 * 24 * 60 * 60 * 1000,
+  270 * 24 * 60 * 60 * 1000,
   365 * 24 * 60 * 60 * 1000,
 ];
 
@@ -506,7 +564,9 @@ const TICK_STEP_LADDER_MS = [
  * The x tick step for a `spanMs`-wide view on a `widthPx`-wide chart: the
  * smallest step whose pixel spacing clears X_TICK_MIN_GAP_PX, never below
  * X_TICK_MIN_INTERVAL_MS (a non-positive `widthPx` falls back to the time
- * floor alone).
+ * floor alone). The step derives from the VISIBLE span only — tick positions
+ * cover the wider coverage window and are sliced to the live window at render
+ * time — so spacing never changes while panning.
  */
 export function xTickStepMs(spanMs: number, widthPx: number): number {
   const pixelFloorMs = widthPx > 0 ? (spanMs * X_TICK_MIN_GAP_PX) / widthPx : 0;
@@ -520,38 +580,71 @@ export function xTickStepMs(spanMs: number, widthPx: number): number {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * The x ticks for a `visible` window on a `widthPx`-wide chart: a calendar
- * grid at xTickStepMs spacing — day steps land on local midnights (a global
- * day-index grid), sub-day steps on midnight-anchored round local times —
- * excluding ticks within X_TICK_EDGE_MARGIN_PX of either edge. Rendered via
- * ECharts' `axisTick/axisLabel.customValues`: exact positions, none of the
- * nice-tick level interleave that crowds labels in pixels.
+ * The x tick POSITIONS across `coverage` at `stepMs`, unfiltered — the render
+ * buffer (the loaded bounds / preload runway the data series cover) that the
+ * views slice to the live window at draw time via `xTicksInWindow`. A calendar
+ * grid: day steps land on local midnights (a global day-index grid), sub-day
+ * steps on midnight-anchored round local times. Each local day takes its share
+ * of one uniform axis anchored at the local-epoch midnights, so the grid never
+ * slides while panning and any whole fraction of a day spaces uniformly (on a
+ * DST boundary the local roundness wins and a cross-day gap can drift an hour
+ * off `stepMs`).
  */
-export function xTicksMs(visible: TimeWindow, widthPx: number): number[] {
-  const step = xTickStepMs(spanOf(visible), widthPx);
-  const marginMs = widthPx > 0 ? (spanOf(visible) * X_TICK_EDGE_MARGIN_PX) / widthPx : 0;
-  const lo = visible.from + marginMs;
-  const hi = visible.to - marginMs;
-  const stepDays = step % DAY_MS === 0 ? step / DAY_MS : 0;
+export function xTicksMs(coverage: TimeWindow, stepMs: number): number[] {
   const out: number[] = [];
-  const push = (t: number): void => {
-    if (t >= lo && t <= hi) out.push(t);
-  };
-  const day = new Date(visible.from);
+  if (!(stepMs > 0) || coverage.to < coverage.from) return out;
+  const day = new Date(coverage.from);
   day.setHours(0, 0, 0, 0);
-  while (day.getTime() <= visible.to) {
-    const next = new Date(day);
-    next.setDate(next.getDate() + 1);
-    if (stepDays > 0) {
-      // Whole-day rungs: a global day-index grid keeps ticks put while panning.
-      const dayIndex = Math.round(Date.UTC(day.getFullYear(), day.getMonth(), day.getDate()) / DAY_MS);
-      if (dayIndex % stepDays === 0) push(day.getTime());
-    } else {
-      for (let t = day.getTime(); t < next.getTime(); t += step) push(t);
+  for (; day.getTime() <= coverage.to; day.setDate(day.getDate() + 1)) {
+    const dayIndex = Math.round(
+      Date.UTC(day.getFullYear(), day.getMonth(), day.getDate()) / DAY_MS
+    );
+    // The day's slot on the global grid axis (local-epoch ms), re-mapped to
+    // real time through that day's midnight so DST never moves the wall clock.
+    const axisStart = dayIndex * DAY_MS;
+    for (let v = Math.ceil(axisStart / stepMs) * stepMs; v < axisStart + DAY_MS; v += stepMs) {
+      const t = day.getTime() + (v - axisStart);
+      if (t < coverage.from || t > coverage.to) continue;
+      if (out.length > 0 && t <= out[out.length - 1]) continue; // DST-day overlap
+      out.push(t);
     }
-    day.setDate(day.getDate() + 1);
   }
   return out;
+}
+
+/**
+ * The baked tick positions that render for the LIVE window: inside it, minus
+ * X_TICK_EDGE_MARGIN_PX at either edge (derived from the live span/width so
+ * labels never clip as the window moves). Views call this every draw — a pan
+ * within the baked coverage is labeled at once, without a spec rebuild.
+ */
+export function xTicksInWindow(
+  ticks: readonly number[],
+  win: TimeWindow,
+  widthPx: number
+): number[] {
+  const marginMs = widthPx > 0 ? (spanOf(win) * X_TICK_EDGE_MARGIN_PX) / widthPx : 0;
+  return ticks.filter((t) => t >= win.from + marginMs && t <= win.to - marginMs);
+}
+
+export interface XTickLabelPlacement {
+  textAnchor: 'start' | 'middle' | 'end';
+  /** x offset from the tick (px) — keeps an anchored label off the tick mark. */
+  dxPx: number;
+}
+
+/**
+ * Label placement for an x tick at `xPx` on a `widthPx`-wide chart: within
+ * X_TICK_LABEL_HALF_PX of an svg edge the label hugs its tick inward ('start'
+ * at the left, 'end' at the right) so it can never clip; interior labels
+ * center on the tick.
+ */
+export function xTickLabelPlacement(xPx: number, widthPx: number): XTickLabelPlacement {
+  if (xPx < X_TICK_LABEL_HALF_PX) return { textAnchor: 'start', dxPx: AXIS_TICK_LENGTH + 0.5 };
+  if (xPx > widthPx - X_TICK_LABEL_HALF_PX) {
+    return { textAnchor: 'end', dxPx: -(AXIS_TICK_LENGTH + 0.5) };
+  }
+  return { textAnchor: 'middle', dxPx: 0 };
 }
 
 /**
@@ -637,7 +730,9 @@ export function buildBsocSpec(
   const tickStep = xTickStepMs(spanOf(visible), widthPx);
   return {
     window: { visible, domain },
-    xTicks: xTicksMs(visible, widthPx).map((ts) => ({
+    // Positions cover the loaded bounds (the render buffer the series cover)
+    // at the VISIBLE span's step; the views slice to the live window each draw.
+    xTicks: xTicksMs(data.bounds, tickStep).map((ts) => ({
       ts,
       label: formatXTick(ts),
       bold: isSignificantXTick(ts, tickStep),
