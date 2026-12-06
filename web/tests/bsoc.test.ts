@@ -29,6 +29,8 @@ import {
   sessionEdgesVisible,
   sessionsInWindow,
   spanOf,
+  TOUCH_PAN_RATE,
+  touchPanMsFor,
   touchReadout,
   X_TICK_EDGE_MARGIN_PX,
   X_TICK_MIN_GAP_PX,
@@ -196,6 +198,22 @@ describe('zoomFactorFor / panMsFor', () => {
   it('converts pixel deltas proportionally to the visible span', () => {
     expect(panMsFor(100, 1000, 10 * HOUR)).toBe(HOUR);
     expect(panMsFor(100, 0, 10 * HOUR)).toBe(0);
+  });
+});
+
+describe('touchPanMsFor (grab-the-chart pan)', () => {
+  it('drags the window opposite the finger: drag left = forward, right = backward', () => {
+    expect(touchPanMsFor(-30, 600, DAY)).toBeGreaterThan(0);
+    expect(touchPanMsFor(30, 600, DAY)).toBeLessThan(0);
+    // Exact opposite of the mouse drag-scrub mapping (panMsFor keeps its sign).
+    expect(touchPanMsFor(-30, 600, DAY)).toBeCloseTo(-panMsFor(-30, 600, DAY) * TOUCH_PAN_RATE, 10);
+    expect(touchPanMsFor(30, 600, DAY)).toBeCloseTo(-panMsFor(30, 600, DAY) * TOUCH_PAN_RATE, 10);
+  });
+
+  it('pans at TOUCH_PAN_RATE× the finger travel (faster than the touch)', () => {
+    expect(touchPanMsFor(-60, 600, DAY)).toBeCloseTo((TOUCH_PAN_RATE * 60 * DAY) / 600, 10);
+    expect(touchPanMsFor(0, 600, DAY)).toBeCloseTo(0, 10);
+    expect(touchPanMsFor(-30, 0, DAY)).toBeCloseTo(0, 10); // unusable width → no pan
   });
 });
 
