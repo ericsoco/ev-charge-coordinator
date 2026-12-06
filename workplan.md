@@ -2876,6 +2876,39 @@ comments corrected).
   239/239, svelte-check 0/0 (this also clears the 3 weatherIcons
   failures that were failing against the user's ramp WIP).
 
+### 2026-12-05 (4) — Sys legend: responsive two-column split (branch `feat/web-sys-legend-columns`)
+
+TODO item 8 — break the system-chart legend into two adjacent columns when the
+viewport accommodates them. CSS-only switch over one shared DOM (markup
+untouched): at `min-width: 768px` `.sys-readout` grows a five-track grid
+(label|value pairs flanking an empty 8px gutter track = 40px between
+columns), rows before `.sys-legend-sep` span the left pair (`1 / 3`) and rows
+after it the right (`4 / 6`, sibling selector), the hairline is `display: none`
+(the split replaces it), and `grid-auto-flow: row dense` top-aligns the columns
+despite the groups' 3/4 row split (sparse flow staggers the right column down —
+verified in Chrome). Below 768px the stacked layout is exactly as shipped.
+
+- **Breakpoint measured, not eyeballed** (throwaway headless-Chrome layout
+  probe `/tmp/legend-measure`, not landed — step-4 harness precedent).
+  Two-column legend natural width: **650px** at today's values, 687px with
+  `1234.56 kWh` values, 705px at a `12345.67 kWh` stress ceiling; the
+  narrowest wide-mode `.panel` content box is **712px** (the 840px nav-rail
+  margin dips content width; every viewport ≥ 768px has ≥ 712px). Column
+  alignment, top alignment, and zero overflow verified across 360–1200px.
+  Correction to the task premise: `.panel` is **not** max-width 640px (only
+  `Now`/`.token-gate` are) — the legend is full container width.
+- **Tests** `then.test.ts` +1 (stacked-structure pin kept unchanged):
+  DOM-selector contract (`.sys-legend-sep ~ .readout-item` resolves to exactly
+  the four out-of-system rows) + the wide-mode CSS contract pinned on the
+  component source — jsdom runs no media queries, so the switch is asserted
+  textually (`Then.svelte?raw`; `import.meta.url` is not a `file:` URL under
+  the jsdom/vmThreads runner, which ruled out the fs-read approach).
+  Mutation-checked: dropping `row dense` fails the test.
+- **Gate:** `npm run check` green — root **1204 passed / 2 skipped**, web
+  **240/240** (+1), svelte-check 0/0. Scope guard honored: only the
+  `.sys-readout` legend styles + its tests touched (chart interaction, x-tick
+  pipeline, MARGIN/gutter owned by sibling tasks).
+
 ## Queued plan — self-hosted ntfy (2026-11-01; NOT started)
 
 Purpose: (1) kill the "anyone who learns the topic name can publish/read it"
