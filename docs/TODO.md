@@ -3,7 +3,7 @@ AFTER ZOOX -- CONTINUE TASK:
 "let's jump ahead to step 7. We'll come back later to pick up steps 5.5 and 6. I'm starting you directly in Act mode, go ahead and do the work locally n a branch but tell me both the complete plan and output when you're done."
 ****
 
-FEATURES
+# FEATURES
 [X] Trigger charging math + session on vehicle plugged in (at home) event. Does Tesla provide a way to push this event?
     [X] Need to (re?) design application as a long-running process
     [-] Maybe better to start with a GUI to manually trigger when plugged in?
@@ -30,7 +30,7 @@ FEATURES
             https://codefronts.com/motion/css-number-counter-animations/svg-stroke-dash-progress-ring-counter/
             but slow down counter tick animation, since numbers will change infrequently
 
-CHART/APP REFINEMENTS
+# CHART/APP REFINEMENTS
 [X] Consider dropping echarts in favor of d3?
     Smaller bundle size, more control, less API + bundle bloat?
 [X] display window should extend beyond screen edges (prob one full viewport to left and right? or even more, maybe all loaded content?) for better visual continuity; currently e.g. the EV BSOC path is truncated at screen edges when the next measured point is at all off-screen.
@@ -65,36 +65,61 @@ CHART/APP REFINEMENTS
         * energy discharged from battery
         * energy exported to grid
         * energy used by home
-
 [X] For bsocChart x-axis ticks, bold the ticks and tick labels that indicate the start/end of a significant period of time.
-- When zoomed in to the point where tick labels display hour of day and sometimes date, bold the labels that display dates.
-- When zoomed out where tick labels display only date, bold the labels that display the first day of the month.
-- When zoomed out where tick labels skip some days and the first day of the month is not necessarily visible, don't bold any labels.
-
+    - When zoomed in to the point where tick labels display hour of day and sometimes date, bold the labels that display dates.
+    - When zoomed out where tick labels display only date, bold the labels that display the first day of the month.
+    - When zoomed out where tick labels skip some days and the first day of the month is not necessarily visible, don't bold any labels.
 [X] Make changes to the weather/irradiance bar:
-- Draw a line along the top and bottom of the bar of the same color used for axis tick labels
-- Reduce alpha of irradiance background rects to 40%
-- Ensure icon fill colors are chosen to provide sufficient contrast even after the alpha change
-- Fix: No weather/irradiance values appear for the most recent ~12h, even after pan/zoom
+    - Draw a line along the top and bottom of the bar of the same color used for axis tick labels
+    - Reduce alpha of irradiance background rects to 40%
+    - Ensure icon fill colors are chosen to provide sufficient contrast even after the alpha change
+    - Fix: No weather/irradiance values appear for the most recent ~12h, even after pan/zoom
+[X] Is there value in shading bands for session spans (as opposed to charging spans, where energy is actually transferred)?
+    Need to take a step back and think about the value of sessions generally, as defined by plugin-to-unplug...
+    E.g. see sessionsSelector.ts::103 -- `// No spans + real session energy means events said nothing — make no claim.`
+    --> addressed by lowering opacity significantly for session bands. Still useful to see plug/unplug spans,
+    just want to minimize visual noise.
 
+[ ] List of small tasks for you. Please parallelize / batch among sub-agents as you see fit.
+    Be sure to avoid merge conflicts + provide instructions for landing to minimize conflicts.
+    1. For both bsoc and system charts:
+        a. Leave the vertical rule + intersection points visible after touch/click is removed, 
+        until the next interaction (inside or outside the chart).
+        b. When charts are synced, render the rule + points in both charts when interacting in one.
+    2. Touch-drag to pan is backwards -- should feel (skeuomorphically) like touching a physical printed chart
+        and sliding sideways -- dragging to the left should move the chart window forward through time,
+        and vice-versa for dragging to the right to move the chart window backwards through time.
+        While dragging, the rule + intersection points should move more slowly than the chart drag-pan;
+        i.e., the chart should pan faster than the touch drag, so while the rule stays fixed to the touch
+        x-position, the chart is gliding under the touch faster and so the rule is scrubbing along the chart.
+    3. Add some slight inertia to horizontal pan via touches. Make the amount of inertia easily tunable
+        via a single const (in code).
+    4. Tick labels are not obeying the same viewport buffer logic as the chart data series -- as I pan
+        and zoom, they don't refresh quickly enough, leaving empty space at chart edges.
+    5. Bolding on more important / boundary tick labels:
+        a. Appears to only have been applied to bsoc chart -- it should be applied the same on system chart also
+        b. `font-weight: bold` is insufficient. Make the boundary labels a bit darker, and the other labels a bit lighter.
+    6. Max tick spacing on small viewports (e.g. mobile in portrait mode) is too wide; only two ticks appear sometimes.
+        Reduce the max spacing, but keep min spacing as-is.
+    7. Chart gutters (to the viewport bounds) are too wide. They should be full-width up to the container edge
+        (up to the main.panel.svelte 16px padding). The <svg> container is full-width, but the <g> containers within
+        are not positioned right up against the container edges, resulting in wasted whitespace along the left/right
+        edges of the charts.
+    8. Responsive system chart legend layout: When the viewport is wide enough to accommodate it, break the
+        system chart legend into two adjacent columns with content before the separator on the left, and
+        content after the separator on the right (and remove the separator).
+
+## Then page container
 [ ] gesture detection for swipe between pages is too forgiving -- a slow/small sideways
     tap-drag (to scroll) is interpreted as a swipe, causing unintentional navigation
-[ ] for both charts: leave the vertical rule + intersection points visible after touch/click is removed
 [ ] when rotating small viewport to landscape, move the navbar to the left side
+[ ] Need to design Then page container, to make information hierarchy clearer
+[ ] can't scroll entire page when over chart, and charts take up a lot of real estate
+
+## Charts
 [ ] take a careful look at the chart, some charging sessions appear strange.
     e.g. Nov 23-27: marked as a session, but no actual charging during the time (darker band).
         however, the BSoC increases during this time...what happened here?
-[ ] Is there value in shading bands for session spans (as opposed to charging spans, where energy is actually transferred)?
-    Need to take a step back and think about the value of sessions generally, as defined by plugin-to-unplug...
-    E.g. see sessionsSelector.ts::103 -- `// No spans + real session energy means events said nothing — make no claim.`
-[ ] add inertia to horizontal pan on mobile
-[ ] Panning is backwards from what I expected (after d3 migration) -- but is this actually better?
-    -- check this on desktop also before changing
-[ ] Tick spacing (x-axis) still not ideal
-    -- check this on desktop also before changing
-[ ] system chart container is off on ipad emulator --
-    (fixed?) x-axis + legend is below scrollable area on ipad chrome devtools emulator -- i can't see it?
-    sometimes the content overflows the viewport on the right edge (also ipad emu?)
 [ ] After the above/below centerline refinement above, we can probably simplify the legend
     to show only a single lineitem for grid export/import, and a single lineitem for battery dis/charge.
     Give a bit more thought after playing with the new impl.
@@ -104,10 +129,10 @@ CHART/APP REFINEMENTS
     [ ] maybe it's ok if y-axis domain changes, as long as it animates? the jump is what's awkward.
 [ ] Should y-axis be in kW or kWh? FranklinWH uses kW, evcc uses kWh.
     It seems the data are measured in kWh, so could use kW but would require conversion?
-[ ] Need to design Then page container, to make information hierarchy clearer
-[ ] can't scroll entire page when over chart, and charts take up a lot of real estate
 [ ] when scrolling while zoomed out, the weather icons flicker over the irradiance backgrounds
     --> should just not display icons when they don't fit in their irradiance rects
+
+## Session selector
 [ ] Session selector refinements
     [ ] Add amount charged (% BSoC? kWh? both are shown beneath selector)
     [ ] Omit short sessions?
