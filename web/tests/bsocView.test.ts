@@ -396,6 +396,79 @@ describe('d3 chart view (ChartHandle)', () => {
     el.remove();
   });
 
+  it('glides with inertia after a flick and stops at the next interaction', () => {
+    const el = mount();
+    const sink = vi.fn();
+    const view = createChart(el, sink);
+    const visible: TimeWindow = { from: T0 + 6 * HOUR, to: T0 + 18 * HOUR };
+    view.setSpec(buildBsocSpec(data([]), visible, BOUNDS, NOW, WIDTH));
+    vi.useFakeTimers({
+      toFake: ['performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'Date'],
+    });
+    try {
+      // Two moves 16 ms apart, 16 px left each → a real flick velocity.
+      el.dispatchEvent(touch('touchstart', [{ clientX: 300, clientY: 100 }]));
+      vi.advanceTimersByTime(16);
+      el.dispatchEvent(touch('touchmove', [{ clientX: 284, clientY: 100 }]));
+      vi.advanceTimersByTime(16);
+      el.dispatchEvent(touch('touchmove', [{ clientX: 268, clientY: 100 }]));
+      el.dispatchEvent(touch('touchend', []));
+      sink.mockClear();
+      // The window keeps gliding FORWARD (flick left) after the lift…
+      vi.advanceTimersByTime(20);
+      expect(sink).toHaveBeenCalled();
+      expect((sink.mock.calls[0]![0] as TimeWindow).from).toBeGreaterThan(visible.from);
+      // …decays across frames, and comes to rest on its own.
+      vi.advanceTimersByTime(2000);
+      const atRest = sink.mock.calls.length;
+      vi.advanceTimersByTime(200);
+      expect(sink.mock.calls.length).toBe(atRest);
+      // The next press stops the glide at once.
+      el.dispatchEvent(touch('touchstart', [{ clientX: 300, clientY: 100 }]));
+      el.dispatchEvent(touch('touchmove', [{ clientX: 268, clientY: 100 }]));
+      el.dispatchEvent(touch('touchend', []));
+      el.dispatchEvent(
+        new MouseEvent('mousedown', { clientX: 300, button: 0, buttons: 1, bubbles: true })
+      );
+      sink.mockClear();
+      vi.advanceTimersByTime(500);
+      expect(sink).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      view.dispose();
+      el.remove();
+    }
+  });
+
+  it('skips the inertia glide under prefers-reduced-motion', () => {
+    const el = mount();
+    const sink = vi.fn();
+    const view = createChart(el, sink);
+    view.setSpec(buildBsocSpec(data([]), BOUNDS, BOUNDS, NOW, WIDTH));
+    vi.useFakeTimers({
+      toFake: ['performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'Date'],
+    });
+    const matchMedia = vi
+      .spyOn(window, 'matchMedia')
+      .mockReturnValue({ matches: true } as MediaQueryList);
+    try {
+      el.dispatchEvent(touch('touchstart', [{ clientX: 300, clientY: 100 }]));
+      vi.advanceTimersByTime(16);
+      el.dispatchEvent(touch('touchmove', [{ clientX: 284, clientY: 100 }]));
+      vi.advanceTimersByTime(16);
+      el.dispatchEvent(touch('touchmove', [{ clientX: 268, clientY: 100 }]));
+      el.dispatchEvent(touch('touchend', []));
+      sink.mockClear();
+      vi.advanceTimersByTime(500);
+      expect(sink).not.toHaveBeenCalled(); // no glide at all
+    } finally {
+      matchMedia.mockRestore();
+      vi.useRealTimers();
+      view.dispose();
+      el.remove();
+    }
+  });
+
   it('keeps the cursor rule after a single-finger touch lift', () => {
     const el = mount();
     const view = createChart(el, () => {});

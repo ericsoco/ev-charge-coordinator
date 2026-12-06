@@ -12,10 +12,12 @@
  */
 import { pointers } from 'd3-selection';
 import {
+  inertiaStep,
   panBy,
   panMsFor,
   sampleAtOrBefore,
   spanOf,
+  TOUCH_INERTIA_FRAME_MS,
   touchPanMsFor,
   touchReadout,
   zoomAt,
@@ -162,7 +164,46 @@ export function createChartViewCore<TSpec>(
     draw();
     sink(win);
   };
-  const onUserInput = (): void => cancelTransition();
+  // Touch-pan inertia: a single-finger flick keeps gliding after lift —
+  // per-frame velocity decay in pure math (bsocChart's inertiaStep), driven
+  // on the transition clock's rAF — until rest or the next interaction.
+  // Skipped entirely under prefers-reduced-motion.
+  let inertiaFrame: number | null = null;
+  /** Finger velocity in px per ≈60 Hz frame, EMA-smoothed from touch moves. */
+  let touchVelocityPx = 0;
+  let lastTouchT: number | null = null;
+  const stopInertia = (): void => {
+    if (inertiaFrame !== null) {
+      transitionClock.cancelFrame(inertiaFrame);
+      inertiaFrame = null;
+    }
+  };
+  const startInertia = (): void => {
+    stopInertia();
+    let v = touchVelocityPx;
+    // No glide under reduced motion, or when the very next frame would rest.
+    if (transitionClock.reducedMotion() || inertiaStep(v) === null) return;
+    const frame = (): void => {
+      inertiaFrame = null;
+      if (currentWindow === null || spec === null) return;
+      applyWin(
+        panBy(
+          currentWindow,
+          config.window(spec).domain,
+          touchPanMsFor(v, chartWidth(), spanOf(currentWindow))
+        )
+      );
+      const next = inertiaStep(v);
+      if (next === null) return;
+      v = next;
+      inertiaFrame = transitionClock.requestFrame(frame);
+    };
+    inertiaFrame = transitionClock.requestFrame(frame);
+  };
+  const onUserInput = (): void => {
+    cancelTransition();
+    stopInertia();
+  };
   el.addEventListener('wheel', onUserInput, { passive: true, capture: true });
   el.addEventListener('pointerdown', onUserInput, { passive: true, capture: true });
   el.addEventListener('touchstart', onUserInput, { passive: true, capture: true });
@@ -339,6 +380,11 @@ export function createChartViewCore<TSpec>(
   let pinchDist: number | null = null;
   let lastTouchX: number | null = null;
   const handleTouch = (kind: 'start' | 'move' | 'end', event: TouchEvent): void => {
+    if (kind === 'start') {
+      stopInertia(); // a new touch is the next interaction
+      touchVelocityPx = 0;
+      lastTouchT = null;
+    }
     const next = touchReadout(touchPhase, kind, event.touches.length);
     touchPhase = next.phase;
     // Re-anchor the pinch baseline whenever the touch set changes (any
@@ -362,10 +408,13 @@ export function createChartViewCore<TSpec>(
     if (next.action === 'freeze') return; // still down: rule stays put
     if (next.action === 'keep') {
       lastTouchX = null;
+      lastTouchT = null;
+      startInertia(); // a flick glides to rest; a careful lift goes nowhere
       return; // single-finger lift: rule + readout persist at their anchor
     }
     if (next.action === 'reset') {
       lastTouchX = null;
+      lastTouchT = null;
       pointerSink(null);
       return; // multi-finger lift: readout resets, the rule stays
     }
@@ -374,6 +423,12 @@ export function createChartViewCore<TSpec>(
     const px = pointers(event, el)[0][0];
     if (kind === 'move' && lastTouchX !== null && currentWindow !== null && spec !== null) {
       const dx = px - lastTouchX;
+      const t = transitionClock.now();
+      if (lastTouchT !== null && t > lastTouchT) {
+        // EMA over the instantaneous rate — one noisy sample must not fake a flick.
+        touchVelocityPx = (touchVelocityPx + (dx / (t - lastTouchT)) * TOUCH_INERTIA_FRAME_MS) / 2;
+      }
+      lastTouchT = t;
       if (dx !== 0) {
         applyWin(
           panBy(
@@ -489,6 +544,7 @@ export function createChartViewCore<TSpec>(
     },
     dispose() {
       cancelTransition();
+      stopInertia();
       mountedCharts.delete(el);
       doc.removeEventListener('mousedown', onDocumentPress, { capture: true });
       doc.removeEventListener('touchstart', onDocumentPress, { capture: true });

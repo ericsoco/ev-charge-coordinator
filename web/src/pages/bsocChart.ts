@@ -187,6 +187,34 @@ export function touchPanMsFor(deltaX: number, pxWidth: number, span: number): nu
 }
 
 /**
+ * The ≈60 Hz frame TOUCH_INERTIA_DECAY is calibrated to: touch velocities
+ * are tracked in px per frame of this duration (rAF delivers such frames).
+ */
+export const TOUCH_INERTIA_FRAME_MS = 1000 / 60;
+
+/**
+ * Touch-pan inertia: after a single-finger pan lifts, the window keeps
+ * gliding with slight inertia — each frame covers TOUCH_INERTIA_DECAY × the
+ * previous frame's distance — until it comes to rest or the next
+ * interaction. THE feel knob: 0.85 ≈ a short ~0.4 s coast from a flick,
+ * sweeping ~6.7× the last frame's pan; raise toward 0.95 for a long floaty
+ * glide, lower toward 0.7 for a nudge. Skipped under
+ * prefers-reduced-motion.
+ */
+export const TOUCH_INERTIA_DECAY = 0.85;
+/** Inertia rests once the decayed per-frame glide drops below this (px). */
+export const TOUCH_INERTIA_STOP_PX = 0.25;
+
+/**
+ * One inertia frame: decay `velocityPx` (finger px per TOUCH_INERTIA_FRAME_MS
+ * frame) to the next frame's velocity — null once the glide has come to rest.
+ */
+export function inertiaStep(velocityPx: number): number | null {
+  const next = velocityPx * TOUCH_INERTIA_DECAY;
+  return Math.abs(next) < TOUCH_INERTIA_STOP_PX ? null : next;
+}
+
+/**
  * Coverage-only refetch trigger: a visible edge is within the buffer of a
  * loaded edge (or past it) while more of the domain can still load. `domain`
  * edges are excluded — data can never load past them, so a view parked at an
