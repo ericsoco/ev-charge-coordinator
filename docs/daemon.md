@@ -70,7 +70,10 @@ suspends the agent, every poll freezes, and a car that wakes on plug-in
   live auto-start performs to check plug-in state at boot;
   `[daemon] <task> ran Nm late` warns when timers were suspended anyway; and
   `[ev-poll] charging …` lines track progress every rich read during a
-  charging session. All daemon log lines start with a local timestamp.
+  charging session. Forwarded proxy failures are one line each and start
+  with `[proxy] ERROR:` (network down, upstream timeout, flaky upstream —
+  full tracebacks are suppressed by design); grep `ERROR:` to find them.
+  All daemon log lines start with a local timestamp.
 
 ## Verify and operate
 
