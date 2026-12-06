@@ -2,9 +2,10 @@
  * Shared view core for the D3 time charts (BSoC + system monitor): the
  * interaction surface both charts expose identically — window transitions
  * (applyWindow/animateTo), the persistent cursor rule + intersection
- * markers, the preload spinner, mouse drag-scrub, two-pointer pinch, and
- * the handle plumbing. Each view keeps its own scene rendering (scales,
- * paths, axes) and supplies it through `ChartViewConfig` hooks.
+ * markers, the preload spinner, mouse drag-scrub, touch pan-vs-scrub
+ * gestures (with edge auto-pan), two-pointer pinch, and the handle
+ * plumbing. Each view keeps its own scene rendering (scales, paths, axes)
+ * and supplies it through `ChartViewConfig` hooks.
  *
  * SVG + HTML overlays, no `getBBox` (jsdom-testable). MARGIN lives here
  * and is imported by every view: stacked charts must share x-scale
@@ -96,6 +97,47 @@ export function inertiaStep(velocityPx: number): number | null {
   const next = velocityPx * TOUCH_INERTIA_DECAY;
   return Math.abs(next) < TOUCH_INERTIA_STOP_PX ? null : next;
 }
+
+/**
+ * Pan-vs-scrub knobs — how a single-finger touch picks between panning the
+ * window (immediate drag) and scrubbing the cursor rule (long-hold drag).
+ * The feel band is ~150–250 ms: a drag that starts before TOUCH_PAN_MAX_MS
+ * pans; holding still until TOUCH_SCRUB_HOLD_MS snaps into scrub.
+ */
+
+/**
+ * A first meaningful drag (past TOUCH_TAP_MAX_MOVE_PX) starting within this
+ * much of touchstart locks the gesture into PAN. Tweak: smaller = drags must
+ * start faster to pan (more become scrubs).
+ */
+export const TOUCH_PAN_MAX_MS = 150;
+/**
+ * Holding still this long snaps the gesture into SCRUB (rule pins under the
+ * finger + a light haptic tick), even before any movement — pair with
+ * TOUCH_PAN_MAX_MS inside the ~150–250 ms band. Tweak: larger = longer hold
+ * required before a drag scrubs.
+ */
+export const TOUCH_SCRUB_HOLD_MS = 200;
+/**
+ * Finger path length (px) below which a gesture is not a drag yet: small
+ * enough to still count as a tap on release, and small jitter does not lock
+ * pan mode.
+ */
+export const TOUCH_TAP_MAX_MOVE_PX = 10;
+/**
+ * Scrub auto-pan zone: while scrubbing, a touch within this fraction of the
+ * chart width of either edge pans the window under it (rule keeps scrubbing
+ * through the data) until the touch leaves the zone.
+ */
+export const SCRUB_EDGE_RATIO = 0.1;
+/**
+ * Scrub edge auto-pan speed: synthetic finger travel per second (px/s),
+ * fed through touchPanMsFor — so the window moves TOUCH_PAN_RATE× this.
+ * Tweak: larger = faster auto-scroll at the edges.
+ */
+export const SCRUB_EDGE_PAN_SPEED_PX_PER_S = 300;
+/** Light haptic tick on the snap into scrub mode (ms of navigator.vibrate). */
+export const SCRUB_HAPTIC_MS = 10;
 
 /** Unique clip-path ids across every view sharing this module. */
 let clipSeq = 0;
@@ -429,12 +471,102 @@ export function createChartViewCore<TSpec>(
     pointerSink(null); // readout falls back to the newest sample
   };
 
-  // Touch: single-finger grab-the-chart pan + pinned readout, two-finger
-  // pinch zoom anchored at the midpoint timestamp; `touchReadout` owns the
-  // readout's pin/freeze/reset state (mid-pinch freeze, reset on full lift).
+  // Touch: single-finger gestures split into PAN (an immediate drag — the
+  // window slides under the finger and a shown rule rides its data) and
+  // SCRUB (a long-hold drag — the rule + points follow the touch, with
+  // edge auto-pan); two-finger pinch zooms anchored at the midpoint
+  // timestamp. `touchReadout` owns the readout's pin/freeze/reset state
+  // (mid-pinch freeze, reset on full lift).
   let touchPhase: TouchPhase = { fingers: 0, multi: false };
   let pinchDist: number | null = null;
   let lastTouchX: number | null = null;
+  let lastTouchY: number | null = null;
+  /** Single-finger gesture mode; 'multi' once a second finger joins. */
+  let touchMode: 'idle' | 'pending' | 'pan' | 'scrub' | 'multi' = 'idle';
+  /** Finger path length this gesture (px) — tap vs drag discrimination. */
+  let gestureTravelPx = 0;
+  /** touchstart clock — pan/scrub decision input. */
+  let gestureStartT = 0;
+  /** Hold timer that snaps a stationary touch into scrub mode. */
+  let scrubHoldTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearScrubHold = (): void => {
+    if (scrubHoldTimer !== null) {
+      clearTimeout(scrubHoldTimer);
+      scrubHoldTimer = null;
+    }
+  };
+  /** Light tick so the user feels the snap into scrub mode. */
+  const hapticTick = (): void => {
+    if (typeof navigator.vibrate === 'function') navigator.vibrate(SCRUB_HAPTIC_MS);
+  };
+  /** Snap into scrub: rule + points pin under the finger + the haptic tick. */
+  const snapScrub = (px: number): void => {
+    clearScrubHold();
+    touchMode = 'scrub';
+    anchorRule(px);
+    pointerSink(tsAtX(px));
+    hapticTick();
+  };
+
+  // Scrub edge auto-pan: while the touch parks within SCRUB_EDGE_RATIO of
+  // a chart edge in scrub mode, pan the window under it at a constant speed
+  // so the rule keeps scrubbing through the data; the loop stops when the
+  // touch leaves the zone or the gesture ends.
+  let edgePanFrame: number | null = null;
+  let edgePanLastT: number | null = null;
+  const stopEdgePan = (): void => {
+    if (edgePanFrame !== null) {
+      transitionClock.cancelFrame(edgePanFrame);
+      edgePanFrame = null;
+    }
+    edgePanLastT = null;
+  };
+  const startEdgePan = (): void => {
+    if (edgePanFrame !== null) return;
+    edgePanLastT = null;
+    const frame = (): void => {
+      edgePanFrame = null;
+      if (touchMode !== 'scrub' || lastTouchX === null || currentWindow === null || spec === null) {
+        return;
+      }
+      const width = chartWidth();
+      const zone = width * SCRUB_EDGE_RATIO;
+      const px = lastTouchX;
+      if (px > zone && px < width - zone) return; // left the edge zone
+      const now = transitionClock.now();
+      const dt = edgePanLastT === null ? 0 : now - edgePanLastT;
+      edgePanLastT = now;
+      if (dt > 0) {
+        // Parked left → drag the chart left → window forward; right → backward.
+        const dir = px <= zone ? -1 : 1;
+        const dx = (dir * SCRUB_EDGE_PAN_SPEED_PX_PER_S * dt) / 1000;
+        applyWin(
+          panBy(
+            currentWindow,
+            config.window(spec).domain,
+            touchPanMsFor(dx, width, spanOf(currentWindow))
+          )
+        );
+        anchorRule(px); // rule rides the fixed touch x → scrubs through data
+      }
+      edgePanFrame = transitionClock.requestFrame(frame);
+    };
+    edgePanFrame = transitionClock.requestFrame(frame);
+  };
+  /**
+   * Run `pan` while keeping a shown rule on its data timestamp: a pan moves
+   * the whole scene (rule included) — only a scrub moves the rule across
+   * the scene. Captures the timestamp BEFORE the pan and re-emits it (same
+   * ts → the mirrored chart stays put).
+   */
+  const rideRuleWithPan = (pan: () => void): void => {
+    const ruleTs = currentPx !== null ? tsAtX(currentPx) : null;
+    pan();
+    if (ruleTs === null) return;
+    const rulePx = config.xAtTs(ruleTs);
+    if (rulePx !== null) anchorRule(rulePx);
+  };
   const handleTouch = (kind: 'start' | 'move' | 'end', event: TouchEvent): void => {
     if (kind === 'start') {
       stopInertia(); // a new touch is the next interaction
@@ -449,6 +581,13 @@ export function createChartViewCore<TSpec>(
     // also covers lifts and 3+-finger resumes).
     if (kind === 'start' || kind === 'end') pinchDist = null;
     if (kind !== 'end' && event.touches.length >= 2) {
+      // The single-finger pan/scrub gesture is over — the pinch owns the
+      // touch set now (no hold timer, no edge pan).
+      if (touchMode !== 'multi') {
+        clearScrubHold();
+        stopEdgePan();
+        touchMode = 'multi';
+      }
       const [a, b] = pointers(event, el);
       const dist = Math.hypot(b[0] - a[0], b[1] - a[1]);
       if (pinchDist !== null && pinchDist > 0 && dist > 0 && currentWindow !== null && spec !== null) {
@@ -459,45 +598,104 @@ export function createChartViewCore<TSpec>(
       }
       pinchDist = dist;
       lastTouchX = null;
+      lastTouchY = null;
       return; // two or more fingers down: readout frozen (touchReadout 'freeze')
     }
     if (next.action === 'freeze') return; // still down: rule stays put
     if (next.action === 'keep') {
+      // Single-finger lift: a tap repositions the rule + points at the
+      // touch; a pan flick glides to rest (a careful lift goes nowhere);
+      // a scrub leaves the rule pinned where the drag left it.
+      const tapPx = lastTouchX;
+      const mode = touchMode;
+      touchMode = 'idle';
+      clearScrubHold();
+      stopEdgePan();
       lastTouchX = null;
+      lastTouchY = null;
       lastTouchT = null;
-      startInertia(); // a flick glides to rest; a careful lift goes nowhere
-      return; // single-finger lift: rule + readout persist at their anchor
+      if (mode === 'pending' && tapPx !== null) {
+        anchorRule(tapPx);
+        pointerSink(tsAtX(tapPx));
+      } else if (mode === 'pan') {
+        startInertia();
+      }
+      return; // rule + readout persist at their anchor
     }
     if (next.action === 'reset') {
+      touchMode = 'idle';
+      clearScrubHold();
+      stopEdgePan();
       lastTouchX = null;
+      lastTouchY = null;
       lastTouchT = null;
       pointerSink(null);
       return; // multi-finger lift: readout resets, the rule stays
     }
-    // 'pin': single finger — slide the printed chart under the touch and pin
-    // the rule + readout at the touch x.
-    const px = pointers(event, el)[0][0];
-    if (kind === 'move' && lastTouchX !== null && currentWindow !== null && spec !== null) {
-      const dx = px - lastTouchX;
+    // 'pin': a single finger is down (start or move).
+    const [px, py] = pointers(event, el)[0];
+    if (kind === 'start') {
+      // Pre-mode: the rule/readout stay untouched until the gesture proves
+      // itself — a release before either decision is a tap (anchored then).
+      touchMode = 'pending';
+      gestureTravelPx = 0;
+      gestureStartT = transitionClock.now();
+      lastTouchX = px;
+      lastTouchY = py;
+      clearScrubHold();
+      scrubHoldTimer = setTimeout(() => {
+        scrubHoldTimer = null;
+        if (touchMode === 'pending' && lastTouchX !== null) snapScrub(lastTouchX);
+      }, TOUCH_SCRUB_HOLD_MS);
+      return;
+    }
+    // kind === 'move'
+    const dx = px - (lastTouchX ?? px);
+    const dy = py - (lastTouchY ?? py);
+    gestureTravelPx += Math.hypot(dx, dy);
+    if (touchMode === 'pending') {
+      if (gestureTravelPx <= TOUCH_TAP_MAX_MOVE_PX) {
+        lastTouchX = px;
+        lastTouchY = py;
+        return; // jitter or slow drift: still pre-mode
+      }
+      if (transitionClock.now() - gestureStartT < TOUCH_PAN_MAX_MS) {
+        clearScrubHold();
+        touchMode = 'pan'; // quick drag → pan (inertia settings unchanged)
+      } else {
+        snapScrub(px); // first meaningful drag after the pan cutoff → scrub
+      }
+    }
+    if (touchMode === 'pan') {
       const t = transitionClock.now();
       if (lastTouchT !== null && t > lastTouchT) {
         // EMA over the instantaneous rate — one noisy sample must not fake a flick.
         touchVelocityPx = (touchVelocityPx + (dx / (t - lastTouchT)) * TOUCH_INERTIA_FRAME_MS) / 2;
       }
       lastTouchT = t;
-      if (dx !== 0) {
-        applyWin(
-          panBy(
-            currentWindow,
-            config.window(spec).domain,
-            touchPanMsFor(dx, chartWidth(), spanOf(currentWindow))
+      if (dx !== 0 && currentWindow !== null && spec !== null) {
+        const win = currentWindow; // narrowed copies — the closure below
+        const sp = spec;           // re-reads would not narrow
+        rideRuleWithPan(() =>
+          applyWin(
+            panBy(win, config.window(sp).domain, touchPanMsFor(dx, chartWidth(), spanOf(win)))
           )
         );
       }
+      lastTouchX = px;
+      lastTouchY = py;
+      return;
     }
+    // scrub: the rule + points follow the touch x; the window only moves
+    // through the edge auto-pan.
     lastTouchX = px;
+    lastTouchY = py;
     anchorRule(px);
     pointerSink(tsAtX(px));
+    const width = chartWidth();
+    const zone = width * SCRUB_EDGE_RATIO;
+    if (px <= zone || px >= width - zone) startEdgePan();
+    else stopEdgePan();
   };
   const onTouchStart = (event: TouchEvent): void => {
     // Cancel the touch at the source (the multitouch article's "bad™"
@@ -601,6 +799,8 @@ export function createChartViewCore<TSpec>(
     dispose() {
       cancelTransition();
       stopInertia();
+      clearScrubHold();
+      stopEdgePan();
       mountedCharts.delete(el);
       doc.removeEventListener('mousedown', onDocumentPress, { capture: true });
       doc.removeEventListener('touchstart', onDocumentPress, { capture: true });
