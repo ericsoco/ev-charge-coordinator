@@ -3070,6 +3070,47 @@ verified in Chrome). Below 768px the stacked layout is exactly as shipped.
   `.sys-readout` legend styles + its tests touched (chart interaction, x-tick
   pipeline, MARGIN/gutter owned by sibling tasks).
 
+### 2026-12-06 (1) — Web charts: touch pan vs long-hold scrub split, two-finger pan (branch `feat/touch-pan-scrub-split`)
+
+TODO.md "Charts" touch-interaction redesign, three commits for review
+(`6c2aa6e`, `36bc2f2`, `ce82e8e`), all in `chartViewCore.ts` so both charts
+get it. `docs/TODO.md` untouched (user's file).
+
+- **Refactor (`6c2aa6e`)**: the touch-pan/inertia knobs moved out of the pure
+  `bsocChart.ts` into `chartViewCore.ts` beside the behavior they drive
+  (`TOUCH_PAN_RATE`, `touchPanMsFor`, `TOUCH_INERTIA_FRAME_MS/DECAY/STOP_PX`,
+  `inertiaStep`); their pure tests moved to the new
+  `web/tests/chartViewCore.test.ts`.
+- **Pan vs scrub (`36bc2f2`)**: single-finger gestures pick a mode per
+  gesture — `pending → pan | scrub`, `multi` after a second finger. First
+  meaningful drag (path > `TOUCH_TAP_MAX_MOVE_PX`) within
+  `TOUCH_PAN_MAX_MS = 150 ms` of touchstart → **pan** (inertia untouched);
+  holding still `TOUCH_SCRUB_HOLD_MS = 200 ms` — or a first drag after the
+  cutoff — snaps to **scrub** with a `navigator.vibrate(SCRUB_HAPTIC_MS)`
+  tick. Scrub pins rule + dots + readout under the finger and never pans
+  from finger travel; parking within `SCRUB_EDGE_RATIO = 0.1` of an edge
+  runs a rAF loop panning at `SCRUB_EDGE_PAN_SPEED_PX_PER_S` while the touch
+  stays in the zone. A release before either decision repositions the rule +
+  points at the touch (tap). In pan mode a shown rule rides its **data**
+  timestamp (`rideRuleWithPan` captures the ts before the pan, re-emits the
+  same ts so the cross-chart mirror stays put) — only a scrub moves the rule
+  across the scene.
+- **Two-finger pan (`ce82e8e`, separate commit for rollback)**: per-move
+  classification in the ≥2-finger branch — pan iff pair-distance change ≤
+  `TWO_FINGER_PAN_MAX_DIST_CHANGE_PX = 2` AND midpoint travel ≥
+  `TWO_FINGER_PAN_MIN_DX_PX = 2`; everything else (incl. any distance change)
+  keeps the pinch exactly as before, so centered pinches can't be stolen.
+- **Assumptions**: haptic via `navigator.vibrate` (guarded — absent in
+  jsdom/desktop, and iOS Safari ignores it; Android Chrome ticks). Edge
+  auto-pan runs under reduced-motion (it is navigation, not decoration);
+  the inertia glide still skips. Pan mode leaves the readout untouched; the
+  readout pins only on scrub/tap.
+- **Tests:** web **275** (+6: pan leaves rule unanchored, rule rides data
+  with same-ts mirror emit, tap repositions, hold-snap + haptic + no pan,
+  late-drag scrubs, edge auto-pan on/off, two-finger pan, moving-midpoint
+  spread still zooms). **Gate:** `npm run check` green — root **1208 passed
+  / 2 skipped**, web **275/275**, svelte-check 0/0.
+
 ## Queued plan — self-hosted ntfy (2026-11-01; NOT started)
 
 Purpose: (1) kill the "anyone who learns the topic name can publish/read it"
