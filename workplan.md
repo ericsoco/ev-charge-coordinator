@@ -2876,6 +2876,41 @@ comments corrected).
   239/239, svelte-check 0/0 (this also clears the 3 weatherIcons
   failures that were failing against the user's ramp WIP).
 
+### 2026-12-05 (4) — Web charts: persistent cursor rule + cross-chart mirror, touch grab-pan + inertia
+
+Branch `feat/web-rule-persistence-pan` — the user's TODO items 1–3
+(chart interaction).
+
+- **1a Rule persistence**: rule + dots stay at their last anchor after
+  release; a press inside a chart re-anchors, a press outside every
+  chart (a module-level `mountedCharts` registry in chartViewCore —
+  "the charts") clears, passive hover neither moves nor clears (the
+  readout keeps following hover), and `draw()` re-applies the px anchor
+  so the rule scrubs along the data as the window moves. `resize()`
+  still clears. Interpreted: multi-finger touches never re-anchor
+  (pinch unchanged); the readout resets exactly as before.
+- **1b Cross-chart mirror**: new `CoreChartHandle.setRuleTs` /
+  `onRuleChange` seam; Then.svelte mirrors gesture rule events to the
+  peer while `linked` (same pattern as the window fan-out), so both
+  charts show the rule at the same timestamp (x-scales pixel-align via
+  the shared MARGIN) and clear together. Unlinked, each chart keeps its
+  own rule.
+- **2 Touch pan**: `TOUCH_PAN_RATE = 2` + `touchPanMsFor` in bsocChart —
+  drag left moves the window forward (grab-the-chart), 2× the finger
+  travel so the rule scrubs under the touch. Touch-only; mouse drag-scrub
+  and wheel scrub untouched.
+- **3 Touch inertia**: `TOUCH_INERTIA_DECAY = 0.85` (the feel knob) +
+  `TOUCH_INERTIA_STOP_PX`; pure `inertiaStep` decay math, rAF glide on
+  the transition clock after a single-finger flick lift, stopped by any
+  press/touch/wheel, skipped under prefers-reduced-motion.
+- Tests: bsocView/sysChartView rule pins, then-rule.test.ts real-view
+  sync pins (both views show/clear together linked; independent
+  unlinked), then.test.ts mocked mirror pins, bsoc.test.ts pure pins.
+  Gate: `npm run check` green (root 1204 passed / 2 skipped — note
+  tesla-command-proxy's real-binary boot test flakes under full
+  parallel load and passes in isolation/re-run; web 256/256,
+  svelte-check 0/0).
+
 ## Queued plan — self-hosted ntfy (2026-11-01; NOT started)
 
 Purpose: (1) kill the "anyone who learns the topic name can publish/read it"
