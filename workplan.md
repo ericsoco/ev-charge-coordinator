@@ -853,6 +853,55 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-12-05 (22) — chart chrome: x-tick pipeline + full-bleed gutters (branch `feat/web-ticks-gutters`)
+
+docs/TODO.md items 4–7, one commit per item. Sibling tasks own the
+cursor-rule/touch interaction below `MARGIN` in chartViewCore and the sys
+legend layout — untouched here.
+
+- **Tick render buffer (item 4, 67f424f)**: `xTicksMs(coverage, stepMs)`
+  bakes tick POSITIONS across `data.bounds` (the loaded bounds / preload
+  runway the series cover) at the VISIBLE span's step (spacing unchanged);
+  the views slice them to the live window every draw via pure
+  `xTicksInWindow`, so a pan within loaded data is labeled at once while
+  the debounced spec rebuild only refreshes labels/step. The grid is one
+  uniform axis per local day (day midnights + step phase): any
+  whole-fraction-of-a-day rung spaces uniformly and the grid never slides
+  (on a DST boundary local roundness wins and a cross-day gap can drift an
+  hour). No Then.svelte changes; view tests pin the pan-without-rebuild
+  behavior.
+- **Boundary emphasis everywhere (item 5, 8e00d73)**: `buildSysSpec` bakes
+  `bold` via the shared `isSignificantXTick` rule and sysChartView renders
+  the same bold label + thicker tick mark as the BSoC chart. New knobs
+  `AXIS_LABEL_STRONG_COLOR` (#616161) / `AXIS_LABEL_MUTED_COLOR` (#a8a8a8)
+  recolor x tick labels on both charts (boundary = strong, all others =
+  muted); y labels keep `AXIS_LABEL_COLOR` (#909090).
+- **Tick spacing cap (item 6, 760ed97)**: step ladder densified with
+  intermediate whole-fraction-of-a-day rungs (40m, 75m, 2.5h, 5h, 10h,
+  15h, 30h, 2.5d) and the missing day rungs (5/6/8/10/12/18/25/36/72/150/
+  225 d) so consecutive rungs sit ≤ 1.43× apart → pixel-bound gaps land
+  under the new exported `X_TICK_MAX_GAP_PX` (115 px).
+  `X_TICK_MIN_GAP_PX` (80) and `X_TICK_MIN_INTERVAL_MS` (30 min) unchanged.
+  Measured at 350 px portrait: 3–4 rendered x ticks at every span 2 h–1 yr
+  (gaps 82–109 px) — previously as few as 2 where rungs doubled
+  (gaps ~140–160 px).
+- **Full-bleed gutters (item 7, 81db26e)**: shared `MARGIN` →
+  { top: 16, right: 0, bottom: 26, left: 0 } — both charts plot [0, width]
+  (x geometry identical via the shared const), so series, weather bar,
+  axes, and zero line reach the svg edges and the .panel's 16 px padding is
+  the only inset. Y tick labels move inside the plot (inset knob
+  `Y_TICK_LABEL_INSET_PX`, inward tick marks; the bottom label block rides
+  above its tick to clear the x tick row, the sys top block below it to
+  clear the weather strip). Edge x labels anchor inward via pure
+  `xTickLabelPlacement`, so labels cannot clip and
+  `X_TICK_EDGE_MARGIN_PX` drops 30 → 6 (recovering edge ticks for the
+  350 px density above). Sys corner labels move to the right inset,
+  anchored inward. Axis chrome uniformly `AXIS_LABEL_FONT_PX` (11 px);
+  geometry pins updated in the view tests.
+
+Gate green: root **1204 passed / 2 skipped**, web **251/251**,
+svelte-check 0/0.
+
 ### 2026-12-04 (21) — weather bar render buffer: paint loaded hours at draw time (branch `fix/web-weather-render-buffer`)
 
 User report (post-#118): weather icons + irradiance backgrounds still
