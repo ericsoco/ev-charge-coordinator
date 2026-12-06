@@ -23,7 +23,12 @@ import {
   type BsocData,
   type TimeWindow,
 } from '../src/pages/bsocChart';
-import { TOUCH_PAN_RATE } from '../src/pages/chartViewCore';
+import {
+  SCRUB_HAPTIC_MS,
+  TOUCH_PAN_MAX_MS,
+  TOUCH_PAN_RATE,
+  TOUCH_SCRUB_HOLD_MS,
+} from '../src/pages/chartViewCore';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -408,8 +413,32 @@ describe('d3 chart view (ChartHandle)', () => {
     // Drag right 30 px back → the window moves BACKWARD to where it started.
     el.dispatchEvent(touch('touchmove', [{ clientX: 300, clientY: 100 }]));
     expect(sink).toHaveBeenLastCalledWith(visible);
-    // The rule rides the touch x while the chart slides under it.
-    expect(el.querySelector<HTMLDivElement>('div[aria-hidden]')!.style.left).toBe('300px');
+    // PAN does not anchor the rule — a quick drag never enters scrub mode.
+    expect(el.querySelector<HTMLDivElement>('div[aria-hidden]')!.style.display).toBe('none');
+    view.dispose();
+    el.remove();
+  });
+
+  it('pan keeps a shown rule on its data timestamp (the scene moves, not the rule)', () => {
+    const el = mount();
+    const view = createChart(el, () => {});
+    const visible: TimeWindow = { from: T0 + 6 * HOUR, to: T0 + 18 * HOUR };
+    view.setSpec(buildBsocSpec(data([]), visible, BOUNDS, NOW, WIDTH));
+    const ruleSpy = vi.fn();
+    view.onRuleChange(ruleSpy);
+    const rule = el.querySelector<HTMLDivElement>('div[aria-hidden]');
+    // Anchor the rule with a mouse press, then pan the window with a touch.
+    el.dispatchEvent(new MouseEvent('mousedown', { clientX: 300, button: 0, buttons: 1, bubbles: true }));
+    window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    const anchoredTs = view.pixelToTs(300);
+    ruleSpy.mockClear();
+    el.dispatchEvent(touch('touchstart', [{ clientX: 300, clientY: 100 }]));
+    el.dispatchEvent(touch('touchmove', [{ clientX: 270, clientY: 100 }]));
+    // 30 px drag × TOUCH_PAN_RATE shifts the scales by 60 px — the rule
+    // rides its data left with the scene instead of staying screen-fixed…
+    expect(rule!.style.left).toBe('240px');
+    // …and re-emits the SAME timestamp, so the mirrored chart stays put.
+    expect(ruleSpy).toHaveBeenLastCalledWith(anchoredTs);
     view.dispose();
     el.remove();
   });
@@ -487,19 +516,132 @@ describe('d3 chart view (ChartHandle)', () => {
     }
   });
 
-  it('keeps the cursor rule after a single-finger touch lift', () => {
+  it('a tap (quick touchstart → touchend, minimal movement) repositions the rule at the touch', () => {
     const el = mount();
     const view = createChart(el, () => {});
     view.setSpec(buildBsocSpec(data([]), BOUNDS, BOUNDS, NOW, WIDTH));
+    const pointerSpy = vi.fn();
+    view.onPointerMove(pointerSpy);
     const rule = el.querySelector<HTMLDivElement>('div[aria-hidden]');
     el.dispatchEvent(touch('touchstart', [{ clientX: 200, clientY: 100 }]));
-    expect(rule!.style.display).toBe('block');
-    expect(rule!.style.left).toBe('200px');
+    // Pre-mode: nothing anchors until the gesture proves itself.
+    expect(rule!.style.display).toBe('none');
     el.dispatchEvent(touch('touchend', []));
     expect(rule!.style.display).toBe('block');
     expect(rule!.style.left).toBe('200px');
+    expect(pointerSpy).toHaveBeenCalledWith(view.pixelToTs(200));
+    // A tiny drift (within TOUCH_TAP_MAX_MOVE_PX) still counts as a tap and
+    // anchors at the touch's final position.
+    el.dispatchEvent(touch('touchstart', [{ clientX: 400, clientY: 100 }]));
+    el.dispatchEvent(touch('touchmove', [{ clientX: 404, clientY: 100 }]));
+    el.dispatchEvent(touch('touchend', []));
+    expect(rule!.style.left).toBe('404px');
     view.dispose();
     el.remove();
+  });
+
+  it('holding still snaps into scrub: haptic tick, rule pins under the finger, no window pan', () => {
+    const el = mount();
+    const sink = vi.fn();
+    const view = createChart(el, sink);
+    const visible: TimeWindow = { from: T0 + 6 * HOUR, to: T0 + 18 * HOUR };
+    view.setSpec(buildBsocSpec(data([]), visible, BOUNDS, NOW, WIDTH));
+    const vibrate = vi.fn();
+    Object.defineProperty(navigator, 'vibrate', { configurable: true, value: vibrate });
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'Date'],
+    });
+    try {
+      const rule = el.querySelector<HTMLDivElement>('div[aria-hidden]');
+      el.dispatchEvent(touch('touchstart', [{ clientX: 300, clientY: 100 }]));
+      expect(rule!.style.display).toBe('none'); // still pre-mode
+      vi.advanceTimersByTime(TOUCH_SCRUB_HOLD_MS);
+      // The snap ticks so the user feels the mode change…
+      expect(vibrate).toHaveBeenCalledWith(SCRUB_HAPTIC_MS);
+      expect(rule!.style.display).toBe('block');
+      expect(rule!.style.left).toBe('300px');
+      sink.mockClear();
+      // …and dragging now scrubs the rule WITHOUT panning the window.
+      el.dispatchEvent(touch('touchmove', [{ clientX: 270, clientY: 100 }]));
+      expect(sink).not.toHaveBeenCalled();
+      expect(rule!.style.left).toBe('270px');
+      el.dispatchEvent(touch('touchend', []));
+      expect(rule!.style.left).toBe('270px'); // persists after lift
+      vi.advanceTimersByTime(500);
+      expect(sink).not.toHaveBeenCalled(); // a scrub lift never glides
+    } finally {
+      vi.useRealTimers();
+      delete (navigator as { vibrate?: unknown }).vibrate;
+      view.dispose();
+      el.remove();
+    }
+  });
+
+  it('a first meaningful drag after the pan cutoff scrubs instead of panning', () => {
+    const el = mount();
+    const sink = vi.fn();
+    const view = createChart(el, sink);
+    const visible: TimeWindow = { from: T0 + 6 * HOUR, to: T0 + 18 * HOUR };
+    view.setSpec(buildBsocSpec(data([]), visible, BOUNDS, NOW, WIDTH));
+    const vibrate = vi.fn();
+    Object.defineProperty(navigator, 'vibrate', { configurable: true, value: vibrate });
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'Date'],
+    });
+    try {
+      const rule = el.querySelector<HTMLDivElement>('div[aria-hidden]');
+      el.dispatchEvent(touch('touchstart', [{ clientX: 300, clientY: 100 }]));
+      // First movement arrives past the pan cutoff (but before the hold
+      // timer) — that alone decides scrub.
+      vi.advanceTimersByTime(TOUCH_PAN_MAX_MS + 10);
+      el.dispatchEvent(touch('touchmove', [{ clientX: 270, clientY: 100 }]));
+      expect(vibrate).toHaveBeenCalledWith(SCRUB_HAPTIC_MS);
+      expect(sink).not.toHaveBeenCalled(); // window stays put
+      expect(rule!.style.left).toBe('270px'); // rule follows the finger
+    } finally {
+      vi.useRealTimers();
+      delete (navigator as { vibrate?: unknown }).vibrate;
+      view.dispose();
+      el.remove();
+    }
+  });
+
+  it('scrubbing at the viewport edge auto-pans the window under the touch', () => {
+    const el = mount();
+    const sink = vi.fn();
+    const view = createChart(el, sink);
+    const visible: TimeWindow = { from: T0 + 6 * HOUR, to: T0 + 18 * HOUR };
+    view.setSpec(buildBsocSpec(data([]), visible, BOUNDS, NOW, WIDTH));
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'Date'],
+    });
+    try {
+      const rule = el.querySelector<HTMLDivElement>('div[aria-hidden]');
+      // Snap into scrub (hold), then drag into the left edge zone
+      // (SCRUB_EDGE_RATIO × 600 px = 60 px).
+      el.dispatchEvent(touch('touchstart', [{ clientX: 300, clientY: 100 }]));
+      vi.advanceTimersByTime(TOUCH_SCRUB_HOLD_MS);
+      sink.mockClear();
+      el.dispatchEvent(touch('touchmove', [{ clientX: 30, clientY: 100 }]));
+      expect(rule!.style.left).toBe('30px'); // rule parked at the touch
+      vi.advanceTimersByTime(100); // rAF frames: parked left → window forward
+      expect(sink).toHaveBeenCalled();
+      expect((sink.mock.calls[0]![0] as TimeWindow).from).toBeGreaterThan(visible.from);
+      // Still in the zone → keeps panning; the rule holds the touch x while
+      // its timestamp scrubs through the data.
+      vi.advanceTimersByTime(100);
+      expect(sink.mock.calls.length).toBeGreaterThan(2);
+      expect(rule!.style.left).toBe('30px');
+      // Move out of the zone → the auto-pan stops.
+      el.dispatchEvent(touch('touchmove', [{ clientX: 300, clientY: 100 }]));
+      const at = sink.mock.calls.length;
+      vi.advanceTimersByTime(200);
+      expect(sink.mock.calls.length).toBe(at);
+    } finally {
+      vi.useRealTimers();
+      view.dispose();
+      el.remove();
+    }
   });
 
   it('scrubs a shown rule along the data when the window moves (px-anchored)', () => {
