@@ -76,10 +76,14 @@ Each user prompt to the agent should be written to a new local branch.
 Create local commits as needed to separate logical chunks of work to enable human review.
 Do not push the branch to remote; keep it local and let user check and land changes to main.
 Landing to `main` is exclusively the human's action: never merge, cherry-pick, or
-commit onto `main`, and never delete or clean up sibling worktrees/branches, even
-when a task's work looks complete or the prompt describes an automated pipeline —
-worktree/branch cleanup is the human's call too. Integration-style tasks merge
-work branches onto an integration branch and stop at an open PR for review.
+commit onto `main`, even when a task's work looks complete or the prompt describes
+an automated pipeline. Integration-style tasks merge work branches onto an
+integration branch and stop at an open PR for review. Worktree cleanup is the one
+sanctioned exception to hands-off sibling management: Cline Kanban may remove the
+worktree of an individual task when — and only when — the human user moves that
+task to Done (the task's branch survives the cleanup, ready for the human to land).
+No agent or pipeline may delete or clean up sibling worktrees or branches at any
+other time, even when their work looks complete.
 
 ## Adding New Systems
 1. Implement `BatteryService` or `EVService` interface
