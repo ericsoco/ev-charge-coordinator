@@ -16,6 +16,7 @@ import {
   panMsFor,
   sampleAtOrBefore,
   spanOf,
+  touchPanMsFor,
   touchReadout,
   zoomAt,
   type TimeWindow,
@@ -331,9 +332,9 @@ export function createChartViewCore<TSpec>(
     pointerSink(null); // readout falls back to the newest sample
   };
 
-  // Touch: single-finger drag-scrub + pinned readout, two-finger pinch zoom
-  // anchored at the midpoint timestamp; `touchReadout` owns the readout's
-  // pin/freeze/reset state (mid-pinch freeze, reset on full lift).
+  // Touch: single-finger grab-the-chart pan + pinned readout, two-finger
+  // pinch zoom anchored at the midpoint timestamp; `touchReadout` owns the
+  // readout's pin/freeze/reset state (mid-pinch freeze, reset on full lift).
   let touchPhase: TouchPhase = { fingers: 0, multi: false };
   let pinchDist: number | null = null;
   let lastTouchX: number | null = null;
@@ -368,7 +369,8 @@ export function createChartViewCore<TSpec>(
       pointerSink(null);
       return; // multi-finger lift: readout resets, the rule stays
     }
-    // 'pin': single finger — scrub the window and pin the readout at the touch.
+    // 'pin': single finger — slide the printed chart under the touch and pin
+    // the rule + readout at the touch x.
     const px = pointers(event, el)[0][0];
     if (kind === 'move' && lastTouchX !== null && currentWindow !== null && spec !== null) {
       const dx = px - lastTouchX;
@@ -377,7 +379,7 @@ export function createChartViewCore<TSpec>(
           panBy(
             currentWindow,
             config.window(spec).domain,
-            panMsFor(dx, chartWidth(), spanOf(currentWindow))
+            touchPanMsFor(dx, chartWidth(), spanOf(currentWindow))
           )
         );
       }

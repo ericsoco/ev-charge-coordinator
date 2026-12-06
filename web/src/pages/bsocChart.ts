@@ -167,6 +167,26 @@ export function panMsFor(deltaX: number, pxWidth: number, span: number): number 
 }
 
 /**
+ * Touch single-finger drag rate: the drag slides the printed chart under
+ * the finger (grab-the-chart) at this multiple of the finger travel, so the
+ * chart glides faster than the touch and the rule (fixed at the touch x)
+ * scrubs along the data. 1 = chart matches the finger; 2 = one finger-width
+ * of drag sweeps two chart-widths' worth of time.
+ */
+export const TOUCH_PAN_RATE = 2;
+
+/**
+ * Touch single-finger drag delta → window delta: drag LEFT moves the window
+ * FORWARD (the chart follows the finger, like sliding a printed chart).
+ * Opposite sign to the mouse drag-scrub (panMsFor), scaled by
+ * TOUCH_PAN_RATE — touch-only; the mouse drag-scrub and the wheel scrub
+ * keep their own direction and 1:1 rate.
+ */
+export function touchPanMsFor(deltaX: number, pxWidth: number, span: number): number {
+  return -TOUCH_PAN_RATE * panMsFor(deltaX, pxWidth, span);
+}
+
+/**
  * Coverage-only refetch trigger: a visible edge is within the buffer of a
  * loaded edge (or past it) while more of the domain can still load. `domain`
  * edges are excluded — data can never load past them, so a view parked at an

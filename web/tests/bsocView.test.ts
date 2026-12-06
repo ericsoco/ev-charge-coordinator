@@ -15,6 +15,7 @@ import {
   SESSION_LINE_COLOR,
   SESSION_TINT,
   SESSION_TINT_INNER,
+  TOUCH_PAN_RATE,
   zoomAt,
   zoomFactorFor,
   type BsocData,
@@ -369,6 +370,28 @@ describe('d3 chart view (ChartHandle)', () => {
     expect(rule!.style.display).toBe('block');
     expect(rule!.style.left).toBe('300px');
     expect(pointerSpy).toHaveBeenLastCalledWith(null);
+    view.dispose();
+    el.remove();
+  });
+
+  it('touch-drag pans grab-the-chart: drag left moves the window forward, faster than the finger', () => {
+    const el = mount();
+    const sink = vi.fn();
+    const view = createChart(el, sink);
+    const visible: TimeWindow = { from: T0 + 6 * HOUR, to: T0 + 18 * HOUR };
+    view.setSpec(buildBsocSpec(data([]), visible, BOUNDS, NOW, WIDTH));
+    el.dispatchEvent(touch('touchstart', [{ clientX: 300, clientY: 100 }]));
+    sink.mockClear();
+    // Drag left 30 px → the window moves FORWARD by TOUCH_PAN_RATE× the
+    // finger travel (touchPanMsFor; the mouse drag-scrub keeps its own sign).
+    el.dispatchEvent(touch('touchmove', [{ clientX: 270, clientY: 100 }]));
+    const delta = ((TOUCH_PAN_RATE * 30) / WIDTH) * (12 * HOUR);
+    expect(sink).toHaveBeenCalledWith({ from: visible.from + delta, to: visible.to + delta });
+    // Drag right 30 px back → the window moves BACKWARD to where it started.
+    el.dispatchEvent(touch('touchmove', [{ clientX: 300, clientY: 100 }]));
+    expect(sink).toHaveBeenLastCalledWith(visible);
+    // The rule rides the touch x while the chart slides under it.
+    expect(el.querySelector<HTMLDivElement>('div[aria-hidden]')!.style.left).toBe('300px');
     view.dispose();
     el.remove();
   });
