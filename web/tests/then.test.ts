@@ -18,10 +18,12 @@ const chart = vi.hoisted(() => ({
   applyWindow: vi.fn(),
   setSpec: vi.fn(),
   setLoadingWindow: vi.fn(),
+  setRuleTs: vi.fn(),
   dispose: vi.fn(),
   /** Page-registered sinks, captured so tests can drive view events. */
   dataZoom: undefined as ((win: { from: number; to: number }) => void) | undefined,
   pointerMove: undefined as ((ts: number | null) => void) | undefined,
+  ruleChange: undefined as ((ts: number | null) => void) | undefined,
 }));
 vi.mock('../src/pages/bsocChartView', () => ({
   createChart: (_el: unknown, onDataZoom: (win: { from: number; to: number }) => void) => {
@@ -33,6 +35,9 @@ vi.mock('../src/pages/bsocChartView', () => ({
       },
       onPointerMove: (handler: (ts: number | null) => void) => {
         chart.pointerMove = handler;
+      },
+      onRuleChange: (handler: (ts: number | null) => void) => {
+        chart.ruleChange = handler;
       },
       pixelToTs: () => null,
       width: () => 800,
@@ -47,9 +52,11 @@ const sysChart = vi.hoisted(() => ({
   applyWindow: vi.fn(),
   setSpec: vi.fn(),
   setLoadingWindow: vi.fn(),
+  setRuleTs: vi.fn(),
   dispose: vi.fn(),
   dataZoom: undefined as ((win: { from: number; to: number }) => void) | undefined,
   pointerMove: undefined as ((ts: number | null) => void) | undefined,
+  ruleChange: undefined as ((ts: number | null) => void) | undefined,
 }));
 vi.mock('../src/pages/sysChartView', () => ({
   createSysChart: (_el: unknown, onDataZoom: (win: { from: number; to: number }) => void) => {
@@ -61,6 +68,9 @@ vi.mock('../src/pages/sysChartView', () => ({
       },
       onPointerMove: (handler: (ts: number | null) => void) => {
         sysChart.pointerMove = handler;
+      },
+      onRuleChange: (handler: (ts: number | null) => void) => {
+        sysChart.ruleChange = handler;
       },
       pixelToTs: () => null,
       width: () => 800,
@@ -628,5 +638,33 @@ describe('System monitor', () => {
         | undefined;
       expect(last?.window.visible).toEqual(target);
     });
+  });
+});
+
+describe('Then cursor-rule mirror', () => {
+  it('mirrors a rule gesture into the peer chart while linked, both ways', async () => {
+    await renderThen();
+    chart.setRuleTs.mockClear();
+    sysChart.setRuleTs.mockClear();
+    const ts = Date.now() - HOUR;
+    chart.ruleChange!(ts);
+    expect(sysChart.setRuleTs).toHaveBeenCalledWith(ts);
+    sysChart.ruleChange!(ts);
+    expect(chart.setRuleTs).toHaveBeenCalledWith(ts);
+    // A cleared rule clears the peer too (they clear together).
+    chart.ruleChange!(null);
+    expect(sysChart.setRuleTs).toHaveBeenLastCalledWith(null);
+  });
+
+  it('keeps each chart rule to itself while unlinked', async () => {
+    await renderThen();
+    const toggle = screen.getByRole('checkbox') as HTMLInputElement;
+    fireEvent.click(toggle); // unlink — each chart keeps its own rule
+    chart.setRuleTs.mockClear();
+    sysChart.setRuleTs.mockClear();
+    chart.ruleChange!(Date.now() - HOUR);
+    sysChart.ruleChange!(Date.now() - HOUR);
+    expect(chart.setRuleTs).not.toHaveBeenCalled();
+    expect(sysChart.setRuleTs).not.toHaveBeenCalled();
   });
 });

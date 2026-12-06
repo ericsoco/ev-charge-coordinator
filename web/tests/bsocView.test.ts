@@ -322,6 +322,149 @@ describe('d3 chart view (ChartHandle)', () => {
     el.remove();
   });
 
+  it('keeps the cursor rule after release; a press re-anchors or clears it', () => {
+    const el = mount();
+    const view = createChart(el, () => {});
+    view.setSpec(buildBsocSpec(data([]), BOUNDS, BOUNDS, NOW, WIDTH));
+    const rule = el.querySelector<HTMLDivElement>('div[aria-hidden]');
+    el.dispatchEvent(
+      new MouseEvent('mousedown', { clientX: 300, button: 0, buttons: 1, bubbles: true })
+    );
+    window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    expect(rule!.style.display).toBe('block');
+    expect(rule!.style.left).toBe('300px');
+    // A press inside the chart re-anchors the rule there.
+    el.dispatchEvent(
+      new MouseEvent('mousedown', { clientX: 120, button: 0, buttons: 1, bubbles: true })
+    );
+    expect(rule!.style.left).toBe('120px');
+    window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    expect(rule!.style.display).toBe('block');
+    // A press outside every chart clears it.
+    document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    expect(rule!.style.display).toBe('none');
+    view.dispose();
+    el.remove();
+  });
+
+  it('passive hover neither moves nor clears a shown rule (the readout keeps following)', () => {
+    const el = mount();
+    const pointerSpy = vi.fn();
+    const view = createChart(el, () => {});
+    view.setSpec(buildBsocSpec(data([]), BOUNDS, BOUNDS, NOW, WIDTH));
+    view.onPointerMove(pointerSpy);
+    const rule = el.querySelector<HTMLDivElement>('div[aria-hidden]');
+    el.dispatchEvent(
+      new MouseEvent('mousedown', { clientX: 300, button: 0, buttons: 1, bubbles: true })
+    );
+    window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    pointerSpy.mockClear();
+    // Hover without buttons: the readout follows the cursor x, the rule stays.
+    el.dispatchEvent(new MouseEvent('mousemove', { clientX: 500, buttons: 0, bubbles: true }));
+    expect(rule!.style.display).toBe('block');
+    expect(rule!.style.left).toBe('300px');
+    expect(pointerSpy).toHaveBeenCalledWith(view.pixelToTs(500));
+    // Leaving keeps the rule; only the readout falls back to the newest sample.
+    el.dispatchEvent(new MouseEvent('mouseleave', { bubbles: true }));
+    expect(rule!.style.display).toBe('block');
+    expect(rule!.style.left).toBe('300px');
+    expect(pointerSpy).toHaveBeenLastCalledWith(null);
+    view.dispose();
+    el.remove();
+  });
+
+  it('keeps the cursor rule after a single-finger touch lift', () => {
+    const el = mount();
+    const view = createChart(el, () => {});
+    view.setSpec(buildBsocSpec(data([]), BOUNDS, BOUNDS, NOW, WIDTH));
+    const rule = el.querySelector<HTMLDivElement>('div[aria-hidden]');
+    el.dispatchEvent(touch('touchstart', [{ clientX: 200, clientY: 100 }]));
+    expect(rule!.style.display).toBe('block');
+    expect(rule!.style.left).toBe('200px');
+    el.dispatchEvent(touch('touchend', []));
+    expect(rule!.style.display).toBe('block');
+    expect(rule!.style.left).toBe('200px');
+    view.dispose();
+    el.remove();
+  });
+
+  it('scrubs a shown rule along the data when the window moves (px-anchored)', () => {
+    const el = mount();
+    const view = createChart(el, () => {});
+    const base = data([]);
+    const home: Array<[number, number]> = [
+      [T0 + HOUR, 20],
+      [T0 + 11.5 * HOUR, 80],
+    ];
+    view.setSpec(
+      buildBsocSpec({ ...base, home: { ...base.home, points: home } }, BOUNDS, BOUNDS, NOW, WIDTH)
+    );
+    const rule = el.querySelector<HTMLDivElement>('div[aria-hidden]');
+    el.dispatchEvent(
+      new MouseEvent('mousedown', { clientX: 300, button: 0, buttons: 1, bubbles: true })
+    );
+    window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    // Home dot = second marker (overlay order: rule, ev dot, home dot).
+    const homeDot = el.querySelectorAll<HTMLDivElement>('div[aria-hidden]')[2]!;
+    const before = homeDot.style.top;
+    // Pan the window forward: the rule keeps its px while its timestamp scrubs.
+    view.applyWindow({ from: T0 + 6 * HOUR, to: T0 + 18 * HOUR });
+    expect(rule!.style.display).toBe('block');
+    expect(rule!.style.left).toBe('300px');
+    expect(homeDot.style.top).not.toBe(before);
+    view.dispose();
+    el.remove();
+  });
+
+  it('a press in another chart re-anchors there; a press outside clears every rule', () => {
+    const elA = mount();
+    const elB = mount();
+    const viewA = createChart(elA, () => {});
+    const viewB = createChart(elB, () => {});
+    const spec = buildBsocSpec(data([]), BOUNDS, BOUNDS, NOW, WIDTH);
+    viewA.setSpec(spec);
+    viewB.setSpec(spec);
+    const ruleA = elA.querySelector<HTMLDivElement>('div[aria-hidden]');
+    const ruleB = elB.querySelector<HTMLDivElement>('div[aria-hidden]');
+    elA.dispatchEvent(
+      new MouseEvent('mousedown', { clientX: 300, button: 0, buttons: 1, bubbles: true })
+    );
+    window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    // A press inside chart B is "inside the charts": it re-anchors B and
+    // never clears A's rule.
+    elB.dispatchEvent(
+      new MouseEvent('mousedown', { clientX: 150, button: 0, buttons: 1, bubbles: true })
+    );
+    expect(ruleB!.style.display).toBe('block');
+    expect(ruleB!.style.left).toBe('150px');
+    expect(ruleA!.style.display).toBe('block');
+    expect(ruleA!.style.left).toBe('300px');
+    // A press outside every chart clears them all.
+    document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    expect(ruleA!.style.display).toBe('none');
+    expect(ruleB!.style.display).toBe('none');
+    viewA.dispose();
+    viewB.dispose();
+    elA.remove();
+    elB.remove();
+  });
+
+  it('clears the shown rule on resize (px anchors break across a resize)', () => {
+    const el = mount();
+    const view = createChart(el, () => {});
+    view.setSpec(buildBsocSpec(data([]), BOUNDS, BOUNDS, NOW, WIDTH));
+    const rule = el.querySelector<HTMLDivElement>('div[aria-hidden]');
+    el.dispatchEvent(
+      new MouseEvent('mousedown', { clientX: 300, button: 0, buttons: 1, bubbles: true })
+    );
+    window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    expect(rule!.style.display).toBe('block');
+    view.resize();
+    expect(rule!.style.display).toBe('none');
+    view.dispose();
+    el.remove();
+  });
+
   it('positions the session band in plot coordinates', () => {
     const el = mount();
     const view = createChart(el, () => {});

@@ -270,6 +270,16 @@
   }
 
   /**
+   * Cross-chart cursor-rule mirror: while synced, a rule anchored/moved/
+   * cleared in either chart drives the peer's rule at the same timestamp
+   * (the x-scales pixel-align via the shared MARGIN). Unlinked, each chart's
+   * rule is its own.
+   */
+  function handleRuleChange(tsMs: number | null): void {
+    if (linked) sysView?.setRuleTs(tsMs);
+  }
+
+  /**
    * Rebuild + re-apply the full scene from the current data/window/width/
    * series visibility. The tick set and session-edge lines derive from the
    * window, so pan/zoom calls this too (debounced via scheduleRefresh);
@@ -436,6 +446,11 @@
     else sysHoverTs = tsMs;
   }
 
+  /** Sys-side rule mirror (see handleRuleChange). */
+  function handleSysRuleChange(tsMs: number | null): void {
+    if (linked) view?.setRuleTs(tsMs);
+  }
+
   function onSysWheel(event: WheelEvent): void {
     const current = sysLoader.state.data;
     if (sysView === null || sysLastVisible === null || current === null) return;
@@ -562,6 +577,7 @@
     lastVisible = lastVisible === null ? initialVisible : clampWindow(lastVisible, domain);
     view.onDataZoom(handleZoomWindow);
     view.onPointerMove(handlePointerMove);
+    view.onRuleChange(handleRuleChange);
     // Sync the spinner state without subscribing this effect to `refreshing`
     // (its own effect below owns that; re-running this one would force a
     // full spec re-apply on every fetch start/stop).
@@ -607,6 +623,7 @@
     scheduleWeatherFetch();
     sysView.onDataZoom(handleSysZoomWindow);
     sysView.onPointerMove(handleSysPointerMove);
+    sysView.onRuleChange(handleSysRuleChange);
     untrack(() => sysView?.setLoadingWindow(sysLoader.state.refreshing ? sysRequested : null));
     rebuildSysSpec(true);
   });
@@ -888,7 +905,7 @@
   }
 
   /* Chart box: full container width; the view sizes its SVG to it, the
-     down-only cursor rule overlay anchors here, and overflow clips the
+     cursor rule overlay anchors here, and overflow clips the
      preload spinner when its data window pans offscreen. */
   .chart {
     position: relative;
