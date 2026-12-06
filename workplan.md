@@ -864,7 +864,8 @@ review PR: `feat/web-ticks-gutters` (TODO items 4–7),
   cherry-picked onto `main` (dc1114f group) by an automated landing the user
   did not authorize — its worktree was removed in the process. Its merge here
   is content-neutral (branch tree ≡ main tree). AGENTS.md git workflow now
-  forbids agents landing to `main` or cleaning up sibling worktrees/branches.
+  forbids agents landing to `main`; worktree cleanup is sanctioned only for
+  Cline Kanban, only when the human moves a task to Done.
 - **Conflicts kept, newest first:** workplan.md Log entries (from this
   merge and the mid-integration merge of origin/main, which carried PR
   #124's proxy entry) — proxy known-errors (2026-12-06) ahead of the
@@ -884,6 +885,11 @@ review PR: `feat/web-ticks-gutters` (TODO items 4–7),
   a non-concentric window (test-only; behavior unchanged).
 - Gate: `npm run check` green — root 1204 passed / 2 skipped, web 269/269,
   svelte-check 0/0.
+- **Landed (2026-12-06, human instruction):** GitHub's merge UI stayed stuck
+  reporting a conflict after #124 landed (already resolved on the branch in
+  75e09a9), so `fix/web-chart-fixes` was fast-forward pushed to `main` and
+  PR #123 closed manually. Final gate on the combined tree (incl. #124's
+  work): root 1208 passed / 2 skipped, web 269/269, svelte-check 0/0.
 
 ### 2026-12-05 (22) — chart chrome: x-tick pipeline + full-bleed gutters (branch `feat/web-ticks-gutters`)
 
