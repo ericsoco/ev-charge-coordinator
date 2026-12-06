@@ -139,6 +139,27 @@ export const SCRUB_EDGE_PAN_SPEED_PX_PER_S = 300;
 /** Light haptic tick on the snap into scrub mode (ms of navigator.vibrate). */
 export const SCRUB_HAPTIC_MS = 10;
 
+/**
+ * Two-finger horizontal pan knobs — a sideways pair-move pans the chart
+ * without stealing pinch-zoom. Classified per move: PAN only when the
+ * finger-pair distance is essentially stable AND the midpoint actually
+ * moved sideways; anything else keeps the existing pinch. Centered pinches
+ * barely move the midpoint, so they can never be misread as a pan.
+ */
+
+/**
+ * Largest per-move change in the finger-pair distance (px) still treated
+ * as "not pinching". Raise if slow pinches get eaten by the pan; lower if
+ * two-finger pans twitch the zoom.
+ */
+export const TWO_FINGER_PAN_MAX_DIST_CHANGE_PX = 2;
+/**
+ * Minimum midpoint travel (px) in a single move to count as a two-finger
+ * pan. Raise if pinch drags with a drifting center pan by accident; lower
+ * for more sensitive sideways panning.
+ */
+export const TWO_FINGER_PAN_MIN_DX_PX = 2;
+
 /** Unique clip-path ids across every view sharing this module. */
 let clipSeq = 0;
 export function nextClipId(): string {
@@ -479,6 +500,8 @@ export function createChartViewCore<TSpec>(
   // (mid-pinch freeze, reset on full lift).
   let touchPhase: TouchPhase = { fingers: 0, multi: false };
   let pinchDist: number | null = null;
+  /** Midpoint x of the current two-finger baseline (two-finger pan input). */
+  let lastMidX: number | null = null;
   let lastTouchX: number | null = null;
   let lastTouchY: number | null = null;
   /** Single-finger gesture mode; 'multi' once a second finger joins. */
@@ -579,7 +602,10 @@ export function createChartViewCore<TSpec>(
     // start/end): an added or lifted finger must never zoom against a stale
     // distance (the article re-inits on touchstart; nulling on both events
     // also covers lifts and 3+-finger resumes).
-    if (kind === 'start' || kind === 'end') pinchDist = null;
+    if (kind === 'start' || kind === 'end') {
+      pinchDist = null;
+      lastMidX = null;
+    }
     if (kind !== 'end' && event.touches.length >= 2) {
       // The single-finger pan/scrub gesture is over — the pinch owns the
       // touch set now (no hold timer, no edge pan).
@@ -590,13 +616,30 @@ export function createChartViewCore<TSpec>(
       }
       const [a, b] = pointers(event, el);
       const dist = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const midPx = (a[0] + b[0]) / 2;
       if (pinchDist !== null && pinchDist > 0 && dist > 0 && currentWindow !== null && spec !== null) {
-        const midPx = (a[0] + b[0]) / 2;
-        const anchor = tsAtX(midPx) ?? (currentWindow.from + currentWindow.to) / 2;
-        // Spread (dist grows) → factor > 1 → zoom in; zoomAt clamps 2 h–1 yr.
-        applyWin(zoomAt(currentWindow, config.window(spec).domain, anchor, dist / pinchDist));
+        const distShift = Math.abs(dist - pinchDist);
+        const midDx = midPx - (lastMidX ?? midPx);
+        if (distShift <= TWO_FINGER_PAN_MAX_DIST_CHANGE_PX && Math.abs(midDx) >= TWO_FINGER_PAN_MIN_DX_PX) {
+          // Sideways pair-move with a stable span → grab-the-chart pan at
+          // the midpoint's travel (same feel as a single-finger pan); a
+          // shown rule rides its data like any other pan.
+          const win = currentWindow;
+          const sp = spec;
+          rideRuleWithPan(() =>
+            applyWin(panBy(win, config.window(sp).domain, touchPanMsFor(midDx, chartWidth(), spanOf(win))))
+          );
+        } else {
+          // Distance changed (or the midpoint stood still) → pinch zoom at
+          // the midpoint timestamp; spread (dist grows) → factor > 1 → zoom
+          // in; zoomAt clamps 2 h–1 yr. The default keeps slow/centered
+          // pinches safe from the pan classifier.
+          const anchor = tsAtX(midPx) ?? (currentWindow.from + currentWindow.to) / 2;
+          applyWin(zoomAt(currentWindow, config.window(spec).domain, anchor, dist / pinchDist));
+        }
       }
       pinchDist = dist;
+      lastMidX = midPx;
       lastTouchX = null;
       lastTouchY = null;
       return; // two or more fingers down: readout frozen (touchReadout 'freeze')

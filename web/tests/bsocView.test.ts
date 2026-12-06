@@ -294,6 +294,63 @@ describe('d3 chart view (ChartHandle)', () => {
     el.remove();
   });
 
+  it('two-finger left/right movement pans the chart when the pair distance is stable', () => {
+    const el = mount();
+    const sink = vi.fn();
+    const view = createChart(el, sink);
+    const visible: TimeWindow = { from: T0 + 6 * HOUR, to: T0 + 18 * HOUR };
+    view.setSpec(buildBsocSpec(data([]), visible, BOUNDS, NOW, WIDTH));
+    const f1 = { clientX: 200, clientY: 100 };
+    const f2 = { clientX: 300, clientY: 100 }; // 100 px apart
+    el.dispatchEvent(touch('touchstart', [f1]));
+    el.dispatchEvent(touch('touchstart', [f1, f2]));
+    el.dispatchEvent(touch('touchmove', [f1, f2])); // establishes the baseline
+    sink.mockClear();
+    // Both fingers slide left 30 px at a constant distance → grab-the-chart
+    // pan at TOUCH_PAN_RATE× the midpoint travel (same as a single finger).
+    el.dispatchEvent(
+      touch('touchmove', [{ clientX: 170, clientY: 100 }, { clientX: 270, clientY: 100 }])
+    );
+    const delta = ((TOUCH_PAN_RATE * 30) / WIDTH) * (12 * HOUR);
+    expect(sink).toHaveBeenCalledWith({ from: visible.from + delta, to: visible.to + delta });
+    // Vertical pair drift (no sideways travel) is not a pan: the window
+    // stays exactly where the pan left it.
+    const last = sink.mock.calls.at(-1)![0] as TimeWindow;
+    el.dispatchEvent(
+      touch('touchmove', [{ clientX: 170, clientY: 140 }, { clientX: 270, clientY: 140 }])
+    );
+    expect(sink.mock.calls.at(-1)![0]).toEqual(last);
+    el.dispatchEvent(touch('touchend', []));
+    view.dispose();
+    el.remove();
+  });
+
+  it('a moving-midpoint spread still zooms — the two-finger pan never steals the pinch', () => {
+    const el = mount();
+    const sink = vi.fn();
+    const view = createChart(el, sink);
+    const visible: TimeWindow = { from: T0 + 6 * HOUR, to: T0 + 18 * HOUR };
+    view.setSpec(buildBsocSpec(data([]), visible, BOUNDS, NOW, WIDTH));
+    const initialSpan = visible.to - visible.from;
+    const f1 = { clientX: 100, clientY: 100 };
+    const f2 = { clientX: 200, clientY: 100 }; // dist 100, mid 150
+    el.dispatchEvent(touch('touchstart', [f1]));
+    el.dispatchEvent(touch('touchstart', [f1, f2]));
+    el.dispatchEvent(touch('touchmove', [f1, f2])); // baseline
+    sink.mockClear();
+    // Spread 100 → 160 px while the midpoint ALSO drifts 60 px right: the
+    // distance change dominates the classifier → pinch wins, zooming by the
+    // distance ratio exactly as before the pan existed.
+    el.dispatchEvent(
+      touch('touchmove', [{ clientX: 130, clientY: 100 }, { clientX: 290, clientY: 100 }])
+    );
+    const call = sink.mock.calls.at(-1)![0] as TimeWindow;
+    expect(call.to - call.from).toBeCloseTo(initialSpan * (100 / 160), -3);
+    el.dispatchEvent(touch('touchend', []));
+    view.dispose();
+    el.remove();
+  });
+
   it('cancels touchstart at the source and keeps real mouse input live', () => {
     const el = mount();
     const view = createChart(el, () => {});
