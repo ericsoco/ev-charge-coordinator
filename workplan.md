@@ -865,12 +865,14 @@ review PR: `feat/web-ticks-gutters` (TODO items 4–7),
   did not authorize — its worktree was removed in the process. Its merge here
   is content-neutral (branch tree ≡ main tree). AGENTS.md git workflow now
   forbids agents landing to `main` or cleaning up sibling worktrees/branches.
-- **Conflicts kept, newest first:** workplan.md Log entries — the
-  rule-persistence entry (workplan commit 22:59) ahead of the sys-legend entry
-  (22:13); both siblings self-numbered their entry "(4)" in the bottom
-  per-day series, kept as written. `bsocView.test.ts` import block kept both
-  sides (`TOUCH_PAN_RATE` + `xTicksInWindow`) in the two merges that touched
-  it.
+- **Conflicts kept, newest first:** workplan.md Log entries (from this
+  merge and the mid-integration merge of origin/main, which carried PR
+  #124's proxy entry) — proxy known-errors (2026-12-06) ahead of the
+  rule-persistence entry (workplan commit 22:59) ahead of the sys-legend
+  entry (22:13); both siblings self-numbered their entry "(4)" in the
+  bottom per-day series, kept as written. `bsocView.test.ts` import block
+  kept both sides (`TOUCH_PAN_RATE` + `xTicksInWindow`) in the two merges
+  that touched it.
 - **Coherence:** the bsocChart.ts knob block carries the gesture knobs
   (TOUCH_PAN_RATE / TOUCH_INERTIA_*) beside the tick/label knobs
   (X_TICK_MAX_GAP_PX / AXIS_LABEL_STRONG_COLOR / AXIS_LABEL_MUTED_COLOR);
@@ -2954,6 +2956,45 @@ comments corrected).
 - Gate: `npm run check` green — root 1204 passed / 2 skipped, web
   239/239, svelte-check 0/0 (this also clears the 3 weatherIcons
   failures that were failing against the user's ramp WIP).
+
+### 2026-12-06 — proxy known-errors: `ERROR:` marker + loud painting + no shutdown traceback
+
+Branch `fix/proxy-error-loudness` — user report: repeated lines in
+`daemon.log` during a laptop Wi-Fi outage; wanted the ConnectTimeout
+condensed "like other known errors" and printed clearly as an error.
+
+Findings against the live log (565 gave-up lines, 202 shutdown tracebacks):
+- `ConnectTimeout` **was already condensed** — it's an `httpx.TimeoutException`,
+  so `_is_retried_transient` routed it to the one-line `franklinwh gave up`
+  form. What was missing: severity. The line was forwarded grey and had no
+  marker, so in plain `daemon.log` it was indistinguishable from request logs.
+- The multi-line `Exception ignored on threading shutdown` traceback was a
+  **double-SIGTERM race**: `stopProxy()` SIGTERMs immediately after
+  `POST /shutdown` returns, racing the route's own deferred SIGTERM (~0.2 s);
+  the second lands inside threading's atexit join and prints ~14 frames on
+  every proxy stop.
+
+Changes:
+- `python/franklin_proxy.py`: compact gave-up line prefixed `ERROR: ` (the
+  severity marker that survives into plain log files); `_exit_on_sigterm`
+  now disarms (`SIGTERM → SIG_IGN`) before raising `SystemExit`, so the
+  racing repeat signal is a no-op — exit stays 0, stderr stays clean.
+- `src/services/FranklinWHService.ts`: new `isProxyErrorLine()` (ERROR:
+  prefix, traceback header, `Exception ignored`, Werkzeug 4xx/5xx status
+  after the quoted request line) + `paintProxyLine()` → `paint.error` for
+  failures, `paint.info` otherwise; the stderr forwarder uses it.
+- `src/commands/start.ts` + `src/services/index.ts`: REPL sink paints via
+  `paintProxyLine` too (was hard-wired `paint.info`); export wired.
+- `docs/daemon.md`: log-glossary note — grep `ERROR:` for proxy failures.
+- Tests: proxy-smoke behavioral pin gains a `ConnectTimeout` case
+  (`ERROR: ... ConnectTimeout: no message (upstream timeout, already
+  retried...)`, no Traceback, `details` fallback = type name) + the
+  shutdown test now fires the production double-SIGTERM and asserts no
+  `Exception ignored`; `franklin-error-reporting.test.ts` pins
+  `isProxyErrorLine` classification (incl. prefix-independence) and
+  `paintProxyLine` theme selection + non-TTY passthrough.
+- Gate: `npm run check` green — root **1208 passed / 2 skipped**, web
+  256/256.
 
 ### 2026-12-05 (4) — Web charts: persistent cursor rule + cross-chart mirror, touch grab-pan + inertia
 
