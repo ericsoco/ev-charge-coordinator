@@ -31,6 +31,7 @@ import {
   spanOf,
   touchReadout,
   X_TICK_EDGE_MARGIN_PX,
+  X_TICK_MAX_GAP_PX,
   X_TICK_MIN_GAP_PX,
   X_TICK_MIN_INTERVAL_MS,
   xTickStepMs,
@@ -348,8 +349,8 @@ describe('xTickStepMs', () => {
   it('takes the smallest tick step clearing the pixel floor', () => {
     // 1 d on 350 px → 5.5 h desired → the 6 h step.
     expect(xTickStepMs(DAY, 350)).toBe(6 * HOUR);
-    // 1 d on 800 px → 2.4 h desired → the 4 h step.
-    expect(xTickStepMs(DAY, 800)).toBe(4 * HOUR);
+    // 1 d on 800 px → 2.4 h desired → the 2.5 h step.
+    expect(xTickStepMs(DAY, 800)).toBe(2.5 * HOUR);
     // 8 d on 800 px → 19.2 h desired → the 1 d step.
     expect(xTickStepMs(8 * DAY, 800)).toBe(DAY);
   });
@@ -376,6 +377,53 @@ describe('xTickStepMs', () => {
         expect(step).toBeGreaterThanOrEqual(X_TICK_MIN_INTERVAL_MS);
         expect(step).toBeGreaterThanOrEqual((spanMs * X_TICK_MIN_GAP_PX) / widthPx);
       }
+    }
+  });
+
+  it('caps the pixel-bound gap at X_TICK_MAX_GAP_PX (dense rungs, tiny overshoot)', () => {
+    for (const spanMs of [
+      2 * HOUR,
+      3 * HOUR,
+      8 * HOUR,
+      DAY,
+      3 * DAY,
+      8 * DAY,
+      30 * DAY,
+      120 * DAY,
+      MAX_SPAN_MS,
+    ]) {
+      for (const widthPx of [350, 800, 1400, 2560]) {
+        const step = xTickStepMs(spanMs, widthPx);
+        const gapPx = (step / spanMs) * widthPx;
+        expect(gapPx).toBeGreaterThanOrEqual(X_TICK_MIN_GAP_PX);
+        // Only the 30 min time floor may space ticks wider than the cap.
+        if (step > X_TICK_MIN_INTERVAL_MS) {
+          expect(gapPx).toBeLessThanOrEqual(X_TICK_MAX_GAP_PX);
+        }
+      }
+    }
+  });
+
+  it('keeps 3+ ticks across a 350 px chart wherever the time floor allows', () => {
+    // An interval of n grid steps always holds ≥ n ticks; the capped gap
+    // keeps span/step ≥ 3 at 350 px at every zoom level down to the 2 h floor.
+    for (const spanMs of [
+      2 * HOUR,
+      4 * HOUR,
+      8 * HOUR,
+      12 * HOUR,
+      DAY,
+      2 * DAY,
+      3 * DAY,
+      5 * DAY,
+      7 * DAY,
+      10 * DAY,
+      30 * DAY,
+      90 * DAY,
+      365 * DAY,
+      MAX_SPAN_MS,
+    ]) {
+      expect(Math.floor(spanMs / xTickStepMs(spanMs, 350))).toBeGreaterThanOrEqual(3);
     }
   });
 });
@@ -658,7 +706,7 @@ describe('isSignificantXTick', () => {
     new Date(y, mo, d, h, mi).getTime();
 
   it('bolds date labels only while the grid is sub-day', () => {
-    const subDay = xTickStepMs(DAY, 800); // the 4 h step
+    const subDay = xTickStepMs(DAY, 800); // the 2.5 h step
     expect(subDay).toBeLessThan(DAY);
     expect(isSignificantXTick(at(2026, 10, 12), subDay)).toBe(true); // midnight → date
     expect(isSignificantXTick(at(2026, 10, 12, 4), subDay)).toBe(false);
@@ -675,7 +723,7 @@ describe('isSignificantXTick', () => {
   });
 
   it('bolds nothing once the grid skips days', () => {
-    const skipped = xTickStepMs(30 * DAY, 800); // the 4 d step
+    const skipped = xTickStepMs(30 * DAY, 800); // the 3 d step
     expect(skipped).toBeGreaterThan(DAY);
     expect(isSignificantXTick(at(2026, 11, 1), skipped)).toBe(false);
     expect(isSignificantXTick(at(2026, 11, 12), skipped)).toBe(false);
@@ -763,7 +811,7 @@ describe('buildBsocSpec (renderer-neutral scene, requirements 2b)', () => {
     expect(dayStep.xTicks.filter((t) => t.bold).map((t) => t.label)).toEqual(['Oct-01']);
     expect(dayStep.xTicks.find((t) => t.label === 'Sep-25')?.bold).toBe(false);
 
-    // Skipped days (30 d on 800 px → the 4 d step): nothing bolds, even
+    // Skipped days (30 d on 800 px → the 3 d step): nothing bolds, even
     // though the window crosses a month boundary.
     const skipped = spec([], { from: at(2026, 8, 25), to: at(2026, 9, 25) });
     expect(skipped.xTicks.some((t) => t.bold)).toBe(false);

@@ -85,6 +85,15 @@ export const X_TICK_MIN_INTERVAL_MS = 30 * 60 * 1000;
  * here: larger = fewer, more widely spaced ticks.
  */
 export const X_TICK_MIN_GAP_PX = 80;
+/**
+ * Ceiling on the gap between adjacent x-axis ticks (px) — the step ladder's
+ * overshoot budget over X_TICK_MIN_GAP_PX: consecutive rungs sit ≤ 1.43×
+ * apart, so a pixel-bound step lands within 1.43 × 80 px ≈ this cap. That
+ * keeps 3+ ticks across a 350 px chart (350 / 115 ≈ 3) at every span; only
+ * the X_TICK_MIN_INTERVAL_MS time floor may space ticks wider (a span that
+ * narrow cannot carry more ticks anyway).
+ */
+export const X_TICK_MAX_GAP_PX = 115;
 
 export interface TimeWindow {
   from: number;
@@ -439,24 +448,53 @@ export const X_TICK_EDGE_MARGIN_PX = 30;
 /**
  * The tick steps the x axis snaps to — rounded up to the next rung so the
  * rendered spacing always clears both floors. Every rung is a whole number of
- * days or a whole fraction of one, so the grid lands on round local times.
+ * days or a rational fraction of one (45 min = 1/32 day, 2.5 d = 5/2 day), so
+ * the grid lands on round local times. Consecutive rungs sit ≤ 1.43× apart —
+ * intermediate rungs keep the gap between X_TICK_MIN_GAP_PX and
+ * X_TICK_MAX_GAP_PX on narrow viewports instead of doubling it.
  */
 const TICK_STEP_LADDER_MS = [
   30 * 60 * 1000,
+  40 * 60 * 1000,
+  45 * 60 * 1000,
   60 * 60 * 1000,
+  75 * 60 * 1000,
+  90 * 60 * 1000,
   2 * 60 * 60 * 1000,
+  2.5 * 60 * 60 * 1000,
+  3 * 60 * 60 * 1000,
   4 * 60 * 60 * 1000,
+  5 * 60 * 60 * 1000,
   6 * 60 * 60 * 1000,
+  8 * 60 * 60 * 1000,
+  10 * 60 * 60 * 1000,
   12 * 60 * 60 * 1000,
+  15 * 60 * 60 * 1000,
+  18 * 60 * 60 * 1000,
   24 * 60 * 60 * 1000,
+  30 * 60 * 60 * 1000,
+  36 * 60 * 60 * 1000,
   2 * 24 * 60 * 60 * 1000,
+  2.5 * 24 * 60 * 60 * 1000,
+  3 * 24 * 60 * 60 * 1000,
   4 * 24 * 60 * 60 * 1000,
+  5 * 24 * 60 * 60 * 1000,
   7 * 24 * 60 * 60 * 1000,
-  16 * 24 * 60 * 60 * 1000,
+  10 * 24 * 60 * 60 * 1000,
+  14 * 24 * 60 * 60 * 1000,
+  20 * 24 * 60 * 60 * 1000,
+  25 * 24 * 60 * 60 * 1000,
   30 * 24 * 60 * 60 * 1000,
+  36 * 24 * 60 * 60 * 1000,
+  45 * 24 * 60 * 60 * 1000,
   60 * 24 * 60 * 60 * 1000,
+  72 * 24 * 60 * 60 * 1000,
   90 * 24 * 60 * 60 * 1000,
+  120 * 24 * 60 * 60 * 1000,
+  150 * 24 * 60 * 60 * 1000,
   180 * 24 * 60 * 60 * 1000,
+  225 * 24 * 60 * 60 * 1000,
+  270 * 24 * 60 * 60 * 1000,
   365 * 24 * 60 * 60 * 1000,
 ];
 
