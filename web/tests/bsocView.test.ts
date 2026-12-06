@@ -32,8 +32,8 @@ const BOUNDS: TimeWindow = { from: T0, to: T0 + DAY };
 const NOW = T0 + 20 * HOUR;
 /** jsdom has no layout — the view falls back to 600 px wide (FALLBACK_*). */
 const WIDTH = 600;
-/** The view's left plot margin (space for the y labels). */
-const PLOT_LEFT = 46;
+/** Full-bleed x: the plot starts at the svg edge (y labels live inside). */
+const PLOT_LEFT = 0;
 
 function series(points: Array<[number, number]>): SeriesResult {
   return {
@@ -130,9 +130,10 @@ describe('d3 chart view (ChartHandle)', () => {
     );
     expect(xTexts.length).toBeGreaterThan(0);
 
-    // y ticks: 0–100 % at 25 % steps.
-    const yGroup = [...svg!.querySelectorAll('g')].find((g) =>
-      (g.getAttribute('transform') ?? '').startsWith(`translate(${PLOT_LEFT},`)
+    // y ticks: 0–100 % at 25 % steps (y axis at x=0; the x axis is
+    // translate(0,bottom), so pin the exact transform).
+    const yGroup = [...svg!.querySelectorAll('g')].find(
+      (g) => g.getAttribute('transform') === `translate(${PLOT_LEFT},0)`
     );
     expect(yGroup?.querySelectorAll('.tick text').length).toBe(5);
 
@@ -344,9 +345,10 @@ describe('d3 chart view (ChartHandle)', () => {
     const view = createChart(el, () => {});
     view.setSpec(buildBsocSpec(data([session()]), BOUNDS, BOUNDS, NOW, WIDTH));
     const rect = el.querySelector('g rect');
-    // Fallback box 600×300; MARGIN {top 16, right 16, bottom 26, left 46}.
-    const innerW = 600 - 46 - 16;
-    expect(Number(rect!.getAttribute('x'))).toBeCloseTo(46 + (14 / 24) * innerW, 1);
+    // Fallback box 600×300; MARGIN {top 16, right 0, bottom 26, left 0} —
+    // full-bleed x, so the inner width is the whole svg width.
+    const innerW = 600;
+    expect(Number(rect!.getAttribute('x'))).toBeCloseTo((14 / 24) * innerW, 1);
     expect(Number(rect!.getAttribute('width'))).toBeCloseTo((3 / 24) * innerW, 1);
     expect(Number(rect!.getAttribute('y'))).toBe(16);
     expect(Number(rect!.getAttribute('height'))).toBe(300 - 16 - 26);
@@ -451,10 +453,55 @@ describe('d3 chart view (ChartHandle)', () => {
     for (const tick of ticks) {
       const match = /^translate\(([^,]+),/.exec(tick.getAttribute('transform') ?? '');
       const x = Number(match?.[1]);
-      expect(x).toBeGreaterThanOrEqual(46); // MARGIN.left
-      expect(x).toBeLessThanOrEqual(600 - 16); // width − MARGIN.right
+      expect(x).toBeGreaterThanOrEqual(0); // full-bleed plot left edge
+      expect(x).toBeLessThanOrEqual(600); // …and right edge
       expect(labels.has(tick.querySelector('text')?.textContent ?? '')).toBe(true);
     }
+    view.dispose();
+    el.remove();
+  });
+
+  it('keeps y labels inside the plot and edge x labels from clipping', () => {
+    const el = mount();
+    const view = createChart(el, () => {});
+    const spec = buildBsocSpec(data([]), BOUNDS, BOUNDS, NOW, WIDTH);
+    view.setSpec(spec);
+    const yGroup = [...el.querySelectorAll('svg g')].find(
+      (g) => g.getAttribute('transform') === 'translate(0,0)'
+    );
+    expect(yGroup).toBeTruthy();
+    const yTexts = [...yGroup!.querySelectorAll('.tick text')];
+    expect(yTexts.length).toBe(5);
+    for (const text of yTexts) {
+      // Inside the plot: inset from the axis, anchored inward (nothing left
+      // of the svg edge to clip).
+      expect(text.getAttribute('x')).toBe('5.5');
+      expect(text.getAttribute('text-anchor')).toBe('start');
+    }
+    // The bottom label rides above its tick — clear of the x tick row.
+    expect(yTexts[0]!.getAttribute('dy')).toBe('-0.5em');
+    expect(yTexts[1]!.getAttribute('dy')).toBe('0.32em');
+
+    const xGroup = [...el.querySelectorAll('g')].find((g) =>
+      (g.getAttribute('transform') ?? '').startsWith('translate(0,')
+    );
+    const textAtX = (xPx: number): Element | undefined =>
+      [...xGroup!.querySelectorAll('.tick')].find((tick) => {
+        const match = /^translate\(([^,]+),/.exec(tick.getAttribute('transform') ?? '');
+        // d3 snaps ticks +0.5 px for crisp low-DPI lines — match within 1 px.
+        return match !== null && Math.abs(Number(match[1]) - xPx) < 1;
+      });
+
+    // Pan so a grid tick lands 10 px from the left edge: its label flips to
+    // start (inward) while the interior stays centered on the tick. Second
+    // pan mirrors it at the right edge (end anchor).
+    view.applyWindow({ from: T0 + 3 * HOUR + 36 * MINUTE, to: T0 + 27 * HOUR + 36 * MINUTE });
+    expect(textAtX(10)?.querySelector('text')?.getAttribute('text-anchor')).toBe('start');
+    expect(textAtX(110)?.querySelector('text')?.getAttribute('text-anchor')).toBe('middle');
+    view.applyWindow({ from: T0 + 24 * MINUTE, to: T0 + 24 * HOUR + 24 * MINUTE });
+    expect(textAtX(590)?.querySelector('text')?.getAttribute('text-anchor')).toBe('end');
+    expect(textAtX(490)?.querySelector('text')?.getAttribute('text-anchor')).toBe('middle');
+
     view.dispose();
     el.remove();
   });
@@ -472,9 +519,11 @@ describe('d3 chart view (ChartHandle)', () => {
     expect(baked.some((t) => t < visible.from || t > visible.to)).toBe(true);
 
     const xTexts = (): number =>
-      [...el.querySelectorAll('g.tick text')].filter((t) => /translate\(0,/.test(
-        t.parentElement?.parentElement?.getAttribute('transform') ?? ''
-      )).length;
+      [...el.querySelectorAll('g.tick text')].filter((t) => {
+        const axis = t.parentElement?.parentElement?.getAttribute('transform') ?? '';
+        // The x axis is translate(0,bottom); the y axis is translate(0,0).
+        return axis.startsWith('translate(0,') && axis !== 'translate(0,0)';
+      }).length;
 
     // Pan to the last loaded day — no setSpec in between (Then rebuilds
     // debounced). Ticks must already sit at both new edges.
@@ -556,9 +605,10 @@ describe('d3 chart view (ChartHandle)', () => {
     expect(spinner!.style.display).toBe('none'); // hidden until a fetch is in flight
     view.setLoadingWindow({ from: T0 + 6 * HOUR, to: T0 + 18 * HOUR });
     expect(spinner!.style.display).toBe('block');
-    // Midpoint T0+12h of the 0–24 h window → x = 46 + 0.5 × 538; y(50) = plot
-    // center of the 600×300 fallback box; −9 centers the 18 px CSS box.
-    expect(spinner!.style.left).toBe(`${46 + 0.5 * (600 - 46 - 16) - 9}px`);
+    // Midpoint T0+12h of the 0–24 h window → x = 0.5 × 600 (full-bleed);
+    // y(50) = plot center of the 600×300 fallback box; −9 centers the 18 px
+    // CSS box.
+    expect(spinner!.style.left).toBe(`${0.5 * 600 - 9}px`);
     expect(spinner!.style.top).toBe(`${16 + (300 - 16 - 26) / 2 - 9}px`);
     view.setLoadingWindow(null);
     expect(spinner!.style.display).toBe('none');
@@ -576,7 +626,7 @@ describe('d3 chart view (ChartHandle)', () => {
     const before = spinner.style.left;
     // Pan to [0, 12 h]: the loading midpoint (12 h) now maps to the right edge.
     view.applyWindow({ from: T0, to: T0 + 12 * HOUR });
-    expect(spinner.style.left).toBe(`${600 - 16 - 9}px`);
+    expect(spinner.style.left).toBe(`${600 - 9}px`);
     expect(spinner.style.left).not.toBe(before);
     // Size is CSS-class-held — never written inline, so it cannot zoom.
     expect(spinner.style.width).toBe('');

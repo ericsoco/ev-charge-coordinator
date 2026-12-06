@@ -16,13 +16,16 @@ import { scaleLinear, scaleTime, type ScaleLinear, type ScaleTime } from 'd3-sca
 import { area, line } from 'd3-shape';
 import {
   AXIS_LABEL_COLOR,
+  AXIS_LABEL_FONT_PX,
   AXIS_LABEL_MUTED_COLOR,
   AXIS_LABEL_STRONG_COLOR,
   AXIS_TICK_LENGTH,
   EV_COLOR,
   HOME_COLOR,
   formatXTick,
+  xTickLabelPlacement,
   xTicksInWindow,
+  Y_TICK_LABEL_INSET_PX,
   type BsocPoint,
   type BsocSpec,
   type TimeWindow,
@@ -224,18 +227,30 @@ export function createChart(
       .attr('stroke-width', (d) => (xBold.has(d) ? 2 : null));
     xAxisG
       .selectAll<SVGTextElement, number>('.tick text')
+      .attr('font-size', AXIS_LABEL_FONT_PX)
+      .attr('text-anchor', (d) => xTickLabelPlacement(x!(d), w).textAnchor)
+      .attr('x', (d) => xTickLabelPlacement(x!(d), w).dxPx)
       .attr('font-weight', (d) => (xBold.has(d) ? 'bold' : null))
       .attr('fill', (d) => (xBold.has(d) ? AXIS_LABEL_STRONG_COLOR : AXIS_LABEL_MUTED_COLOR));
 
+    // Y labels live inside the plot (the x axis is full-bleed — nothing may
+    // consume the left gutter): inward tick marks, labels just right of the
+    // axis. The bottom label rides above its tick so it clears the x tick row.
     yAxisG.attr('transform', `translate(${MARGIN.left},0)`).call(
       axisLeft(y)
         .tickValues(spec.yTicks.map((t) => t.value))
-        .tickSize(AXIS_TICK_LENGTH)
+        .tickSize(-AXIS_TICK_LENGTH)
         .tickFormat((d) => yLabels.get(+d) ?? `${d}%`)
     );
     yAxisG.select('.domain').remove();
     yAxisG.selectAll('.tick line').attr('stroke', AXIS_LABEL_COLOR);
-    yAxisG.selectAll('.tick text').attr('fill', AXIS_LABEL_COLOR);
+    yAxisG
+      .selectAll<SVGTextElement, number>('.tick text')
+      .attr('fill', AXIS_LABEL_COLOR)
+      .attr('font-size', AXIS_LABEL_FONT_PX)
+      .attr('x', Y_TICK_LABEL_INSET_PX)
+      .attr('text-anchor', 'start')
+      .attr('dy', (_, i) => (i === 0 ? '-0.5em' : '0.32em'));
   };
 
   const config: ChartViewConfig<BsocSpec> = {

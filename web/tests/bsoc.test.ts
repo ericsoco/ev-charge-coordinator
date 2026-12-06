@@ -31,9 +31,11 @@ import {
   spanOf,
   touchReadout,
   X_TICK_EDGE_MARGIN_PX,
+  X_TICK_LABEL_HALF_PX,
   X_TICK_MAX_GAP_PX,
   X_TICK_MIN_GAP_PX,
   X_TICK_MIN_INTERVAL_MS,
+  xTickLabelPlacement,
   xTickStepMs,
   xTicksInWindow,
   xTicksMs,
@@ -498,7 +500,8 @@ describe('xTicksInWindow (live render slice)', () => {
     new Date(y, mo, d, h, mi).getTime();
 
   it('drops ticks within X_TICK_EDGE_MARGIN_PX of either edge of the live window', () => {
-    const win = { from: at(2026, 10, 12, 0, 15), to: at(2026, 10, 12, 23, 45) };
+    // Window edges sit ON grid ticks so the margin demonstrably drops them.
+    const win = { from: at(2026, 10, 12, 0, 0), to: at(2026, 10, 12, 23, 30) };
     const ticks = xTicksMs(win, 30 * MINUTE);
     const shown = xTicksInWindow(ticks, win, 800);
     const marginMs = (spanOf(win) * X_TICK_EDGE_MARGIN_PX) / 800;
@@ -529,6 +532,30 @@ describe('xTicksInWindow (live render slice)', () => {
     const baked = xTicksMs(coverage, 2 * HOUR);
     const beyond = { from: at(2026, 10, 12, 0), to: at(2026, 10, 13, 0) };
     expect(xTicksInWindow(baked, beyond, 600)).toEqual([]);
+  });
+});
+
+describe('xTickLabelPlacement (edge labels never clip)', () => {
+  it('flips near-edge labels inward and centers interior labels on the tick', () => {
+    const pad = 3; // AXIS_TICK_LENGTH + 0.5
+    expect(xTickLabelPlacement(0, 350)).toEqual({ textAnchor: 'start', dxPx: pad });
+    expect(xTickLabelPlacement(X_TICK_LABEL_HALF_PX - 1, 350)).toEqual({
+      textAnchor: 'start',
+      dxPx: pad,
+    });
+    expect(xTickLabelPlacement(X_TICK_LABEL_HALF_PX, 350)).toEqual({
+      textAnchor: 'middle',
+      dxPx: 0,
+    });
+    expect(xTickLabelPlacement(350 - X_TICK_LABEL_HALF_PX, 350)).toEqual({
+      textAnchor: 'middle',
+      dxPx: 0,
+    });
+    expect(xTickLabelPlacement(350, 350)).toEqual({ textAnchor: 'end', dxPx: -pad });
+    expect(xTickLabelPlacement(350 - X_TICK_LABEL_HALF_PX + 1, 350)).toEqual({
+      textAnchor: 'end',
+      dxPx: -pad,
+    });
   });
 });
 

@@ -70,8 +70,21 @@ export const AXIS_LABEL_COLOR = '#909090';
 export const AXIS_LABEL_STRONG_COLOR = '#616161';
 /** All other x tick labels — lighter than AXIS_LABEL_COLOR for contrast. */
 export const AXIS_LABEL_MUTED_COLOR = '#a8a8a8';
+/** Axis tick label font size (px) — chart chrome is uniformly this size. */
+export const AXIS_LABEL_FONT_PX = 11;
 /** Axis tick length (px). */
 export const AXIS_TICK_LENGTH = 2.5;
+/**
+ * X inset for y tick labels — inside the plot (the x axis is full-bleed, so
+ * nothing may consume the left gutter or clip outside the svg).
+ */
+export const Y_TICK_LABEL_INSET_PX = 5.5;
+/**
+ * Half-width of the widest x tick label at AXIS_LABEL_FONT_PX (e.g.
+ * `12:15am` ≈ 42 px) — inside this distance from an svg edge the label flips
+ * to an inward anchor instead of centering on its tick.
+ */
+export const X_TICK_LABEL_HALF_PX = 24;
 /**
  * Floor on the spacing between x-axis ticks, ms (30 min). Tweak here to change
  * tick density: larger = fewer, more widely spaced ticks (ECharts may still
@@ -439,11 +452,12 @@ export function evGapLine(
 }
 
 /**
- * Keep x tick labels this far from the chart's left/right edges (px) so they
- * never clip the canvas. Applied at render time (xTicksInWindow), against the
- * live window, so it tracks the window the user is actually looking at.
+ * Keep x ticks this far from the chart's left/right edges (px) so their tick
+ * marks are not glued to the svg border (labels themselves cannot clip — edge
+ * labels anchor inward, see xTickLabelPlacement). Applied at render time
+ * (xTicksInWindow), against the live window.
  */
-export const X_TICK_EDGE_MARGIN_PX = 30;
+export const X_TICK_EDGE_MARGIN_PX = 6;
 
 /**
  * The tick steps the x axis snaps to — rounded up to the next rung so the
@@ -563,6 +577,26 @@ export function xTicksInWindow(
 ): number[] {
   const marginMs = widthPx > 0 ? (spanOf(win) * X_TICK_EDGE_MARGIN_PX) / widthPx : 0;
   return ticks.filter((t) => t >= win.from + marginMs && t <= win.to - marginMs);
+}
+
+export interface XTickLabelPlacement {
+  textAnchor: 'start' | 'middle' | 'end';
+  /** x offset from the tick (px) — keeps an anchored label off the tick mark. */
+  dxPx: number;
+}
+
+/**
+ * Label placement for an x tick at `xPx` on a `widthPx`-wide chart: within
+ * X_TICK_LABEL_HALF_PX of an svg edge the label hugs its tick inward ('start'
+ * at the left, 'end' at the right) so it can never clip; interior labels
+ * center on the tick.
+ */
+export function xTickLabelPlacement(xPx: number, widthPx: number): XTickLabelPlacement {
+  if (xPx < X_TICK_LABEL_HALF_PX) return { textAnchor: 'start', dxPx: AXIS_TICK_LENGTH + 0.5 };
+  if (xPx > widthPx - X_TICK_LABEL_HALF_PX) {
+    return { textAnchor: 'end', dxPx: -(AXIS_TICK_LENGTH + 0.5) };
+  }
+  return { textAnchor: 'middle', dxPx: 0 };
 }
 
 /**

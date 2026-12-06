@@ -29,8 +29,14 @@ import {
   type TransitionClock,
 } from './sessionsSelector';
 
-/** Plot padding — shared by every view on the page (x-scales must align). */
-export const MARGIN = { top: 16, right: 16, bottom: 26, left: 46 };
+/**
+ * Plot padding — shared by every view on the page (x-scales must align).
+ * Full-bleed in x: the container's own 16 px panel padding is the only inset,
+ * so both charts plot [0, width] and the linked cursor lines up; y tick labels
+ * live inside the plot and edge x labels anchor inward (nothing may clip).
+ * top/bottom keep headroom for the weather strip and the x tick labels.
+ */
+export const MARGIN = { top: 16, right: 0, bottom: 26, left: 0 };
 /** jsdom has no layout — keep tick/pan math sane when the box measures 0. */
 export const FALLBACK_WIDTH = 600;
 export const FALLBACK_HEIGHT = 300;

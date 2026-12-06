@@ -26,7 +26,8 @@ const T0 = Date.UTC(2026, 10, 10, 0, 0, 0);
 const BOUNDS: TimeWindow = { from: T0, to: T0 + DAY };
 /** jsdom has no layout — the view falls back to 600 px wide (FALLBACK_*). */
 const WIDTH = 600;
-const PLOT_LEFT = 46;
+/** Full-bleed x: the plot starts at the svg edge (y labels live inside). */
+const PLOT_LEFT = 0;
 /** Fallback height 300 → plot top 16 + 24 px weather strip, bottom 274 →
  * the symmetric zero line sits at the data region's center, 157. */
 const ZERO_Y = 157;
@@ -89,7 +90,7 @@ describe('sys chart view (SysChartHandle)', () => {
 
     // Zero line: full plot width, dead center of the symmetric domain.
     const zero = svg!.querySelector('path.zero-line');
-    expect(zero?.getAttribute('d')).toBe(`M${PLOT_LEFT},${ZERO_Y}L${WIDTH - 16},${ZERO_Y}`);
+    expect(zero?.getAttribute('d')).toBe(`M${PLOT_LEFT},${ZERO_Y}L${WIDTH},${ZERO_Y}`);
     expect(zero?.getAttribute('stroke')).toBe('#9aa0a6');
 
     const tickTexts = [...svg!.querySelectorAll('g.tick text')];
@@ -148,9 +149,9 @@ describe('sys chart view (SysChartHandle)', () => {
     expect(unitLines).toHaveLength(2);
     expect(unitLines[0]?.textContent).toBe('kWh');
     expect(unitLines[1]?.textContent).toBe('kWh');
-    // Same x as the value line above (d3's tick text x = −(tick + padding)),
-    // so both lines right-align; dy drops it one line down.
-    expect(unitLines[0]?.getAttribute('x')).toBe('-5.5');
+    // Same x as the value line above (the inside-plot y-label inset), so both
+    // lines start together; dy drops it one line down.
+    expect(unitLines[0]?.getAttribute('x')).toBe('5.5');
     expect(unitLines[0]?.getAttribute('dy')).toBe('1.15em');
     view.dispose();
     el.remove();
@@ -164,10 +165,14 @@ describe('sys chart view (SysChartHandle)', () => {
     expect(corners).toHaveLength(2);
     expect(corners[0]?.textContent).toBe('Energy added');
     expect(corners[1]?.textContent).toBe('Energy used');
-    // Top sits just under the reserved weather strip; bottom just above the axis.
-    expect(corners[0]?.getAttribute('x')).toBe(String(PLOT_LEFT + 6));
+    // Top sits just under the reserved weather strip; bottom just above the
+    // axis. Both hug the right inset (anchored inward) so they clear the
+    // inside-left y tick labels.
+    expect(corners[0]?.getAttribute('x')).toBe(String(WIDTH - 6));
+    expect(corners[0]?.getAttribute('text-anchor')).toBe('end');
     expect(corners[0]?.getAttribute('y')).toBe(String(MARGIN.top + WEATHER_STRIP_PX + 14));
-    expect(corners[1]?.getAttribute('x')).toBe(String(PLOT_LEFT + 6));
+    expect(corners[1]?.getAttribute('x')).toBe(String(WIDTH - 6));
+    expect(corners[1]?.getAttribute('text-anchor')).toBe('end');
     expect(corners[1]?.getAttribute('y')).toBe(String(FALLBACK_HEIGHT - MARGIN.bottom - 6));
     // #a0a0a0 on light surfaces, the inverted value on dark — same contrast.
     expect(corners[0]?.getAttribute('style')).toBe('fill: light-dark(#a0a0a0, #5f5f5f)');
@@ -282,7 +287,7 @@ describe('sys chart view (SysChartHandle)', () => {
     view.applyWindow(win);
     expect(sink).toHaveBeenCalledWith(win);
     // The spec's window rides along: the x scale now spans the new window.
-    const mid = view.pixelToTs(PLOT_LEFT + (WIDTH - 16 - PLOT_LEFT) / 2);
+    const mid = view.pixelToTs(WIDTH / 2);
     expect(mid).toBeCloseTo((win.from + win.to) / 2, -3);
     expect(view.width()).toBe(WIDTH);
     view.dispose();
@@ -338,7 +343,7 @@ describe('sys chart view (SysChartHandle)', () => {
     expect(edges[0].getAttribute('x2')).toBe(String(WIDTH - MARGIN.right));
     expect(edges.every((edge) => edge.getAttribute('stroke') === AXIS_LABEL_COLOR)).toBe(true);
 
-    const stride = iconStride((WIDTH - PLOT_LEFT - 16) / 24);
+    const stride = iconStride(WIDTH / 24); // hour width on the full-bleed axis
     const kept = hours.filter((hour) => Math.floor(hour.tsMs / HOUR) % stride === 0);
     const texts = [...bar!.querySelectorAll('text')];
     expect(texts).toHaveLength(kept.length);
@@ -455,7 +460,7 @@ describe('sys chart view (SysChartHandle)', () => {
     expect(el.querySelectorAll('.weather-bar rect')).toHaveLength(26); // T0+47 .. T0+72 h
 
     // Icons thin on the same stride over the panned window.
-    const stride = iconStride((WIDTH - PLOT_LEFT - 16) / 24);
+    const stride = iconStride(WIDTH / 24); // hour width on the full-bleed axis
     const kept = hours.filter(
       (hour) =>
         hour.tsMs >= panned.from - HOUR &&
