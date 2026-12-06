@@ -521,8 +521,10 @@ describe('d3 chart view (ChartHandle)', () => {
     // Home dot = second marker (overlay order: rule, ev dot, home dot).
     const homeDot = el.querySelectorAll<HTMLDivElement>('div[aria-hidden]')[2]!;
     const before = homeDot.style.top;
-    // Pan the window forward: the rule keeps its px while its timestamp scrubs.
-    view.applyWindow({ from: T0 + 6 * HOUR, to: T0 + 18 * HOUR });
+    // Move the window so the anchored px lands on a different timestamp
+    // (a window concentric with the anchor px would leave its ts fixed):
+    // the rule keeps its px while its timestamp scrubs.
+    view.applyWindow({ from: T0 + 6 * HOUR, to: T0 + 15 * HOUR });
     expect(rule!.style.display).toBe('block');
     expect(rule!.style.left).toBe('300px');
     expect(homeDot.style.top).not.toBe(before);
