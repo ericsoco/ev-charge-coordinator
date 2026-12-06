@@ -10,7 +10,7 @@
 import { Command } from 'commander';
 import { createConnection } from 'node:net';
 import { createInterface } from 'node:readline';
-import { setProxyLogSink } from '../services/index.js';
+import { setProxyLogSink, paintProxyLine } from '../services/index.js';
 import {
   clearRuntimeState,
   readRuntimeState,
@@ -527,9 +527,10 @@ export function createStartCommand(deps: StartCommandDeps): Command {
 
       // A [proxy] line can arrive while the prompt is on screen; write it, then
       // re-render the prompt so the line never lands inside the prompt text.
+      // Severity comes from paintProxyLine: failures red, routine traffic grey.
       let awaitingInput = false;
       const renderProxyLog = (text: string): void => {
-        console.log(paint.info(text));
+        console.log(paintProxyLine(text));
         if (awaitingInput) rl.prompt(true);
       };
       setProxyLogSink(renderProxyLog);
