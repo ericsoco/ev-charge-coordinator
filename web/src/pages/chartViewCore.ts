@@ -12,13 +12,10 @@
  */
 import { pointers } from 'd3-selection';
 import {
-  inertiaStep,
   panBy,
   panMsFor,
   sampleAtOrBefore,
   spanOf,
-  TOUCH_INERTIA_FRAME_MS,
-  touchPanMsFor,
   touchReadout,
   zoomAt,
   type TimeWindow,
@@ -46,6 +43,59 @@ export const FALLBACK_HEIGHT = 300;
 /** Cursor-rule intersection marker: outer size incl. the 2 px stroke (px). */
 export const DOT_SIZE = 9;
 const DOT_R = DOT_SIZE / 2;
+
+/**
+ * Touch-pan feel knobs — the single tunable block for how a single-finger
+ * drag moves the window, shared by every chart (the behavior runs in
+ * createChartViewCore below).
+ */
+
+/**
+ * Touch single-finger drag rate: the drag slides the printed chart under
+ * the finger (grab-the-chart) at this multiple of the finger travel, so the
+ * chart glides faster than the touch. 1 = chart matches the finger; 2 = one
+ * finger-width of drag sweeps two chart-widths' worth of time.
+ */
+export const TOUCH_PAN_RATE = 2;
+
+/**
+ * Touch single-finger drag delta → window delta: drag LEFT moves the window
+ * FORWARD (the chart follows the finger, like sliding a printed chart).
+ * Opposite sign to the mouse drag-scrub (panMsFor), scaled by
+ * TOUCH_PAN_RATE — touch-only; the mouse drag-scrub and the wheel scrub
+ * keep their own direction and 1:1 rate.
+ */
+export function touchPanMsFor(deltaX: number, pxWidth: number, span: number): number {
+  return -TOUCH_PAN_RATE * panMsFor(deltaX, pxWidth, span);
+}
+
+/**
+ * The ≈60 Hz frame TOUCH_INERTIA_DECAY is calibrated to: touch velocities
+ * are tracked in px per frame of this duration (rAF delivers such frames).
+ */
+export const TOUCH_INERTIA_FRAME_MS = 1000 / 60;
+
+/**
+ * Touch-pan inertia: after a single-finger pan lifts, the window keeps
+ * gliding with slight inertia — each frame covers TOUCH_INERTIA_DECAY × the
+ * previous frame's distance — until it comes to rest or the next
+ * interaction. THE feel knob: 0.85 ≈ a short ~0.4 s coast from a flick,
+ * sweeping ~6.7× the last frame's pan; raise toward 0.95 for a long floaty
+ * glide, lower toward 0.7 for a nudge. Skipped under
+ * prefers-reduced-motion.
+ */
+export const TOUCH_INERTIA_DECAY = 0.85;
+/** Inertia rests once the decayed per-frame glide drops below this (px). */
+export const TOUCH_INERTIA_STOP_PX = 0.25;
+
+/**
+ * One inertia frame: decay `velocityPx` (finger px per TOUCH_INERTIA_FRAME_MS
+ * frame) to the next frame's velocity — null once the glide has come to rest.
+ */
+export function inertiaStep(velocityPx: number): number | null {
+  const next = velocityPx * TOUCH_INERTIA_DECAY;
+  return Math.abs(next) < TOUCH_INERTIA_STOP_PX ? null : next;
+}
 
 /** Unique clip-path ids across every view sharing this module. */
 let clipSeq = 0;
@@ -171,7 +221,7 @@ export function createChartViewCore<TSpec>(
     sink(win);
   };
   // Touch-pan inertia: a single-finger flick keeps gliding after lift —
-  // per-frame velocity decay in pure math (bsocChart's inertiaStep), driven
+  // per-frame velocity decay in pure math (inertiaStep above), driven
   // on the transition clock's rAF — until rest or the next interaction.
   // Skipped entirely under prefers-reduced-motion.
   let inertiaFrame: number | null = null;
