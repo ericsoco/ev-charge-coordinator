@@ -92,8 +92,10 @@ AFTER ZOOX -- CONTINUE TASK:
         While dragging, the rule + intersection points should move more slowly than the chart drag-pan;
         i.e., the chart should pan faster than the touch drag, so while the rule stays fixed to the touch
         x-position, the chart is gliding under the touch faster and so the rule is scrubbing along the chart.
+            --> commit 15567fc
     3. Add some slight inertia to horizontal pan via touches. Make the amount of inertia easily tunable
         via a single const (in code).
+            --> `TOUCH_INERTIA_DECAY`
     4. Tick labels are not obeying the same viewport buffer logic as the chart data series -- as I pan
         and zoom, they don't refresh quickly enough, leaving empty space at chart edges.
     5. Bolding on more important / boundary tick labels:
@@ -110,27 +112,61 @@ AFTER ZOOX -- CONTINUE TASK:
         content after the separator on the right (and remove the separator).
 
 ## Then page container
-[ ] gesture detection for swipe between pages is too forgiving -- a slow/small sideways
+Handful of changes on Then page:
+1. Charts take up a lot of real estate on Then page, as designed; this means that
+    scrolling the page vertically can be challenging, as the user needs to find space
+    in the viewport that is _not_ a chart, in order to scroll the page. Vertical
+    single-touch drags on the chart aren't mapped to any chart interaction, can we
+    detect these and treat as page scrolls instead of chart interactions? Note this
+    will need to be tunable (via code) so I can dial in the feel.
+2. Gesture detection for swipe between pages is too greedy -- a slow/small sideways
     tap-drag (to scroll) is interpreted as a swipe, causing unintentional navigation
-[ ] when rotating small viewport to landscape, move the navbar to the left side
+    and interfering with the ability to pull the viewport left/right when needed
+3. When rotating a small oblong viewport to landscape, move the navbar to the left side
+    instead of covering up a lot of valuable horizontal real estate
+
 [ ] Need to design Then page container, to make information hierarchy clearer
-[ ] can't scroll entire page when over chart, and charts take up a lot of real estate
+
 
 ## Charts
-[ ] take a careful look at the chart, some charging sessions appear strange.
-    e.g. Nov 23-27: marked as a session, but no actual charging during the time (darker band).
-        however, the BSoC increases during this time...what happened here?
-[ ] After the above/below centerline refinement above, we can probably simplify the legend
-    to show only a single lineitem for grid export/import, and a single lineitem for battery dis/charge.
-    Give a bit more thought after playing with the new impl.
+For both charts (implement in chartViewCore so it's applicable to all charts) --
+Chart touch device interaction redesign: separate pan (immediate touch drag) from scrub (long-hold touch drag).
+* When touchstart --> touchmove < 150ms: pan the chart. Maintain current momentum/inertia settings.
+* When touchstart held for ~150-250ms, scrub the chart (update rule + interaction points).
+    * Trigger a light haptic feedback tick to indicate to the user we've "snapped" into scrub mode
+    * When scrubbing to within 10% of the viewport edge, automatically pan the chart while the
+        touch position remains close to the edge. Make the pan speed here tunable via a code constant.
+* On tap (quick touchstart --> touchend with minimal movement), reposition the
+    rule + interaction points to the location of the touch
+* Two-finger left/right movement pans the chart. Note this may interfere with two-finger pinch+zoom,
+    so we should only add this if we can implement it in a way that does not cause interference.
+    As such, this should be done on a separate commit in case it needs rollback; tell me about any
+    relevant tunables so I can try adjusting thresholds manually as needed.
+* Cleanup note: I see some inertia settings were added to bsocChart.ts, but this behavior should exist
+    for all charts and therefore should be in chartViewCore. We may need a refactor to DRY this out
+    before starting on the above work.
+
+
+Handful of small chart-related changes:
+1. [System chart only] Do not display weather icons when zoomed out to the point where the icons don't fit within
+    their irradiance rects. In that case, only display the irradiance rects.
+2. [Both charts] Min spacing between y-axis ticks needs to be greater.
+    On a small viewport (e.g. iphone SE in landscape), the y-axis ticks are too cramped.
+3. [Both charts] The rule + intersection points should not be rendered outside of the visible chart area;
+    right now, they're appearing over the y-axis. Similarly, tap-dragging in the y-axis area
+    causes chart interaction (e.g. pan), which it should not.
+
+[ ] Simplify the legend to show only a single lineitem for grid export/import, and a single lineitem
+    for battery dis/charge. Give a bit more thought after playing with the current impl.
 [ ] y-axis domain should not change on pan/zoom, it should remain constant.
     ...but then how do we set it? smaller values will never scale, they'll be pinned to the domain
     set by the annual min/max...
     [ ] maybe it's ok if y-axis domain changes, as long as it animates? the jump is what's awkward.
+[ ] take a careful look at the chart, some charging sessions appear strange.
+    e.g. Nov 23-27: marked as a session, but no actual charging during the time (darker band).
+        however, the BSoC increases during this time...what happened here?
 [ ] Should y-axis be in kW or kWh? FranklinWH uses kW, evcc uses kWh.
     It seems the data are measured in kWh, so could use kW but would require conversion?
-[ ] when scrolling while zoomed out, the weather icons flicker over the irradiance backgrounds
-    --> should just not display icons when they don't fit in their irradiance rects
 
 ## Session selector
 [ ] Session selector refinements
