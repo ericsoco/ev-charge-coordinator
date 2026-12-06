@@ -1,7 +1,7 @@
 /**
  * Shared view core for the D3 time charts (BSoC + system monitor): the
  * interaction surface both charts expose identically — window transitions
- * (applyWindow/animateTo), the down-only cursor rule + intersection
+ * (applyWindow/animateTo), the persistent cursor rule + intersection
  * markers, the preload spinner, mouse drag-scrub, two-pointer pinch, and
  * the handle plumbing. Each view keeps its own scene rendering (scales,
  * paths, axes) and supplies it through `ChartViewConfig` hooks.
@@ -44,6 +44,13 @@ export function nextClipId(): string {
   return `evcc-plot-${++clipSeq}`;
 }
 
+/**
+ * Every mounted chart element — "the charts" for the cursor rule's
+ * press-clear: a press/touch outside all of them clears a shown rule,
+ * while a press inside any chart re-anchors that chart's rule instead.
+ */
+const mountedCharts = new Set<HTMLElement>();
+
 /** Chart width with the jsdom fallback (shared by views and pan math). */
 export function chartWidthOf(el: HTMLElement): number {
   return el.clientWidth || FALLBACK_WIDTH;
@@ -69,6 +76,18 @@ export interface CoreChartHandle<TSpec> {
    * when the cursor leaves the chart (page shows the newest sample then).
    */
   onPointerMove(handler: (tsMs: number | null) => void): void;
+  /**
+   * Anchor the cursor rule + dots at `tsMs`'s x, or clear them with null.
+   * Programmatic (the page's cross-chart mirror): emits nothing back through
+   * `onRuleChange`; a no-op while the view has no x scale yet.
+   */
+  setRuleTs(tsMs: number | null): void;
+  /**
+   * Replace the rule sink: the x-axis timestamp of a gesture-anchored rule,
+   * or null when it is cleared — the page mirrors the rule into the peer
+   * chart while the charts are synced.
+   */
+  onRuleChange(handler: (tsMs: number | null) => void): void;
   /** Show the preload spinner anchored to `win`, or hide it with null. */
   setLoadingWindow(win: TimeWindow | null): void;
   /** Chart x pixel → axis timestamp (for cursor-anchored wheel zoom). */
@@ -103,13 +122,14 @@ export function createChartViewCore<TSpec>(
   onDataZoom: (win: TimeWindow) => void,
   config: ChartViewConfig<TSpec>
 ): CoreChartHandle<TSpec> {
+  mountedCharts.add(el);
   let sink = onDataZoom;
   let pointerSink: (tsMs: number | null) => void = () => {};
   let spec: TSpec | null = null;
   let currentWindow: TimeWindow | null = null;
   /** Window whose preload is in flight (spinner anchor), null = hidden. */
   let loadingWin: TimeWindow | null = null;
-  /** Px anchor of a held cursor rule; re-applied when data reloads. */
+  /** Px anchor of a shown cursor rule; re-applied on every redraw. */
   let currentPx: number | null = null;
   const chartWidth = (): number => chartWidthOf(el);
   const tsAtX = (px: number): number | null => config.tsAtX(px);
@@ -117,7 +137,11 @@ export function createChartViewCore<TSpec>(
   const draw = (): void => {
     if (spec === null || currentWindow === null) return;
     config.render(spec, currentWindow);
-    positionSpinner(); // scales just moved — keep the anchor on the data
+    // Scales just moved — keep the anchors on the data: the spinner tracks
+    // its window, and a shown rule stays px-anchored (scrubbing along as
+    // the window pans/zooms).
+    positionSpinner();
+    if (currentPx !== null) setRule(currentPx);
   };
 
   // Eased focus transition (animateTo): any user input cancels it so a
@@ -142,11 +166,12 @@ export function createChartViewCore<TSpec>(
   el.addEventListener('pointerdown', onUserInput, { passive: true, capture: true });
   el.addEventListener('touchstart', onUserInput, { passive: true, capture: true });
 
-  // Down-only cursor rule: a 1 px medium-light grey line at the pointer x —
-  // the readout's anchor — visible only while a button/finger is down, and
-  // truncated to the y-axis (plot) bounds. One intersection marker per
-  // series sits where it crosses the series edge: stroked in the series
-  // color, 60% white fill.
+  // Cursor rule: a 1 px medium-light grey line at the pointer x — the
+  // readout's anchor — truncated to the y-axis (plot) bounds. Shown while a
+  // button/finger is down and kept at its last anchor after release; a
+  // press/touch re-anchors or clears it. One intersection marker per series
+  // sits where it crosses the series edge: stroked in the series color, 60%
+  // white fill.
   const overlay = (style: Record<string, string>): HTMLElement => {
     const node = document.createElement('div');
     node.setAttribute('aria-hidden', 'true');
@@ -209,6 +234,18 @@ export function createChartViewCore<TSpec>(
     const ts = tsAtX(px);
     config.markers().forEach((marker, index) => positionDot(dots[index]!, ts, marker.points));
   };
+  let ruleSink: (tsMs: number | null) => void = () => {};
+  /** Anchor the rule for a gesture + announce its timestamp (page mirror). */
+  const anchorRule = (px: number): void => {
+    setRule(px);
+    ruleSink(tsAtX(px));
+  };
+  /** Clear a shown rule + announce it (idempotent). */
+  const clearRule = (): void => {
+    if (currentPx === null) return;
+    setRule(null);
+    ruleSink(null);
+  };
   /**
    * Anchor the spinner to the midpoint of the window being fetched: it pans
    * and zooms WITH the data (recomputed from the live scales each draw)
@@ -232,11 +269,12 @@ export function createChartViewCore<TSpec>(
     spinner.style.display = 'block';
   };
 
-  // Mouse: down-only rule + drag-scrub pan (the wheel path stays in the
+  // Mouse: persistent rule + drag-scrub pan (the wheel path stays in the
   // page). The pan tracks on the window so the scrub survives the cursor
   // leaving the chart mid-drag (the multitouch article's pointer capture
   // note); the rule anchors at the exact press point (covering
-  // click-without-move) and pins the readout there; release clears it.
+  // click-without-move) and pins the readout there. Release keeps the rule
+  // at its last anchor; passive hover neither moves nor clears it.
   let dragging = false;
   let lastDragX: number | null = null;
   const onMouseDown = (event: MouseEvent): void => {
@@ -244,7 +282,7 @@ export function createChartViewCore<TSpec>(
     dragging = true;
     const px = pointers(event, el)[0][0];
     lastDragX = px;
-    setRule(px);
+    anchorRule(px);
     pointerSink(tsAtX(px));
   };
   const panDrag = (px: number, buttons: number): void => {
@@ -271,8 +309,8 @@ export function createChartViewCore<TSpec>(
     const px = pointers(event, el)[0][0];
     // Pan first, then align the rule/dots to the scale the pan just moved.
     panDrag(px, event.buttons);
-    // Rule is down-only: shown while a button is held, hidden on hover.
-    setRule(event.buttons > 0 ? px : null);
+    // A held button drags the rule along; hover only feeds the readout.
+    if (event.buttons > 0) anchorRule(px);
     pointerSink(tsAtX(px));
   };
   // Window-level tracking so a drag keeps panning outside the chart; events
@@ -288,11 +326,9 @@ export function createChartViewCore<TSpec>(
   const onMouseUp = (): void => {
     dragging = false;
     lastDragX = null;
-    setRule(null);
   };
   const onMouseLeave = (): void => {
-    setRule(null);
-    pointerSink(null);
+    pointerSink(null); // readout falls back to the newest sample
   };
 
   // Touch: single-finger drag-scrub + pinned readout, two-finger pinch zoom
@@ -323,15 +359,14 @@ export function createChartViewCore<TSpec>(
       return; // two or more fingers down: readout frozen (touchReadout 'freeze')
     }
     if (next.action === 'freeze') return; // still down: rule stays put
-    if (next.action !== 'pin') setRule(null); // lifted: the rule is down-only
     if (next.action === 'keep') {
       lastTouchX = null;
-      return; // single-finger lift: readout persists
+      return; // single-finger lift: rule + readout persist at their anchor
     }
     if (next.action === 'reset') {
       lastTouchX = null;
       pointerSink(null);
-      return;
+      return; // multi-finger lift: readout resets, the rule stays
     }
     // 'pin': single finger — scrub the window and pin the readout at the touch.
     const px = pointers(event, el)[0][0];
@@ -348,7 +383,7 @@ export function createChartViewCore<TSpec>(
       }
     }
     lastTouchX = px;
-    setRule(px);
+    anchorRule(px);
     pointerSink(tsAtX(px));
   };
   const onTouchStart = (event: TouchEvent): void => {
@@ -372,6 +407,22 @@ export function createChartViewCore<TSpec>(
   docWin?.addEventListener('mousemove', onDragMove);
   el.addEventListener('mousemove', onMouseMove);
   el.addEventListener('mouseleave', onMouseLeave);
+  // A press/touch outside every chart clears a shown rule (the "next
+  // interaction" that ends its persistence). Capture phase: a press inside
+  // any chart — which re-anchors that chart's rule in its own handlers —
+  // is skipped here and wins after.
+  const onDocumentPress = (event: Event): void => {
+    const target = event.target;
+    if (target instanceof Node) {
+      for (const chart of mountedCharts) {
+        if (chart.contains(target)) return;
+      }
+    }
+    clearRule();
+  };
+  const doc = el.ownerDocument;
+  doc.addEventListener('mousedown', onDocumentPress, { capture: true });
+  doc.addEventListener('touchstart', onDocumentPress, { capture: true });
   // Non-passive so the preventDefaults take: touchstart's suppresses the
   // browser's emulated mouse events (above); touchmove's blocks any residual
   // page scroll while a gesture is in flight.
@@ -384,8 +435,7 @@ export function createChartViewCore<TSpec>(
     setSpec(next) {
       spec = next;
       currentWindow = config.window(next).visible;
-      draw();
-      if (currentPx !== null) setRule(currentPx); // data reloaded under a held pointer
+      draw(); // re-anchors a shown rule + the spinner on the fresh scales
     },
     applyWindow: applyWin,
     animateTo(win, durationMs = FOCUS_DURATION_MS, ease = easeInOutCubic, onEnd) {
@@ -410,6 +460,17 @@ export function createChartViewCore<TSpec>(
     onPointerMove(handler) {
       pointerSink = handler;
     },
+    setRuleTs(tsMs) {
+      if (tsMs === null) {
+        setRule(null);
+        return;
+      }
+      const px = config.xAtTs(tsMs);
+      if (px !== null) setRule(px);
+    },
+    onRuleChange(handler) {
+      ruleSink = handler;
+    },
     setLoadingWindow(win) {
       loadingWin = win;
       positionSpinner();
@@ -421,11 +482,14 @@ export function createChartViewCore<TSpec>(
       return chartWidth();
     },
     resize() {
-      setRule(null); // px anchors break across a resize; the readout re-syncs on move
+      clearRule(); // px anchors break across a resize; the readout re-syncs on move
       draw();
     },
     dispose() {
       cancelTransition();
+      mountedCharts.delete(el);
+      doc.removeEventListener('mousedown', onDocumentPress, { capture: true });
+      doc.removeEventListener('touchstart', onDocumentPress, { capture: true });
       el.removeEventListener('wheel', onUserInput, { capture: true });
       el.removeEventListener('pointerdown', onUserInput, { capture: true });
       el.removeEventListener('touchstart', onUserInput, { capture: true });

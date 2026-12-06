@@ -7,7 +7,7 @@
  * system-monitor view in `chartViewCore.ts`.
  *
  * SVG + HTML overlays, no `getBBox` (jsdom-testable): lines/axes/bands are
- * SVG; the down-only cursor rule and intersection dots stay absolutely
+ * SVG; the persistent cursor rule and intersection dots stay absolutely
  * positioned divs for pixel parity with the canvas view.
  */
 import { axisBottom, axisLeft } from 'd3-axis';

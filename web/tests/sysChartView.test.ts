@@ -1,7 +1,7 @@
 /**
  * System-monitor D3 view tests: the SVG scene renders from a real
  * spec — six area fills + edges around a centered zero line (into-system
- * above, out-of-system below), gap breaks, down-only cursor rule with
+ * above, out-of-system below), gap breaks, persistent cursor rule with
  * markers, window/pointer sinks, resize and dispose. No `getBBox`
  * anywhere (jsdom-safe by construction).
  */
@@ -209,7 +209,7 @@ describe('sys chart view (SysChartHandle)', () => {
     el.remove();
   });
 
-  it('shows the down-only cursor rule on mousedown, clears it on leave', () => {
+  it('keeps the cursor rule through release and leave; a press clears or re-anchors', () => {
     const el = mount();
     const view = createSysChart(el, () => {});
     view.setSpec(buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH));
@@ -222,7 +222,14 @@ describe('sys chart view (SysChartHandle)', () => {
     );
     expect(rule!.style.display).toBe('block');
     expect(rule!.style.left).toBe('120px');
+    // Release + leave keep the rule at its last anchor (only the readout
+    // falls back to the newest sample on leave).
+    window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
     el.dispatchEvent(new MouseEvent('mouseleave', { bubbles: true }));
+    expect(rule!.style.display).toBe('block');
+    expect(rule!.style.left).toBe('120px');
+    // A press outside every chart clears it.
+    document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     expect(rule!.style.display).toBe('none');
     view.dispose();
     el.remove();
