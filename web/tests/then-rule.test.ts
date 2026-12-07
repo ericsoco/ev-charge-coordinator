@@ -10,6 +10,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Then from '../src/pages/Then.svelte';
 import { session } from '../src/lib/apiSession.svelte';
+import { resetDataCaches } from '../src/lib/dataCache';
 
 /** Minimal Response stand-in — jsdom need not implement the real class. */
 const ok = (data: unknown): Response =>
@@ -33,6 +34,7 @@ function seriesPayload(metric: string): unknown {
 beforeEach(() => {
   window.localStorage.clear();
   session.needsToken = false;
+  resetDataCaches(); // module-level session caches: cold start per test
   vi.stubGlobal(
     'fetch',
     vi.fn().mockImplementation((url: string) => {

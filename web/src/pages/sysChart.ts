@@ -12,6 +12,7 @@ import {
   formatReadoutTs,
   formatXTick,
   isSignificantXTick,
+  medianSpacingMs,
   sampleAtOrBefore,
   spanOf,
   xTickStepMs,
@@ -132,15 +133,15 @@ export function formatKwhReadout(value: number): string {
 }
 
 /**
- * Null-broken points: a `null` sits wherever consecutive samples exceed the
- * shared gap threshold (2.5 × bucket — the EV line's ratio), so areas never
- * bridge a data hole.
+ * Null-broken points: a `null` sits wherever consecutive samples exceed
+ * `thresholdMs` (2.5 × the typical visible spacing — the EV line's ratio;
+ * median-based because the session cache can mix resolutions), so areas
+ * never bridge a data hole.
  */
-function brokenPoints(result: SeriesResult): Array<SysPoint | null> {
-  const threshold = EV_GAP_RATIO * result.bucketMs;
+function brokenPoints(result: SeriesResult, thresholdMs: number): Array<SysPoint | null> {
   const out: Array<SysPoint | null> = [];
   for (let i = 0; i < result.points.length; i++) {
-    if (i > 0 && result.points[i][0] - result.points[i - 1][0] > threshold) out.push(null);
+    if (i > 0 && result.points[i][0] - result.points[i - 1][0] > thresholdMs) out.push(null);
     out.push(result.points[i]);
   }
   return out;
@@ -198,7 +199,12 @@ export function buildSysSpec(
   const series = {} as Record<SysSeriesKey, Array<SysPoint | null>>;
   let maxAbs = 0;
   for (const key of SYS_SERIES_KEYS) {
-    const source = shown[SYS_GROUP_OF[key]] ? brokenPoints(data[key]) : [];
+    const source = shown[SYS_GROUP_OF[key]]
+      ? brokenPoints(
+          data[key],
+          EV_GAP_RATIO * medianSpacingMs(data[key].points, visible, data[key].bucketMs)
+        )
+      : [];
     // Direction: out-of-system series sink below the zero line.
     series[key] =
       SYS_DIRECTION[key] === -1

@@ -11,7 +11,11 @@
  * dataZoom percent maps over it. The loaded window (what GET /api/series
  * returned) only gates lazy refetching via needsRefetch/fetchWindowFor.
  */
-import type { SeriesResult, SessionSummary } from '../../../src/api/types';
+import {
+  autoBucketMs,
+  type SeriesResult,
+  type SessionSummary,
+} from '../../../src/api/types';
 
 /** Maximum zoom-in: 2 hours visible (requirements 2b). */
 export const MIN_SPAN_MS = 2 * 60 * 60 * 1000;
@@ -23,15 +27,6 @@ export const INITIAL_SPAN_MS = 24 * 60 * 60 * 1000;
 export const ZOOM_PER_NOTCH = 1.25;
 /** Cap on a single wheel event's zoom factor (fast trackpad flings). */
 export const MAX_EVENT_ZOOM = 4;
-/**
- * Refetch when the loaded span exceeds this multiple of the visible span —
- * i.e. zooming in has thinned the visible view to ≈
- * AUTO_MAX_POINTS × (1 + 2·FETCH_PAD_RATIO) / R loaded points (≈150 at the
- * defaults; R = 16 used to wait until ≈38). Must stay above
- * 1 + 2·FETCH_PAD_RATIO (the ratio right after a fetch) or a fetch would
- * re-trigger itself.
- */
-export const REFRESH_COARSENESS_RATIO = 8;
 /**
  * Preload window: every (re)fetch expands the visible window by this
  * fraction of the visible span on each side, so the loaded window is
@@ -193,38 +188,74 @@ export function panMsFor(deltaX: number, pxWidth: number, span: number): number 
 }
 
 /**
- * Coverage-only refetch trigger: a visible edge is within the buffer of a
- * loaded edge (or past it) while more of the domain can still load. `domain`
- * edges are excluded — data can never load past them, so a view parked at an
- * edge cannot loop refetches. This is the whole trigger for data served at
- * native resolution (the weather bar's hourly rows): a narrower view can
- * never need a finer fetch, so coarseness must not re-fetch rows that a
- * wider fetch already loaded.
+ * One loaded window's metadata: its coverage extent and the bucket its
+ * points were fetched at (the cache's chunks satisfy this structurally).
+ */
+export interface LoadRun {
+  bounds: TimeWindow;
+  bucketMs: number;
+}
+
+/**
+ * Coverage-only refetch trigger over the LOADED WINDOWS (a cache may hold
+ * several): refetch when the visible view is not fully inside one merged
+ * covered interval, or comes within EDGE_BUFFER_RATIO of that interval's
+ * edge (the runway is spent) while more of the domain can still load.
+ * Domain edges are excluded — data can never load past them, so a view
+ * parked at an edge cannot loop refetches. This is the whole trigger for
+ * data served at native resolution (the weather bar's hourly rows): a
+ * narrower view can never need a finer fetch, so coarseness must not
+ * re-fetch rows that a wider fetch already loaded.
  */
 export function needsCoverageRefetch(
   visible: TimeWindow,
-  loaded: TimeWindow,
+  loaded: readonly TimeWindow[],
   domain: TimeWindow
 ): boolean {
+  if (loaded.length === 0) return true;
+  // Merge the loaded windows into contiguous intervals (a cache's runs can
+  // be disjoint — coverage is the union, not any single window).
+  const sorted = [...loaded].sort((a, b) => a.from - b.from);
+  const merged: TimeWindow[] = [];
+  for (const win of sorted) {
+    const last = merged[merged.length - 1];
+    if (last !== undefined && win.from <= last.to) {
+      if (win.to > last.to) last.to = win.to;
+    } else {
+      merged.push({ ...win });
+    }
+  }
   const buffer = spanOf(visible) * EDGE_BUFFER_RATIO;
-  const leftNeeds = loaded.from > domain.from && visible.from - loaded.from < buffer;
-  const rightNeeds = loaded.to < domain.to && loaded.to - visible.to < buffer;
+  const hit = merged.find((win) => win.from <= visible.from && win.to >= visible.to);
+  if (hit === undefined) return true; // a gap (or beyond coverage) in the view
+  const leftNeeds = hit.from > domain.from && visible.from - hit.from < buffer;
+  const rightNeeds = hit.to < domain.to && hit.to - visible.to < buffer;
   return leftNeeds || rightNeeds;
 }
 
 /**
- * Loaded window is stale for this view: the runway is spent (see
- * needsCoverageRefetch) or the loaded data is far too coarse for the view —
- * downsampled series need a finer bucket once zooming-in thins the loaded
- * points below the coarseness ratio.
+ * Refetch trigger for the series caches: the coverage runway is spent (see
+ * needsCoverageRefetch) or any loaded run touching the view is coarser than
+ * the rung the visible span would fetch at (autoBucketMs) — the cache-local
+ * form of the old span-ratio coarseness check, which union bounds would
+ * otherwise trip on every pan. Runs are disjoint, so "any" means "part of
+ * the view is too coarse". Loop-free: the refetch it fires lands a run
+ * covering the view at the desired rung, and the punch removes the older
+ * runs from that window.
  */
 export function needsRefetch(
   visible: TimeWindow,
-  loaded: TimeWindow,
+  runs: readonly LoadRun[],
   domain: TimeWindow
 ): boolean {
-  if (spanOf(loaded) / Math.max(spanOf(visible), 1) > REFRESH_COARSENESS_RATIO) return true;
-  return needsCoverageRefetch(visible, loaded, domain);
+  if (needsCoverageRefetch(visible, runs.map((run) => run.bounds), domain)) return true;
+  const desired = autoBucketMs(spanOf(visible));
+  return runs.some(
+    (run) =>
+      run.bucketMs > desired &&
+      run.bounds.from < visible.to &&
+      run.bounds.to > visible.from
+  );
 }
 
 /** Fetch window for a visible view: padded, clamped into the domain. */
@@ -417,6 +448,37 @@ export interface EvGapLine {
 }
 
 /**
+ * Median inter-point spacing (ms) of `points` inside `win` — the gap
+ * threshold basis for session-cached, possibly multi-resolution data
+ * (threshold = EV_GAP_RATIO × this). Median of the consecutive deltas in
+ * view: single-resolution views land exactly on their bucket spacing; a
+ * mixed view takes its majority resolution. Below three in-window deltas
+ * the median would be dominated by the gaps themselves (a two-point view's
+ * only delta IS the gap), so it falls back to `fallbackMs` (the cached
+ * bucket) — never looser than the pre-cache behavior.
+ */
+export function medianSpacingMs(
+  points: readonly BsocPoint[],
+  win: TimeWindow,
+  fallbackMs: number
+): number {
+  const deltas: number[] = [];
+  let prev: number | null = null;
+  for (const [ts] of points) {
+    if (ts < win.from) {
+      prev = ts; // the spacing across the window's left edge counts too
+      continue;
+    }
+    if (ts > win.to) break;
+    if (prev !== null) deltas.push(ts - prev);
+    prev = ts;
+  }
+  if (deltas.length < 3) return fallbackMs;
+  deltas.sort((a, b) => a - b);
+  return deltas[Math.floor(deltas.length / 2)];
+}
+
+/**
  * Split EV points (oldest first) into contiguous runs wherever consecutive
  * samples are more than `gapThresholdMs` apart. Runs render solid (separated by
  * `null` breaks so ECharts does not connect across gaps); each gap renders as a
@@ -449,6 +511,46 @@ export function evGapLine(
     dashed.push([last, [edgeTo, last[1]]]);
   }
   return { solid, dashed };
+}
+
+/**
+ * Draw-time render-buffer slice: the spec carries every cached point (the
+ * session cache is unbounded), so each draw narrows to the live window plus
+ * one span of line-entry context per side — bounded path building at any
+ * cache size, while a pan between spec rebuilds still draws from context.
+ */
+
+/** Plain points within `[from, to]` (inclusive). */
+export function pointsInWindow(
+  points: readonly BsocPoint[],
+  from: number,
+  to: number
+): BsocPoint[] {
+  return points.filter((p) => p[0] >= from && p[0] <= to);
+}
+
+/**
+ * Null-broken run slice: keeps the in-window points and only the nulls
+ * that separate two kept points (a break at the slice edge is dropped —
+ * the path simply starts/ends there).
+ */
+export function sliceBrokenRun<E extends { 0: number }>(
+  run: ReadonlyArray<E | null>,
+  from: number,
+  to: number
+): Array<E | null> {
+  const kept = (entry: E | null | undefined): entry is E =>
+    entry !== null && entry !== undefined && entry[0] >= from && entry[0] <= to;
+  const out: Array<E | null> = [];
+  for (let i = 0; i < run.length; i++) {
+    const entry = run[i];
+    if (entry === null) {
+      if (kept(run[i - 1]) && kept(run[i + 1])) out.push(null);
+    } else if (kept(entry)) {
+      out.push(entry);
+    }
+  }
+  return out;
 }
 
 /**
@@ -674,7 +776,7 @@ export function buildBsocSpec(
 ): BsocSpec {
   const evGaps = evGapLine(
     data.ev.points,
-    EV_GAP_RATIO * data.ev.bucketMs,
+    EV_GAP_RATIO * medianSpacingMs(data.ev.points, visible, data.ev.bucketMs),
     domain.from,
     domain.to
   );

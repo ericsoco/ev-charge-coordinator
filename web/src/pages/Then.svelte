@@ -11,6 +11,16 @@
     type WeatherHour,
   } from '../lib/api';
   import { createApiLoader, session } from '../lib/apiSession.svelte';
+  import {
+    bsocCache,
+    extentOf,
+    hoursOutside,
+    mergeHoursChunks,
+    mergeSeriesChunks,
+    seriesListOutside,
+    sysCache,
+    weatherCache,
+  } from '../lib/dataCache';
   import { autoBucketMs } from '../../../src/api/types';
   import {
     easeOutCubic,
@@ -109,6 +119,9 @@
   /**
    * Load `win` at `bucketMs` — the ladder rung for the VISIBLE window, so
    * the preload's wider span never coarsens the on-screen resolution.
+   * The fetch merges into the session cache (coverage only grows — a stale
+   * in-flight response can add, never evict) and the snapshot is the merged
+   * view of every run, so panning back renders what is already loaded.
    */
   async function loadBsoc(win: TimeWindow, bucketMs: number): Promise<BsocData> {
     const [ev, home, sessions] = await Promise.all([
@@ -119,7 +132,16 @@
     // Outside the loader's reactive state on purpose: the catalog is an
     // ever-growing union across refetches, not the latest fetch's slice.
     catalog = mergeSessions(catalog, sessions);
-    return { ev, home, sessions, bounds: win };
+    bsocCache.push({ bounds: win, bucketMs, payload: [ev, home] }, seriesListOutside);
+    const [evMerged, homeMerged] = mergeSeriesChunks(bsocCache.runs());
+    return {
+      ev: evMerged,
+      home: homeMerged,
+      // The catalog doubles as the chart's session set — same union
+      // semantics; sessionsInWindow filters it to the bounds below.
+      sessions: catalog,
+      bounds: extentOf(bsocCache.runs())!,
+    };
   }
 
   /** One trailing catalog page (selector pagination, newest first). */
@@ -251,8 +273,6 @@
   let sysObserver: ResizeObserver | null = null;
   /** Weather-bar history: fetched only at one-month spans or narrower. */
   let weatherHours = $state<WeatherHour[] | null>(null);
-  /** Loaded weather coverage — refetch only when the window escapes it. */
-  let weatherBounds = $state<TimeWindow | null>(null);
   let weatherTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** Timestamp under the pointer; null (initial / pointer leave / post-pinch) = newest sample. */
@@ -305,7 +325,7 @@
       // The window changed under a pan/zoom gesture — re-derive the baked-in
       // ticks/edges (debounced, so never mid-gesture).
       rebuildSpec();
-      if (!needsRefetch(lastVisible, current.bounds, domain)) return;
+      if (!needsRefetch(lastVisible, bsocCache.runs(), domain)) return;
       requested = fetchWindowFor(lastVisible, domain);
       void loader.refresh();
     }, REFRESH_DEBOUNCE_MS);
@@ -353,7 +373,7 @@
   }
 
   // ---------------- System monitor ----------------
-  /** Load the six integrate metrics over `win` at the visible rung's bucket. */
+  /** Load the six integrate metrics over `win` at the visible rung's bucket — merged into the session cache (mirrors loadBsoc). */
   async function loadSys(win: TimeWindow, bucketMs: number): Promise<SysData> {
     const [solar, gridImport, batteryCharge, batteryDischarge, gridExport, homeLoad] =
       await Promise.all([
@@ -364,7 +384,21 @@
         fetchSeries('grid_export', win.from, win.to, bucketMs),
         fetchSeries('home_load', win.from, win.to, bucketMs),
       ]);
-    return { solar, gridImport, batteryCharge, batteryDischarge, gridExport, homeLoad, bounds: win };
+    sysCache.push(
+      { bounds: win, bucketMs, payload: [solar, gridImport, batteryCharge, batteryDischarge, gridExport, homeLoad] },
+      seriesListOutside
+    );
+    const [solarM, gridImportM, batteryChargeM, batteryDischargeM, gridExportM, homeLoadM] =
+      mergeSeriesChunks(sysCache.runs());
+    return {
+      solar: solarM,
+      gridImport: gridImportM,
+      batteryCharge: batteryChargeM,
+      batteryDischarge: batteryDischargeM,
+      gridExport: gridExportM,
+      homeLoad: homeLoadM,
+      bounds: extentOf(sysCache.runs())!,
+    };
   }
   // Separate loader so unlinking never re-plumbs state and each chart
   // refreshes/fails independently (the window rides shared while linked).
@@ -410,7 +444,7 @@
       const current = sysLoader.state.data;
       if (current === null || sysLastVisible === null) return;
       rebuildSysSpec();
-      if (!needsRefetch(sysLastVisible, current.bounds, domain)) return;
+      if (!needsRefetch(sysLastVisible, sysCache.runs(), domain)) return;
       sysRequested = fetchWindowFor(sysLastVisible, domain);
       void sysLoader.refresh();
     }, REFRESH_DEBOUNCE_MS);
@@ -510,12 +544,17 @@
     try {
       const res = await fetchWeather(padded.from, padded.to);
       if (Array.isArray(res.hours)) {
-        weatherHours = res.hours;
-        weatherBounds = padded;
+        weatherCache.push({ bounds: padded, bucketMs: 0, payload: res.hours }, hoursOutside);
+        weatherHours = mergeHoursChunks(weatherCache.runs());
       }
     } catch {
       // Keep the last good rows; nothing to surface for a decorative overlay.
     }
+  }
+
+  /** The cache's coverage windows (weather is coverage-only — no rung math). */
+  function weatherRuns(): TimeWindow[] {
+    return weatherCache.runs().map((run) => run.bounds);
   }
 
   // Weather bar: fetch when the loaded runway is spent (same
@@ -529,8 +568,8 @@
   function scheduleWeatherFetch(): void {
     const win = sysLastVisible;
     if (win === null || spanOf(win) > WEATHER_MAX_SPAN_MS) return;
-    const bounds = weatherBounds;
-    if (bounds !== null && !needsCoverageRefetch(win, bounds, domain)) return;
+    const runs = weatherRuns();
+    if (runs.length > 0 && !needsCoverageRefetch(win, runs, domain)) return;
     if (weatherTimer !== null) clearTimeout(weatherTimer);
     weatherTimer = setTimeout(() => {
       weatherTimer = null;
@@ -538,8 +577,8 @@
       if (current === null || spanOf(current) > WEATHER_MAX_SPAN_MS) return;
       // Re-check at fire time (same as the series loaders): a fetch that
       // landed while this timer was pending may already cover the window.
-      const bounds = weatherBounds;
-      if (bounds !== null && !needsCoverageRefetch(current, bounds, domain)) return;
+      const runs = weatherRuns();
+      if (runs.length > 0 && !needsCoverageRefetch(current, runs, domain)) return;
       void loadWeather(current);
     }, REFRESH_DEBOUNCE_MS);
   }

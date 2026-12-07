@@ -23,6 +23,9 @@ import {
   EV_COLOR,
   HOME_COLOR,
   formatXTick,
+  pointsInWindow,
+  sliceBrokenRun,
+  spanOf,
   xTickLabelPlacement,
   xTicksInWindow,
   Y_TICK_LABEL_INSET_PX,
@@ -118,8 +121,15 @@ export function createChart(
     xLabels = new Map(spec.xTicks.map((t) => [t.ts, t.label]));
     yLabels = new Map(spec.yTicks.map((t) => [t.value, t.label]));
     xBold = new Set(spec.xTicks.filter((t) => t.bold).map((t) => t.ts));
-    evReadout = spec.series.ev.points.filter((p): p is BsocPoint => p !== null);
-    homeReadout = spec.series.home.points;
+    // Render buffer: the spec carries every session-cached point, so each
+    // draw narrows to the live window plus one span of context per side —
+    // bounded path building at any cache size (the clip cuts the overflow).
+    const bufFrom = win.from - spanOf(win);
+    const bufTo = win.to + spanOf(win);
+    const evRun = sliceBrokenRun(spec.series.ev.points, bufFrom, bufTo);
+    evReadout = evRun.filter((p): p is BsocPoint => p !== null);
+    homeReadout = pointsInWindow(spec.series.home.points, bufFrom, bufTo);
+    const evDashed = spec.series.ev.dashed.filter(([a, b]) => b[0] >= bufFrom && a[0] <= bufTo);
 
     const w = chartWidth();
     const h = el.clientHeight || FALLBACK_HEIGHT;
@@ -154,18 +164,14 @@ export function createChart(
       .x((d) => x!(d[0]))
       .y0(y!(0))
       .y1((d) => y!(d[1]));
-    homeAreaPath.attr('d', genHomeArea(spec.series.home.points) ?? '');
-    evPath
-      .attr('stroke', spec.colors.ev)
-      .attr('d', gen(spec.series.ev.points) ?? '');
-    homePath
-      .attr('stroke', spec.colors.home)
-      .attr('d', gen(spec.series.home.points) ?? '');
+    homeAreaPath.attr('d', genHomeArea(homeReadout) ?? '');
+    evPath.attr('stroke', spec.colors.ev).attr('d', gen(evRun) ?? '');
+    homePath.attr('stroke', spec.colors.home).attr('d', gen(homeReadout) ?? '');
     dashedPath
       .attr('stroke', spec.colors.ev)
       .attr(
         'd',
-        spec.series.ev.dashed
+        evDashed
           .map(([a, b]) => `M${x!(a[0])},${y!(a[1])}L${x!(b[0])},${y!(b[1])}`)
           .join('')
       );

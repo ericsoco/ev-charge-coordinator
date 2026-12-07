@@ -125,6 +125,22 @@ AFTER ZOOX -- CONTINUE TASK:
     * Cleanup note: I see some inertia settings were added to bsocChart.ts, but this behavior should exist
         for all charts and therefore should be in chartViewCore. We may need a refactor to DRY this out
         before starting on the above work.
+[X] Followups
+* It seems that chart content left and right (before and after) the current viewport is being
+    evicted rather than cached -- scrolling left and right repeatedly is displaying blank space
+    and causing repeated fetches, even when the content has already been fetched. Once data is
+    loaded on the client, it should remain in memory through the current session.
+* A single pan (left/right swipe) is enough to end up seeing an empty chart and a spinner.
+    It seems the current viewport buffer is not wide enough? Scrolling approximately a half-day
+    left or right displays blank chart + spinner, we should be prefetching more aggressively.
+* Panning activated when scrubbing to the screen edge (within SCRUB_EDGE_RATIO) is panning
+    the wrong direction. Flip the direction (scrubbing to the right edge pans into the future;
+    scrubbing to the left edge pans into the past).
+* I don't feel any haptic feedback on scrub activation. I'm not sure if this is because the
+    code is incorrect, the haptic API for mobile is not implemented correctly, or if my phone
+    (iPhone SE 2022) is too old to support it? Is there a workaround involving 
+    `<input type="checkbox" switch>` that we could use?
+
 
 ## Then page container
 Handful of changes on Then page:
@@ -152,22 +168,6 @@ Handful of small chart-related changes:
 3. [Both charts] The rule + intersection points should not be rendered outside of the visible chart area;
     right now, they're appearing over the y-axis. Similarly, tap-dragging in the y-axis area
     causes chart interaction (e.g. pan), which it should not.
-
-### Followups
-* It seems that chart content left and right (before and after) the current viewport is being
-    evicted rather than cached -- scrolling left and right repeatedly is displaying blank space
-    and causing repeated fetches, even when the content has already been fetched. Once data is
-    loaded on the client, it should remain in memory through the current session.
-* A single pan (left/right swipe) is enough to end up seeing an empty chart and a spinner.
-    It seems the current viewport buffer is not wide enough? Scrolling approximately a half-day
-    left or right displays blank chart + spinner, we should be prefetching more aggressively.
-* Panning activated when scrubbing to the screen edge (within SCRUB_EDGE_RATIO) is panning
-    the wrong direction. Flip the direction (scrubbing to the right edge pans into the future;
-    scrubbing to the left edge pans into the past).
-* I don't feel any haptic feedback on scrub activation. I'm not sure if this is because the
-    code is incorrect, the haptic API for mobile is not implemented correctly, or if my phone
-    (iPhone SE 2022) is too old to support it? Is there a workaround involving 
-    `<input type="checkbox" switch>` that we could use?
 
 [ ] Simplify the legend to show only a single lineitem for grid export/import, and a single lineitem
     for battery dis/charge. Give a bit more thought after playing with the current impl.
