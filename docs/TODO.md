@@ -79,8 +79,7 @@ AFTER ZOOX -- CONTINUE TASK:
     E.g. see sessionsSelector.ts::103 -- `// No spans + real session energy means events said nothing — make no claim.`
     --> addressed by lowering opacity significantly for session bands. Still useful to see plug/unplug spans,
     just want to minimize visual noise.
-
-[ ] List of small tasks for you. Please parallelize / batch among sub-agents as you see fit.
+[X] List of small tasks for you. Please parallelize / batch among sub-agents as you see fit.
     Be sure to avoid merge conflicts + provide instructions for landing to minimize conflicts.
     1. For both bsoc and system charts:
         a. Leave the vertical rule + intersection points visible after touch/click is removed, 
@@ -110,6 +109,22 @@ AFTER ZOOX -- CONTINUE TASK:
     8. Responsive system chart legend layout: When the viewport is wide enough to accommodate it, break the
         system chart legend into two adjacent columns with content before the separator on the left, and
         content after the separator on the right (and remove the separator).
+[X] For both charts (implement in chartViewCore so it's applicable to all charts) --
+    Chart touch device interaction redesign: separate pan (immediate touch drag) from scrub (long-hold touch drag).
+    * When touchstart --> touchmove < 150ms: pan the chart. Maintain current momentum/inertia settings.
+    * When touchstart held for ~150-250ms, scrub the chart (update rule + interaction points).
+        * Trigger a light haptic feedback tick to indicate to the user we've "snapped" into scrub mode
+        * When scrubbing to within 10% of the viewport edge, automatically pan the chart while the
+            touch position remains close to the edge. Make the pan speed here tunable via a code constant.
+    * On tap (quick touchstart --> touchend with minimal movement), reposition the
+        rule + interaction points to the location of the touch
+    * Two-finger left/right movement pans the chart. Note this may interfere with two-finger pinch+zoom,
+        so we should only add this if we can implement it in a way that does not cause interference.
+        As such, this should be done on a separate commit in case it needs rollback; tell me about any
+        relevant tunables so I can try adjusting thresholds manually as needed.
+    * Cleanup note: I see some inertia settings were added to bsocChart.ts, but this behavior should exist
+        for all charts and therefore should be in chartViewCore. We may need a refactor to DRY this out
+        before starting on the above work.
 
 ## Then page container
 Handful of changes on Then page:
@@ -129,24 +144,6 @@ Handful of changes on Then page:
 
 
 ## Charts
-For both charts (implement in chartViewCore so it's applicable to all charts) --
-Chart touch device interaction redesign: separate pan (immediate touch drag) from scrub (long-hold touch drag).
-* When touchstart --> touchmove < 150ms: pan the chart. Maintain current momentum/inertia settings.
-* When touchstart held for ~150-250ms, scrub the chart (update rule + interaction points).
-    * Trigger a light haptic feedback tick to indicate to the user we've "snapped" into scrub mode
-    * When scrubbing to within 10% of the viewport edge, automatically pan the chart while the
-        touch position remains close to the edge. Make the pan speed here tunable via a code constant.
-* On tap (quick touchstart --> touchend with minimal movement), reposition the
-    rule + interaction points to the location of the touch
-* Two-finger left/right movement pans the chart. Note this may interfere with two-finger pinch+zoom,
-    so we should only add this if we can implement it in a way that does not cause interference.
-    As such, this should be done on a separate commit in case it needs rollback; tell me about any
-    relevant tunables so I can try adjusting thresholds manually as needed.
-* Cleanup note: I see some inertia settings were added to bsocChart.ts, but this behavior should exist
-    for all charts and therefore should be in chartViewCore. We may need a refactor to DRY this out
-    before starting on the above work.
-
-
 Handful of small chart-related changes:
 1. [System chart only] Do not display weather icons when zoomed out to the point where the icons don't fit within
     their irradiance rects. In that case, only display the irradiance rects.
@@ -155,6 +152,22 @@ Handful of small chart-related changes:
 3. [Both charts] The rule + intersection points should not be rendered outside of the visible chart area;
     right now, they're appearing over the y-axis. Similarly, tap-dragging in the y-axis area
     causes chart interaction (e.g. pan), which it should not.
+
+### Followups
+* It seems that chart content left and right (before and after) the current viewport is being
+    evicted rather than cached -- scrolling left and right repeatedly is displaying blank space
+    and causing repeated fetches, even when the content has already been fetched. Once data is
+    loaded on the client, it should remain in memory through the current session.
+* A single pan (left/right swipe) is enough to end up seeing an empty chart and a spinner.
+    It seems the current viewport buffer is not wide enough? Scrolling approximately a half-day
+    left or right displays blank chart + spinner, we should be prefetching more aggressively.
+* Panning activated when scrubbing to the screen edge (within SCRUB_EDGE_RATIO) is panning
+    the wrong direction. Flip the direction (scrubbing to the right edge pans into the future;
+    scrubbing to the left edge pans into the past).
+* I don't feel any haptic feedback on scrub activation. I'm not sure if this is because the
+    code is incorrect, the haptic API for mobile is not implemented correctly, or if my phone
+    (iPhone SE 2022) is too old to support it? Is there a workaround involving 
+    `<input type="checkbox" switch>` that we could use?
 
 [ ] Simplify the legend to show only a single lineitem for grid export/import, and a single lineitem
     for battery dis/charge. Give a bit more thought after playing with the current impl.
