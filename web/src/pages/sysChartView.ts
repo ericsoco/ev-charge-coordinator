@@ -18,6 +18,8 @@ import {
   AXIS_LABEL_STRONG_COLOR,
   AXIS_TICK_LENGTH,
   formatXTick,
+  sliceBrokenRun,
+  spanOf,
   xTickLabelPlacement,
   xTicksInWindow,
   Y_TICK_LABEL_INSET_PX,
@@ -182,8 +184,15 @@ export function createSysChart(
     for (const tick of spec.yTicks) {
       if (tick.unit !== undefined) yUnits.set(tick.value, tick.unit);
     }
+    // Render buffer: the spec carries every session-cached point, so each
+    // draw narrows to the live window plus one span of context per side —
+    // bounded path building at any cache size (the clip cuts the overflow).
+    const bufFrom = win.from - spanOf(win);
+    const bufTo = win.to + spanOf(win);
+    const sliced = {} as Record<SysSeriesKey, Array<SysPoint | null>>;
     for (const key of SYS_SERIES_KEYS) {
-      readoutPoints[key] = spec.series[key].filter((p): p is SysPoint => p !== null);
+      sliced[key] = sliceBrokenRun(spec.series[key], bufFrom, bufTo);
+      readoutPoints[key] = sliced[key].filter((p): p is SysPoint => p !== null);
     }
     yDomain = spec.yDomain;
 
@@ -247,7 +256,7 @@ export function createSysChart(
       .x((d) => x!(d![0]))
       .y((d) => y!(d![1]));
 
-    const rows = SYS_SERIES_KEYS.map((key) => ({ key, points: spec.series[key] }));
+    const rows = SYS_SERIES_KEYS.map((key) => ({ key, points: sliced[key] }));
     fillsG
       .selectAll<SVGPathElement, { key: SysSeriesKey; points: Array<SysPoint | null> }>(
         'path.area'

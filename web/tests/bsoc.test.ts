@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SeriesResult, SessionSummary } from '../../src/api/types';
+import { autoBucketMs, type SeriesResult, type SessionSummary } from '../../src/api/types';
 import {
   buildBsocSpec,
   classifyWheel,
@@ -43,6 +43,7 @@ import {
   zoomFactorFor,
   type BsocData,
   type BsocSpec,
+  type LoadRun,
   type SeriesVisibility,
   type TimeWindow,
   type TouchPhase,
@@ -205,21 +206,30 @@ describe('zoomFactorFor / panMsFor', () => {
 
 describe('needsRefetch / fetchWindowFor (lazy loading)', () => {
   const DOMAIN: TimeWindow = { from: T0 - 100 * DAY, to: T0 + 2 * DAY };
+  /** A run as a fetch leaves it. */
+  const run = (bounds: TimeWindow, bucketMs: number): LoadRun => ({ bounds, bucketMs });
+  /** Finer than any visible rung under test — isolates the coverage half. */
+  const FINE = 60_000;
 
-  it('accepts a view well inside adequately detailed bounds', () => {
+  it('accepts a view well inside an adequately detailed run', () => {
     const loaded = { from: T0 - 10 * HOUR, to: T0 + 10 * HOUR };
-    expect(needsRefetch({ from: T0, to: T0 + 6 * HOUR }, loaded, DOMAIN)).toBe(false);
+    const visible = { from: T0, to: T0 + 6 * HOUR };
+    expect(needsRefetch(visible, [run(loaded, autoBucketMs(spanOf(visible)))], DOMAIN)).toBe(false);
   });
 
   it('refetches when the view moves within the buffer of a loadable edge', () => {
     const loaded = { from: T0, to: T0 + DAY };
     // 18 h visible → 9 h buffer (0.5); 1 h of headroom on the left is inside it.
-    expect(needsRefetch({ from: T0 + 1 * HOUR, to: T0 + 19 * HOUR }, loaded, DOMAIN)).toBe(true);
+    expect(
+      needsRefetch({ from: T0 + 1 * HOUR, to: T0 + 19 * HOUR }, [run(loaded, FINE)], DOMAIN)
+    ).toBe(true);
   });
 
   it('refetches when the view exceeds the loaded bounds', () => {
     const loaded = { from: T0, to: T0 + DAY };
-    expect(needsRefetch({ from: T0 - HOUR, to: T0 + 12 * HOUR }, loaded, DOMAIN)).toBe(true);
+    expect(
+      needsRefetch({ from: T0 - HOUR, to: T0 + 12 * HOUR }, [run(loaded, FINE)], DOMAIN)
+    ).toBe(true);
   });
 
   it('does not loop at the domain edge (nothing left to load there)', () => {
@@ -228,42 +238,77 @@ describe('needsRefetch / fetchWindowFor (lazy loading)', () => {
     const visible = { from: DOMAIN.to - 10 * DAY, to: DOMAIN.to };
     const loaded = fetchWindowFor(visible, DOMAIN);
     expect(loaded.to).toBe(DOMAIN.to);
-    expect(needsRefetch(visible, loaded, DOMAIN)).toBe(false);
+    expect(needsRefetch(visible, [run(loaded, autoBucketMs(spanOf(visible)))], DOMAIN)).toBe(false);
   });
 
   it('still refetches away from the edge even when one side sits on the domain', () => {
     const loaded = { from: DOMAIN.from, to: DOMAIN.from + 20 * HOUR };
     const visible = { from: DOMAIN.from + 12 * HOUR, to: DOMAIN.from + 20 * HOUR };
-    expect(needsRefetch(visible, loaded, DOMAIN)).toBe(true);
+    expect(needsRefetch(visible, [run(loaded, FINE)], DOMAIN)).toBe(true);
   });
 
-  it('refetches when the loaded data is too coarse for the view', () => {
+  it('refetches when the loaded run is coarser than the view needs', () => {
+    // Coverage is comfortable (10 d of runway each side) — only the rung
+    // check can fire: the run was fetched for a ~13 d view (3 h buckets)
+    // while the 1 d view wants 5 m.
     const loaded = { from: T0, to: T0 + 40 * DAY };
-    expect(needsRefetch({ from: T0, to: T0 + DAY }, loaded, DOMAIN)).toBe(true);
+    const visible = { from: T0 + 10 * DAY, to: T0 + 11 * DAY };
+    expect(needsRefetch(visible, [run(loaded, autoBucketMs(40 * DAY))], DOMAIN)).toBe(true);
   });
 
   it('needsCoverageRefetch ignores coarseness — native-resolution rows are already loaded', () => {
     const loaded = { from: T0 - 20 * DAY, to: T0 + DAY };
     const visible = { from: T0 + 6 * HOUR, to: T0 + 18 * HOUR };
-    expect(needsRefetch(visible, loaded, DOMAIN)).toBe(true); // series: a finer bucket is needed
-    expect(needsCoverageRefetch(visible, loaded, DOMAIN)).toBe(false); // weather: nothing finer exists
+    const runs = [run(loaded, autoBucketMs(20 * DAY))]; // coarse for a 12 h view
+    expect(needsRefetch(visible, runs, DOMAIN)).toBe(true); // series: a finer rung is needed
+    expect(needsCoverageRefetch(visible, runs.map((r) => r.bounds), DOMAIN)).toBe(false); // weather: nothing finer exists
   });
 
   it('needsCoverageRefetch keeps the edge-buffer and escape rules', () => {
     const loaded = { from: T0, to: T0 + DAY };
     // 18 h visible → 9 h buffer (0.5); 1 h of headroom on the left is inside it.
-    expect(needsCoverageRefetch({ from: T0 + 1 * HOUR, to: T0 + 19 * HOUR }, loaded, DOMAIN)).toBe(
-      true
-    );
-    expect(needsCoverageRefetch({ from: T0 - HOUR, to: T0 + 12 * HOUR }, loaded, DOMAIN)).toBe(true);
+    expect(
+      needsCoverageRefetch({ from: T0 + 1 * HOUR, to: T0 + 19 * HOUR }, [loaded], DOMAIN)
+    ).toBe(true);
+    expect(
+      needsCoverageRefetch({ from: T0 - HOUR, to: T0 + 12 * HOUR }, [loaded], DOMAIN)
+    ).toBe(true);
     const visible = { from: T0 + 6 * HOUR, to: T0 + 18 * HOUR };
-    expect(needsCoverageRefetch(visible, fetchWindowFor(visible, DOMAIN), DOMAIN)).toBe(false);
+    expect(needsCoverageRefetch(visible, [fetchWindowFor(visible, DOMAIN)], DOMAIN)).toBe(false);
+  });
+
+  it('treats disjoint loaded windows as one merged coverage (no refetch across a seam)', () => {
+    const visible = { from: T0 + 6 * HOUR, to: T0 + 18 * HOUR };
+    const left = { from: T0 - DAY, to: T0 + 12 * HOUR };
+    const right = { from: T0 + 12 * HOUR, to: T0 + 5 * DAY };
+    expect(needsCoverageRefetch(visible, [left, right], DOMAIN)).toBe(false);
+    // A gap between the runs splits the coverage → the view is not loaded.
+    const gapped = [left, { from: T0 + 13 * HOUR, to: T0 + 5 * DAY }];
+    expect(needsCoverageRefetch(visible, gapped, DOMAIN)).toBe(true);
+  });
+
+  it('refetches when any run touching the view is too coarse (disjoint seam)', () => {
+    const visible = { from: T0 + 6 * HOUR, to: T0 + 18 * HOUR };
+    const fine = { from: T0 - DAY, to: T0 + 12 * HOUR };
+    const coarse = { from: T0 + 12 * HOUR, to: T0 + 5 * DAY };
+    // Coarse half of the view → rung refetch even though coverage is whole.
+    expect(
+      needsRefetch(visible, [run(fine, FINE), run(coarse, autoBucketMs(5 * DAY))], DOMAIN)
+    ).toBe(true);
+    // Both halves at/below the visible rung → quiet.
+    expect(
+      needsRefetch(
+        visible,
+        [run(fine, FINE), run(coarse, autoBucketMs(spanOf(visible)))],
+        DOMAIN
+      )
+    ).toBe(false);
   });
 
   it('never loops: the fetch window it asks for satisfies it afterwards', () => {
     const visible = { from: T0 + 6 * HOUR, to: T0 + 18 * HOUR };
     const loaded = fetchWindowFor(visible, DOMAIN);
-    expect(needsRefetch(visible, loaded, DOMAIN)).toBe(false);
+    expect(needsRefetch(visible, [run(loaded, autoBucketMs(spanOf(visible)))], DOMAIN)).toBe(false);
   });
 
   it('pads the fetch window and clamps it into the domain', () => {

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Then from '../src/pages/Then.svelte';
 import thenSource from '../src/pages/Then.svelte?raw';
 import { session } from '../src/lib/apiSession.svelte';
+import { resetDataCaches } from '../src/lib/dataCache';
 import { easeOutCubic } from '../src/pages/sessionsSelector';
 import type {
   SeriesMetricName,
@@ -84,6 +85,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 /** The weather-bar visibility gate: one month of visible data. */
 const MONTH = 30 * 24 * HOUR;
+const DAY = 24 * HOUR;
 
 /** Local-time fixtures (matching the API's label format) — TZ-independent. */
 const PLUG7 = new Date(2026, 10, 12, 16, 51).getTime();
@@ -194,6 +196,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   window.localStorage.clear();
   session.needsToken = false;
+  resetDataCaches(); // module-level session caches: cold start per test
   chart.animateTo.mockClear();
   chart.applyWindow.mockClear();
   sysChart.animateTo.mockClear();
@@ -679,6 +682,46 @@ describe('System monitor', () => {
     now = Date.now();
     sysChart.dataZoom!({ from: now - 200 * 24 * HOUR, to: now - 197 * 24 * HOUR });
     await waitFor(() => expect(weatherCalls()).toHaveLength(3));
+  });
+
+  it('keeps fetched windows cached: covered pans never refetch, even after an escape fetch', async () => {
+    await renderThen();
+    const evCalls = () =>
+      fetchMock.mock.calls
+        .map((call) => String(call[0]))
+        .filter((url) => url.startsWith('/api/series') && url.includes('metric=ev_soc'));
+    await waitFor(() => expect(evCalls().length).toBeGreaterThanOrEqual(1));
+    const initial = evCalls().length;
+
+    // Pan sideways at the SAME 24 h span, inside the initial preload runway
+    // (visible ±100 %): covered ground must not refetch.
+    let now = Date.now();
+    chart.dataZoom!({ from: now - 36 * HOUR, to: now - 12 * HOUR });
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    expect(evCalls()).toHaveLength(initial);
+
+    // Escape the loaded coverage → one refetch (the run lands beyond it).
+    chart.dataZoom!({ from: now - 10 * DAY, to: now - 9 * DAY });
+    await waitFor(() => expect(evCalls().length).toBeGreaterThan(initial));
+    const afterEscape = evCalls().length;
+
+    // Pan back into the ORIGINAL window: pre-cache code evicted it when the
+    // escape fetch replaced the bounds (blank + refetch loop); the session
+    // cache keeps the punched-out remnant covered → still no fetch.
+    // Pan back over the originally-fetched window: pre-cache code evicted it
+    // when the escape fetch replaced the bounds (blank + refetch loop); the
+    // session cache keeps it covered → still no fetch. (1 h inside the domain
+    // edge: Date.now() drifts past the mount-time domain.to, and the real
+    // chart only ever hands handleZoomWindow domain-clamped windows.)
+    now = Date.now();
+    chart.dataZoom!({ from: now - 25 * HOUR, to: now - HOUR });
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    expect(evCalls()).toHaveLength(afterEscape);
+
+    // Zoom into a narrow view: the cached runs there are 5-minute buckets
+    // while the 3 h view wants 1-minute — the rung check still refetches.
+    chart.dataZoom!({ from: now - 6 * HOUR, to: now - 3 * HOUR });
+    await waitFor(() => expect(evCalls().length).toBeGreaterThan(afterEscape));
   });
 
   it('re-linking sync zoom rebuilds the sys spec at the target window', async () => {
