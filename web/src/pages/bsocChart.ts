@@ -30,24 +30,25 @@ export const MAX_EVENT_ZOOM = 4;
 /**
  * Preload window: every (re)fetch expands the visible window by this
  * fraction of the visible span on each side, so the loaded window is
- * visible × (1 + 2·pad) (pad = 1 → 3× visible), clamped into the DOMAIN.
+ * visible × (1 + 2·pad) (pad = 3 → 7× visible), clamped into the DOMAIN.
  * The server auto-buckets, but Then pins the bucket to the VISIBLE span
  * (fetchSeries' bucketMs) so a wider preload never coarsens the on-screen
- * resolution. Points per fetch ≈ AUTO_MAX_POINTS × (1 + 2·pad) — keep
- * pad ≤ ~4.5 under the server's MAX_POINTS (4000) cap — and keep
- * pad ≥ EDGE_BUFFER_RATIO so the fresh runway outlasts the trigger
+ * resolution. Points per fetch ≈ AUTO_MAX_POINTS × (1 + 2·pad) (2800 at
+ * pad 3) — keep pad ≤ ~4.5 under the server's MAX_POINTS (4000) cap — and
+ * keep pad ≥ EDGE_BUFFER_RATIO so the fresh runway outlasts the trigger
  * (loop-freedom).
  */
-export const FETCH_PAD_RATIO = 1;
+export const FETCH_PAD_RATIO = 3;
 /**
  * Refetch when a visible edge comes within this fraction of the visible span
  * of a loaded edge (or exceeds it) — smaller than FETCH_PAD_RATIO so a refetch
  * loads ahead of the view and cannot loop (the fresh bounds restore the gap).
- * With the defaults a fetch leaves a full span of runway and loading starts
- * once half of it is spent — on a good network the preload usually lands
- * before a blank edge is ever reached.
+ * With the defaults a fetch leaves a three-span runway and loading starts
+ * once half of it is spent (1.5 spans of headroom): a full-width flick
+ * (~2 spans at TOUCH_PAN_RATE) can trigger the refetch without outrunning
+ * the runway, so the preload usually lands before a blank edge is reached.
  */
-export const EDGE_BUFFER_RATIO = 0.5;
+export const EDGE_BUFFER_RATIO = 1.5;
 /** EV samples further apart than this multiple of the bucket width are a gap. */
 export const EV_GAP_RATIO = 2.5;
 /** Session start/end lines hide once the visible span exceeds one week. */

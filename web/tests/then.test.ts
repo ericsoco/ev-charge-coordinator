@@ -284,7 +284,7 @@ function ruleBody(css: string, selector: string): string {
 }
 
 describe('Then preload', () => {
-  it('the first series load preloads ×3 around the 24 h visible window', async () => {
+  it('the first series load preloads ×7 around the 24 h visible window', async () => {
     await renderThen();
     const seriesCall = fetchMock.mock.calls
       .map((call) => String(call[0]))
@@ -292,7 +292,8 @@ describe('Then preload', () => {
     expect(seriesCall).toBeTruthy();
     const params = new URLSearchParams(seriesCall!.split('?')[1]);
     const span = Number(params.get('to')) - Number(params.get('from'));
-    // Initial fetch = visible ±100 % (48 h, top pad clamped at `now`).
+    // Initial fetch = visible ×7 (168 h; the top pad clamps at `now`, which
+    // shifts the whole span down — the domain edge keeps it whole).
     expect(span).toBeGreaterThan(24 * 60 * 60 * 1000);
     // Bucket pinned to the 24 h visible rung (5 min), not the preload span's.
     expect(params.get('bucket')).toBe('300000');
@@ -649,7 +650,7 @@ describe('System monitor', () => {
     await waitFor(() => expect(weatherCalls()).toHaveLength(1));
     const first = new URLSearchParams(weatherCalls()[0].split('?')[1]);
     const firstSpan = Number(first.get('to')) - Number(first.get('from'));
-    expect(firstSpan).toBe(72 * HOUR); // chart-parity preload: 3× the visible span
+    expect(firstSpan).toBe(7 * 24 * HOUR); // chart-parity preload: 7× the visible span (pad 3)
     await waitFor(() => expect(lastWeather()).not.toBeNull()); // fetch landed
 
     // Just over the one-month gate: no request once the debounce window passes,
@@ -667,7 +668,7 @@ describe('System monitor', () => {
     await waitFor(() => expect(weatherCalls()).toHaveLength(2));
     const second = new URLSearchParams(weatherCalls()[1].split('?')[1]);
     const secondSpan = Number(second.get('to')) - Number(second.get('from'));
-    expect(secondSpan).toBe(3 * (MONTH - 1));
+    expect(secondSpan).toBe(7 * (MONTH - 1));
     await waitFor(() => expect(lastWeather()?.visible).toBe(true));
 
     // Inside the loaded runway: a narrow pan does not refetch — the rows are
@@ -678,9 +679,10 @@ describe('System monitor', () => {
     await new Promise((resolve) => setTimeout(resolve, 450));
     expect(weatherCalls()).toHaveLength(2);
 
-    // Back inside the gate but outside the loaded coverage: refetch.
+    // Back inside the gate but outside the loaded coverage (the pad-3
+    // month-wide fetch reaches ~210 days back): refetch.
     now = Date.now();
-    sysChart.dataZoom!({ from: now - 200 * 24 * HOUR, to: now - 197 * 24 * HOUR });
+    sysChart.dataZoom!({ from: now - 300 * 24 * HOUR, to: now - 297 * 24 * HOUR });
     await waitFor(() => expect(weatherCalls()).toHaveLength(3));
   });
 

@@ -212,7 +212,7 @@ describe('needsRefetch / fetchWindowFor (lazy loading)', () => {
   const FINE = 60_000;
 
   it('accepts a view well inside an adequately detailed run', () => {
-    const loaded = { from: T0 - 10 * HOUR, to: T0 + 10 * HOUR };
+    const loaded = { from: T0 - 20 * HOUR, to: T0 + 20 * HOUR };
     const visible = { from: T0, to: T0 + 6 * HOUR };
     expect(needsRefetch(visible, [run(loaded, autoBucketMs(spanOf(visible)))], DOMAIN)).toBe(false);
   });
@@ -257,7 +257,7 @@ describe('needsRefetch / fetchWindowFor (lazy loading)', () => {
   });
 
   it('needsCoverageRefetch ignores coarseness — native-resolution rows are already loaded', () => {
-    const loaded = { from: T0 - 20 * DAY, to: T0 + DAY };
+    const loaded = { from: T0 - 20 * DAY, to: T0 + 4 * DAY };
     const visible = { from: T0 + 6 * HOUR, to: T0 + 18 * HOUR };
     const runs = [run(loaded, autoBucketMs(20 * DAY))]; // coarse for a 12 h view
     expect(needsRefetch(visible, runs, DOMAIN)).toBe(true); // series: a finer rung is needed
@@ -314,20 +314,22 @@ describe('needsRefetch / fetchWindowFor (lazy loading)', () => {
   it('pads the fetch window and clamps it into the domain', () => {
     const visible = { from: T0 + 6 * HOUR, to: T0 + 18 * HOUR };
     const win = fetchWindowFor(visible, DOMAIN);
-    expect(win.from).toBe(T0 - 6 * HOUR); // −100% of the 12 h span (preload ×3)
-    expect(win.to).toBe(T0 + 30 * HOUR);
+    // Padded ×7 (pad 3 → 84 h), shifted in so the span survives the clamp
+    // at the domain edge.
+    expect(win.from).toBe(T0 - 36 * HOUR);
+    expect(win.to).toBe(T0 + 48 * HOUR);
 
     const old = { from: DOMAIN.from + DAY, to: DOMAIN.from + 11 * DAY };
     const clamped = fetchWindowFor(old, DOMAIN);
     expect(clamped.from).toBe(DOMAIN.from);
-    expect(clamped.to).toBe(DOMAIN.from + 30 * DAY); // padded span shifts in, span preserved
+    expect(clamped.to).toBe(DOMAIN.from + 70 * DAY); // padded span shifts in, span preserved
   });
 
   it('rounds a fractional visible window to integer bounds (API contract)', () => {
     // Wheel-zoom/scale math yields fractions; the API 400s on them.
     const visible = { from: T0 + 6 * HOUR + 0.4, to: T0 + 18 * HOUR + 0.4 };
     const win = fetchWindowFor(visible, DOMAIN);
-    expect(win).toEqual({ from: T0 - 6 * HOUR, to: T0 + 30 * HOUR });
+    expect(win).toEqual({ from: T0 - 36 * HOUR, to: T0 + 48 * HOUR });
     expect(Number.isInteger(win.from)).toBe(true);
     expect(Number.isInteger(win.to)).toBe(true);
   });
