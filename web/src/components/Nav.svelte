@@ -17,9 +17,12 @@
 
 <!--
   M3 window-size classes (requirements 1c): bottom navigation bar on
-  compact/medium, navigation rail on expanded (≥840px). Both render; CSS
-  swaps so the layout needs no JS. Emoji icons are the requirements'
-  literal ⚡️/🔄/💬 and cost no font payload.
+  compact/medium, navigation rail on expanded (≥840px) — plus any landscape
+  viewport ≥600px wide, where a bottom bar would eat the short height and
+  horizontal room is what matters. Both render; CSS swaps so the layout
+  needs no JS. The media prelude is shared verbatim with App.svelte's
+  .panel margin (pinned by web/tests/layout-contracts.test.ts). Emoji icons
+  are the requirements' literal ⚡️/🔄/💬 and cost no font payload.
 -->
 <div class="bar" data-evcc-swipe-ignore>
   <NavigationBar aria-label="Main">
@@ -62,7 +65,7 @@
     display: none;
   }
 
-  @media (min-width: 840px) {
+  @media (min-width: 840px), (min-width: 600px) and (orientation: landscape) {
     .bar {
       display: none;
     }

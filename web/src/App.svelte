@@ -102,8 +102,12 @@
     box-sizing: border-box;
   }
 
-  /* M3 expanded (≥840px): navigation rail on the left instead. */
-  @media (min-width: 840px) {
+  /* M3 expanded (≥840px), or a landscape viewport too short for a bottom
+     bar to be free (≥600px wide in landscape — phones rotate oblong): the
+     navigation rail sits on the left instead. Nav.svelte shares this exact
+     prelude — the rail and the panel's margin must swap together (pinned by
+     web/tests/layout-contracts.test.ts). */
+  @media (min-width: 840px), (min-width: 600px) and (orientation: landscape) {
     .panel {
       margin-left: 96px; /* collapsed M3 rail width */
       padding-bottom: var(--evcc-space-3, 16px);
