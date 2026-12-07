@@ -3160,6 +3160,56 @@ User's four follow-ups after landing the touch redesign; four commits
   flip). **Gate:** `npm run check` green — root **1208 passed / 2
   skipped**, web **288/288**, svelte-check 0/0.
 
+### 2026-12-06 (3) — Touch gesture feel + landscape nav rail (branch `feat/touch-scroll-swipe-landscape-nav`)
+
+Three Then-page/mobile feel items (vertical chart drags, greedy swipe
+navigation, landscape navbar).
+
+- **Vertical drags over charts now scroll the page** (`chartViewCore.ts`):
+  the unconditional `touchstart`/`touchmove` `preventDefault`s were what
+  pinned the page under a chart (no chart interaction uses `dy`). The
+  `touchstart` cancel is gone — a cancel kills page scrolling for the
+  whole gesture — and its protections moved to CSS on `.chart`
+  (`touch-action: pan-y` = native vertical panning + no pinch/double-tap
+  zoom; `user-select: none` = no long-press callout). New tunable
+  **`TOUCH_SCROLL_DOMINANCE`** (1.5): at the first move past
+  `TOUCH_TAP_MAX_MOVE_PX`, a vertical-dominant displacement (vs the
+  touchstart anchor) locks the gesture into `scroll` mode — `touchmove`
+  is then never cancelled (the browser scrolls) and the release is not a
+  tap; `preventDefault` now fires only while the chart owns the gesture
+  (`pan`/`scrub`/`multi`), so undecided sub-slop moves also reach the
+  browser untouched. Compat mouse events after taps stay unguarded (a
+  tap's emulated `mousedown` re-anchors at the same point — idempotent,
+  so no recentTouch clock came back). Documented trade-off: a held
+  (>200 ms, haptic-ticked) scrub keeps its gesture even if dragged
+  vertically — the axis is decided pre-mode only.
+- **Swipe nav less greedy** (`lib/swipe.ts`, all tunables in one block):
+  `SWIPE_MIN_DISTANCE_PX` 48→64, `SWIPE_MAX_DURATION_MS` 700→500, new
+  **`SWIPE_MIN_VELOCITY_PX_PER_MS`** 0.2 — a slow/small sideways
+  tap-drag now fails distance and/or velocity (zero-duration gestures
+  count as infinitely fast so the instant component-test gestures still
+  qualify).
+- **Landscape rail** (`Nav.svelte` + `App.svelte`, shared prelude
+  `@media (min-width: 840px), (min-width: 600px) and (orientation: landscape)`):
+  a small oblong viewport rotated to landscape moves the nav to the left
+  rail instead of the bottom bar; App's panel margin/padding swap on the
+  same query (the parity is pinned by test). Consequential fix: Then's
+  wide sys-readout `min-width: 768px` assumed the 712px content box that
+  only exists without the rail margin — in the new landscape-rail zone
+  (768–839px) content would be 640–711px vs its measured ~705px need, so
+  the prelude became `(min-width: 768px) and (orientation: portrait), (min-width: 840px)`.
+- **Tests:** rewritten bsocView touchstart pin (uncancelled + real mouse
+  still live), vertical-scroll handoff (no pan / no rule / no
+  preventDefault; lift is not a tap), horizontal-pan `preventDefault`,
+  velocity-floor swipe cases, dominance-test coords moved past the new
+  distance floor, and a new `web/tests/layout-contracts.test.ts` pinning
+  the App/Nav prelude, the Then readout prelude, and the `.chart`
+  touch-action/user-select contract.
+- **Gate:** `npm run check` green — root **1208 passed / 2 skipped**,
+  web **294/294** (+6), svelte-check 0/0. On-device feel (scroll
+  threshold, swipe strictness, landscape rail) pending user.
+
+
 ## Queued plan — self-hosted ntfy (2026-11-01; NOT started)
 
 Purpose: (1) kill the "anyone who learns the topic name can publish/read it"
