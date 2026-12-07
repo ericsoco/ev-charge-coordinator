@@ -1028,9 +1028,12 @@
    * despite the groups' 3/4 row split. 768px is where the pair fits the
    * narrowest wide-mode .panel content box (712px at the 840px nav-rail
    * margin) — measured in Chrome: 650px of columns at today's values, 705px
-   * even with five-digit kWh values.
+   * even with five-digit kWh values. Landscape ≥600px also carries the rail
+   * (App/Nav), shrinking the content box below what a bare 768px viewport
+   * width assumes — so the wide split waits for portrait (bottom bar, no
+   * rail margin) or the ≥840px rail itself.
    */
-  @media (min-width: 768px) {
+  @media (min-width: 768px) and (orientation: portrait), (min-width: 840px) {
     .sys-readout {
       grid-template-columns:
         max-content max-content var(--evcc-space-2, 8px) max-content
