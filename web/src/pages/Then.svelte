@@ -86,7 +86,7 @@
   const domain: TimeWindow = { from: now0 - MAX_SPAN_MS, to: now0 };
   /** First-paint window — the visible view the user sees before any gesture. */
   const initialVisible: TimeWindow = { from: now0 - INITIAL_SPAN_MS, to: now0 };
-  /** Window the next fetch loads — starts as the initial view preloaded ×3. */
+  /** Window the next fetch loads — starts as the initial view preloaded ×7. */
   let requested: TimeWindow = fetchWindowFor(initialVisible, domain);
 
   /**
@@ -253,7 +253,7 @@
   let boundSysEl: HTMLDivElement | null = null;
   /** The sys chart's window: mirrors the BSoC window while linked. */
   let sysLastVisible: TimeWindow | null = null;
-  /** Window the next sys fetch loads — the visible view preloaded ×3. */
+  /** Window the next sys fetch loads — the visible view preloaded ×7. */
   let sysRequested: TimeWindow = fetchWindowFor(initialVisible, domain);
   /** Per-group sys visibility — toggled by tapping the sys readout items. */
   let sysShown = $state<SysVisibility>({
@@ -610,7 +610,7 @@
       });
       observer.observe(el);
     }
-    // First paint uses the initial 24 h view (the first fetch preloads ×3
+    // First paint uses the initial 24 h view (the first fetch preloads ×7
     // around it); later loads preserve the user's window, clamped into the
     // domain (never back into the loaded bounds; lazy refetch fills the view).
     lastVisible = lastVisible === null ? initialVisible : clampWindow(lastVisible, domain);
