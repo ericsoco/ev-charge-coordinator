@@ -681,9 +681,9 @@ describe('d3 chart view (ChartHandle)', () => {
       sink.mockClear();
       el.dispatchEvent(touch('touchmove', [{ clientX: 30, clientY: 100 }]));
       expect(rule!.style.left).toBe('30px'); // rule parked at the touch
-      vi.advanceTimersByTime(100); // rAF frames: parked left → window forward
+      vi.advanceTimersByTime(100); // rAF frames: parked left → window into the past
       expect(sink).toHaveBeenCalled();
-      expect((sink.mock.calls[0]![0] as TimeWindow).from).toBeGreaterThan(visible.from);
+      expect((sink.mock.calls[0]![0] as TimeWindow).from).toBeLessThan(visible.from);
       // Still in the zone → keeps panning; the rule holds the touch x while
       // its timestamp scrubs through the data.
       vi.advanceTimersByTime(100);

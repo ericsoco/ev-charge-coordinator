@@ -561,8 +561,9 @@ export function createChartViewCore<TSpec>(
       const dt = edgePanLastT === null ? 0 : now - edgePanLastT;
       edgePanLastT = now;
       if (dt > 0) {
-        // Parked left → drag the chart left → window forward; right → backward.
-        const dir = px <= zone ? -1 : 1;
+        // Parked left → pan into the past; parked right → into the future
+        // (the chart scrolls toward the edge you are holding).
+        const dir = px <= zone ? 1 : -1;
         const dx = (dir * SCRUB_EDGE_PAN_SPEED_PX_PER_S * dt) / 1000;
         applyWin(
           panBy(
