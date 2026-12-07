@@ -3111,6 +3111,55 @@ get it. `docs/TODO.md` untouched (user's file).
   spread still zooms). **Gate:** `npm run check` green — root **1208 passed
   / 2 skipped**, web **275/275**, svelte-check 0/0.
 
+### 2026-12-06 (2) — Web charts: session data cache (no eviction), wider runway, edge-pan flip, iOS haptic (branch `feat/session-data-cache`)
+
+User's four follow-ups after landing the touch redesign; four commits
+(`8abab3d`, `42e3606`, `322a5bc`, `e275db1`). `docs/TODO.md` untouched.
+
+- **1+2 Cache + runway (`8abab3d`, `42e3606`)**: `web/src/lib/dataCache.ts`
+  holds module-level chunk caches (bsoc/sys/weather — survive tab-switch
+  remounts until SPA reload, per the user's decision; `resetDataCaches()`
+  in every Then test's beforeEach). `push()` punches the fresh window
+  through older chunks (split/trim, fresh points win inside their window;
+  chunks stay disjoint + contiguous) — coverage only grows, a stale
+  in-flight response can add never evict. Snapshots concat runs (sorted by
+  construction) with union bounds; sessions ride the unioned catalog;
+  weather hours merge the same way. `needsRefetch`/`needsCoverageRefetch`
+  now take runs: coverage merges disjoint windows (seams/gaps handled);
+  coarseness = "any run touching the view is coarser than
+  autoBucketMs(visible span)" (loop-free — the fired refetch lands at the
+  desired rung and punches the old runs out). Gap thresholds (evGapLine +
+  sys brokenPoints) use the **median in-window point spacing** (mixed
+  resolutions in one merged array; <3 deltas → fall back to the cached
+  bucket so sparse views never gap-dominate). Views slice spec arrays to
+  live window ±1 span per draw (`sliceBrokenRun`/`pointsInWindow`) —
+  bounded path building at any cache size. Runway: `FETCH_PAD_RATIO`
+  **1 → 3** (visible ×7, 2800 pts/request under the 4000 cap) and
+  `EDGE_BUFFER_RATIO` **0.5 → 1.5** (refetch starts with 1.5 spans of
+  headroom — a full-width ~2-span flick can't outrun it; loop-freedom
+  pad ≥ buffer). Weather payload at pad 3 stays under the server's
+  year-plus-margin range cap.
+- **3 Edge direction (`322a5bc`)**: scrub edge auto-pan was inverted —
+  now left edge → into the past, right edge → into the future (one sign
+  in the edge frame + test).
+- **4 iOS haptic (`e275db1`)**: `navigator.vibrate` does not exist in
+  WebKit on ANY iPhone (the cause — not the SE's age). New
+  `web/src/lib/haptics.ts`: vibrate first, else the
+  `<input type="checkbox" switch">` + label-click trick (WebKit 266066,
+  cobalt.tools pattern). Works unconditionally ≤ iOS 18.3; iOS ~18.4+
+  (WebKit PR #38473) requires a trusted click in the preceding second,
+  which an active preventDefault'ed touch-hold can't give — best-effort
+  there; **device test on the user's iPhone pending**.
+- **Assumption worth noting**: the new rung-based coarseness check is
+  slightly more eager than the old span-ratio-8 heuristic (it refetches at
+  every bucket-rung crossing on zoom-in instead of waiting for 8×) — one
+  debounced fetch per zoom gesture, and it never ping-pongs on zoom-out.
+- **Tests:** web **288** (+13: dataCache punch/split/extent/merge,
+  rewritten needsRefetch suites with disjoint seams, the then.test
+  covered-pans-never-refetch pin, haptics both channels, edge-direction
+  flip). **Gate:** `npm run check` green — root **1208 passed / 2
+  skipped**, web **288/288**, svelte-check 0/0.
+
 ## Queued plan — self-hosted ntfy (2026-11-01; NOT started)
 
 Purpose: (1) kill the "anyone who learns the topic name can publish/read it"
