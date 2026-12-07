@@ -351,22 +351,46 @@ describe('d3 chart view (ChartHandle)', () => {
     el.remove();
   });
 
-  it('cancels touchstart at the source and keeps real mouse input live', () => {
+  it('lets touchstart through (so the page can scroll) and keeps real mouse input live', () => {
     const el = mount();
     const view = createChart(el, () => {});
     view.setSpec(buildBsocSpec(data([]), BOUNDS, BOUNDS, NOW, WIDTH));
-    // Canceling touchstart is what suppresses emulated mousemove/click,
-    // the long-press callout, and double-tap page zoom (article _13–_16).
+    // touchstart must NOT be cancelled: cancelling it would also cancel page
+    // scrolling for the whole gesture, and a vertical drag over the chart is
+    // a page scroll (touchMode 'scroll'). The CSS `touch-action: pan-y` +
+    // `user-select: none` on .chart replace the protections the cancel used
+    // to buy (no pinch/double-tap zoom, no long-press callout).
     const start = touch('touchstart', [{ clientX: 100, clientY: 100 }]);
     el.dispatchEvent(start);
-    expect(start.defaultPrevented).toBe(true);
-    // A real mouse press straight after a touch is not swallowed — the old
-    // recentTouch() 500 ms clock is gone.
+    expect(start.defaultPrevented).toBe(false);
+    // A real mouse press straight after a touch is not swallowed — no
+    // recentTouch() clock guards the mouse handlers.
     el.dispatchEvent(
       new MouseEvent('mousedown', { clientX: 120, button: 0, buttons: 1, bubbles: true })
     );
     const rule = el.querySelector<HTMLDivElement>('div[aria-hidden]');
     expect(rule?.style.display).toBe('block');
+    view.dispose();
+    el.remove();
+  });
+
+  it('a vertical-dominant drag is handed to the page: no chart action, no preventDefault', () => {
+    const el = mount();
+    const sink = vi.fn();
+    const view = createChart(el, sink);
+    const visible: TimeWindow = { from: T0 + 6 * HOUR, to: T0 + 18 * HOUR };
+    view.setSpec(buildBsocSpec(data([]), visible, BOUNDS, NOW, WIDTH));
+    const rule = el.querySelector<HTMLDivElement>('div[aria-hidden]');
+    el.dispatchEvent(touch('touchstart', [{ clientX: 300, clientY: 60 }]));
+    const move = touch('touchmove', [{ clientX: 306, clientY: 180 }]);
+    el.dispatchEvent(move);
+    // dy 120 > dx 6 × TOUCH_SCROLL_DOMINANCE → the browser owns the
+    // gesture: the touchmove stays uncancelled so the page can scroll…
+    expect(move.defaultPrevented).toBe(false);
+    expect(sink).not.toHaveBeenCalled(); // …so the window does not pan…
+    expect(rule!.style.display).toBe('none'); // …and no rule/readout appears
+    el.dispatchEvent(touch('touchend', []));
+    expect(rule!.style.display).toBe('none'); // a scroll lift is not a tap
     view.dispose();
     el.remove();
   });
@@ -464,7 +488,11 @@ describe('d3 chart view (ChartHandle)', () => {
     sink.mockClear();
     // Drag left 30 px → the window moves FORWARD by TOUCH_PAN_RATE× the
     // finger travel (touchPanMsFor; the mouse drag-scrub keeps its own sign).
-    el.dispatchEvent(touch('touchmove', [{ clientX: 270, clientY: 100 }]));
+    const move = touch('touchmove', [{ clientX: 270, clientY: 100 }]);
+    el.dispatchEvent(move);
+    // The chart owns this gesture — the touchmove is cancelled so the page
+    // cannot scroll underneath a horizontal pan.
+    expect(move.defaultPrevented).toBe(true);
     const delta = ((TOUCH_PAN_RATE * 30) / WIDTH) * (12 * HOUR);
     expect(sink).toHaveBeenCalledWith({ from: visible.from + delta, to: visible.to + delta });
     // Drag right 30 px back → the window moves BACKWARD to where it started.

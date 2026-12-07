@@ -2,9 +2,9 @@
  * Shared view core for the D3 time charts (BSoC + system monitor): the
  * interaction surface both charts expose identically — window transitions
  * (applyWindow/animateTo), the persistent cursor rule + intersection
- * markers, the preload spinner, mouse drag-scrub, touch pan-vs-scrub
- * gestures (with edge auto-pan), two-pointer pinch, and the handle
- * plumbing. Each view keeps its own scene rendering (scales, paths, axes)
+ * markers, the preload spinner, mouse drag-scrub, touch page-scroll vs
+ * pan-vs-scrub gestures (with edge auto-pan), two-pointer pinch, and the
+ * handle plumbing. Each view keeps its own scene rendering (scales, paths, axes)
  * and supplies it through `ChartViewConfig` hooks.
  *
  * SVG + HTML overlays, no `getBBox` (jsdom-testable). MARGIN lives here
@@ -125,6 +125,21 @@ export const TOUCH_SCRUB_HOLD_MS = 200;
  * pan mode.
  */
 export const TOUCH_TAP_MAX_MOVE_PX = 10;
+
+/**
+ * Page-scroll vs chart-gesture knobs — how a single-finger touch picks
+ * between scrolling the PAGE (a vertical drag the chart has no use for) and
+ * driving the chart (pan/scrub). Decided once per gesture, at the first move
+ * past TOUCH_TAP_MAX_MOVE_PX, from the displacement since touchstart; the
+ * winner owns the rest of the gesture (a scroll gesture's touchmoves are
+ * never cancelled, so the browser keeps scrolling).
+ */
+/**
+ * Vertical displacement must exceed horizontal by this factor for the
+ * gesture to become a page scroll. Tweak: lower = more diagonal drags scroll
+ * the page (fewer reach the chart); higher = the chart keeps more diagonals.
+ */
+export const TOUCH_SCROLL_DOMINANCE = 1.5;
 /**
  * Scrub auto-pan zone: while scrubbing, a touch within this fraction of the
  * chart width of either edge pans the window under it (rule keeps scrubbing
@@ -493,9 +508,10 @@ export function createChartViewCore<TSpec>(
     pointerSink(null); // readout falls back to the newest sample
   };
 
-  // Touch: single-finger gestures split into PAN (an immediate drag — the
-  // window slides under the finger and a shown rule rides its data) and
-  // SCRUB (a long-hold drag — the rule + points follow the touch, with
+  // Touch: single-finger gestures split into PAGE SCROLL (a vertical-dominant
+  // drag the browser owns), PAN (an immediate drag — the window slides under
+  // the finger and a shown rule rides its data) and SCRUB (a long-hold drag —
+  // the rule + points follow the touch, with
   // edge auto-pan); two-finger pinch zooms anchored at the midpoint
   // timestamp. `touchReadout` owns the readout's pin/freeze/reset state
   // (mid-pinch freeze, reset on full lift).
@@ -506,11 +522,14 @@ export function createChartViewCore<TSpec>(
   let lastTouchX: number | null = null;
   let lastTouchY: number | null = null;
   /** Single-finger gesture mode; 'multi' once a second finger joins. */
-  let touchMode: 'idle' | 'pending' | 'pan' | 'scrub' | 'multi' = 'idle';
+  let touchMode: 'idle' | 'pending' | 'pan' | 'scrub' | 'scroll' | 'multi' = 'idle';
   /** Finger path length this gesture (px) — tap vs drag discrimination. */
   let gestureTravelPx = 0;
   /** touchstart clock — pan/scrub decision input. */
   let gestureStartT = 0;
+  /** touchstart position — the scroll-vs-chart axis decision reads it. */
+  let gestureStartX = 0;
+  let gestureStartY = 0;
   /** Hold timer that snaps a stationary touch into scrub mode. */
   let scrubHoldTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -683,6 +702,8 @@ export function createChartViewCore<TSpec>(
       touchMode = 'pending';
       gestureTravelPx = 0;
       gestureStartT = transitionClock.now();
+      gestureStartX = px;
+      gestureStartY = py;
       lastTouchX = px;
       lastTouchY = py;
       clearScrubHold();
@@ -693,6 +714,7 @@ export function createChartViewCore<TSpec>(
       return;
     }
     // kind === 'move'
+    if (touchMode === 'scroll') return; // the page owns this gesture
     const dx = px - (lastTouchX ?? px);
     const dy = py - (lastTouchY ?? py);
     gestureTravelPx += Math.hypot(dx, dy);
@@ -701,6 +723,17 @@ export function createChartViewCore<TSpec>(
         lastTouchX = px;
         lastTouchY = py;
         return; // jitter or slow drift: still pre-mode
+      }
+      // Axis lock: the chart has no vertical interaction, so a
+      // vertical-dominant drag becomes a PAGE scroll — the touchmove
+      // listener stops cancelling from here and the browser scrolls.
+      if (
+        Math.abs(py - gestureStartY) >
+        Math.abs(px - gestureStartX) * TOUCH_SCROLL_DOMINANCE
+      ) {
+        clearScrubHold();
+        touchMode = 'scroll';
+        return;
       }
       if (transitionClock.now() - gestureStartT < TOUCH_PAN_MAX_MS) {
         clearScrubHold();
@@ -741,17 +774,26 @@ export function createChartViewCore<TSpec>(
     else stopEdgePan();
   };
   const onTouchStart = (event: TouchEvent): void => {
-    // Cancel the touch at the source (the multitouch article's "bad™"
-    // lesson): no emulated mousemove/click, no long-press callout on tick
-    // labels, no double-tap page zoom — replaces the recentTouch() clock.
-    event.preventDefault();
+    // Deliberately NOT cancelled: cancelling touchstart would cancel page
+    // scrolling for the whole gesture, and a vertical drag over the chart
+    // must scroll the page (touchMode 'scroll'). The protections that
+    // cancel used to buy live in CSS on the chart container
+    // (`touch-action: pan-y` — native vertical panning, no pinch/double-tap
+    // zoom; `user-select: none` — no long-press callout). Compat mouse
+    // events only follow taps (movement cancels them), and a tap's
+    // emulated mousedown re-anchors the rule at the same point — idempotent.
     handleTouch('start', event);
   };
   const onTouchMove = (event: TouchEvent): void => {
-    // Chart gestures consume the touch — keep the page from scrolling or
-    // pinch-zooming underneath (the removed zrender listeners did this).
-    event.preventDefault();
     handleTouch('move', event);
+    // Only a chart-owned gesture consumes its touch: pan/scrub keep the page
+    // from scrolling (and pinch from zooming) underneath. A scroll gesture —
+    // and the not-yet-decided sub-slop moves — must reach the browser
+    // untouched or it cannot scroll (the removed zrender listeners did this
+    // unconditionally).
+    if (touchMode === 'pan' || touchMode === 'scrub' || touchMode === 'multi') {
+      event.preventDefault();
+    }
   };
   const onTouchEnd = (event: TouchEvent): void => handleTouch('end', event);
 
@@ -777,10 +819,10 @@ export function createChartViewCore<TSpec>(
   const doc = el.ownerDocument;
   doc.addEventListener('mousedown', onDocumentPress, { capture: true });
   doc.addEventListener('touchstart', onDocumentPress, { capture: true });
-  // Non-passive so the preventDefaults take: touchstart's suppresses the
-  // browser's emulated mouse events (above); touchmove's blocks any residual
-  // page scroll while a gesture is in flight.
-  el.addEventListener('touchstart', onTouchStart, { passive: false, capture: true });
+  // touchstart is passive (it never cancels — see onTouchStart); touchmove
+  // stays non-passive so its preventDefault can take while the chart owns
+  // the gesture, leaving vertical drags free to scroll the page.
+  el.addEventListener('touchstart', onTouchStart, { passive: true, capture: true });
   el.addEventListener('touchmove', onTouchMove, { passive: false, capture: true });
   el.addEventListener('touchend', onTouchEnd, { passive: true, capture: true });
   el.addEventListener('touchcancel', onTouchEnd, { passive: true, capture: true });

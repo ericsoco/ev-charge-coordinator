@@ -945,12 +945,21 @@
 
   /* Chart box: full container width; the view sizes its SVG to it, the
      cursor rule overlay anchors here, and overflow clips the
-     preload spinner when its data window pans offscreen. */
+     preload spinner when its data window pans offscreen.
+     touch-action pan-y: vertical single-finger drags scroll the PAGE (the
+     chart owns only horizontal gestures) and the browser never pinch- or
+     double-tap-zooms; user-select keeps long-press off the tick labels —
+     both replaced the old touchstart preventDefault (see chartViewCore).
+     Every chart container must set these — the core no longer cancels
+     touchstart. */
   .chart {
     position: relative;
     width: 100%;
     height: clamp(200px, 40vh, 360px);
     overflow: hidden;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
   }
 
   /* Static readout row (the chart's legend + tooltip replacement). */
