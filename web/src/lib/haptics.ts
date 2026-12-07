@@ -8,8 +8,9 @@
  * cobalt.tools ships. Programmatic label.click() works unconditionally
  * through iOS 18.3; iOS ~18.4+ (WebKit PR #38473) additionally requires a
  * trusted click within the preceding second, which an active touch-hold
- * cannot provide (chart touches are preventDefault'ed, so no synthetic
- * click exists) — best-effort there, and silent if neither channel exists.
+ * cannot provide (a hold produces no click until lift, and a real click
+ * within the preceding second is rare mid-hold) — best-effort there, and
+ * silent if neither channel exists.
  */
 
 /** Try `navigator.vibrate(durationMs)` first, else the iOS switch tick. */
