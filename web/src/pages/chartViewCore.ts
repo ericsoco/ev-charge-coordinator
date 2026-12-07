@@ -12,6 +12,7 @@
  * geometry so the linked cursor lines up across them.
  */
 import { pointers } from 'd3-selection';
+import { hapticTick } from '../lib/haptics';
 import {
   panBy,
   panMsFor,
@@ -519,17 +520,15 @@ export function createChartViewCore<TSpec>(
       scrubHoldTimer = null;
     }
   };
-  /** Light tick so the user feels the snap into scrub mode. */
-  const hapticTick = (): void => {
-    if (typeof navigator.vibrate === 'function') navigator.vibrate(SCRUB_HAPTIC_MS);
-  };
-  /** Snap into scrub: rule + points pin under the finger + the haptic tick. */
+  /** Snap into scrub: the rule + points pin under the finger and the
+   * haptic tick (vibrate where available, iOS switch trick otherwise)
+   * confirms the mode change. */
   const snapScrub = (px: number): void => {
     clearScrubHold();
     touchMode = 'scrub';
     anchorRule(px);
     pointerSink(tsAtX(px));
-    hapticTick();
+    hapticTick(SCRUB_HAPTIC_MS);
   };
 
   // Scrub edge auto-pan: while the touch parks within SCRUB_EDGE_RATIO of
