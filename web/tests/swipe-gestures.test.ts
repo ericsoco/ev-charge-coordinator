@@ -137,8 +137,9 @@ describe('swipe tab navigation', () => {
     await screen.findByText('Home battery');
     const content = screen.getByRole('main');
 
-    // Dominance: far travel but mostly vertical.
-    await gesture(content, { x: 200, y: 100 }, { x: 260, y: 500 });
+    // Dominance: far travel but mostly vertical (past the distance floor,
+    // so only the dominance rule can reject it).
+    await gesture(content, { x: 200, y: 100 }, { x: 280, y: 500 });
     // Below the distance floor.
     await gesture(content, { x: 200, y: 400 }, { x: 180, y: 402 });
     // Pinch attempt (second finger at touchstart).
