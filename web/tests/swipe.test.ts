@@ -5,6 +5,7 @@ import {
   SWIPE_DOMINANCE,
   SWIPE_MAX_DURATION_MS,
   SWIPE_MIN_DISTANCE_PX,
+  SWIPE_MIN_VELOCITY_PX_PER_MS,
 } from '../src/lib/swipe';
 
 describe('classifySwipe', () => {
@@ -12,6 +13,10 @@ describe('classifySwipe', () => {
     expect(classifySwipe(-SWIPE_MIN_DISTANCE_PX, 0, 200)).toBe('left');
     expect(classifySwipe(SWIPE_MIN_DISTANCE_PX, 0, 200)).toBe('right');
     expect(classifySwipe(-200, 10, 100)).toBe('left');
+  });
+
+  it('counts an instant gesture (zero duration) as infinitely fast', () => {
+    expect(classifySwipe(-SWIPE_MIN_DISTANCE_PX, 0, 0)).toBe('left');
   });
 
   it('ignores movements below the minimum distance', () => {
@@ -34,6 +39,15 @@ describe('classifySwipe', () => {
     expect(classifySwipe(-200, 0, SWIPE_MAX_DURATION_MS + 1)).toBeNull();
     expect(classifySwipe(-200, 0, SWIPE_MAX_DURATION_MS)).toBe('left');
     expect(classifySwipe(-200, 0, -1)).toBeNull(); // nonsense clock
+  });
+
+  it('ignores deliberate drags below the velocity floor', () => {
+    // 80 px in 450 ms ≈ 0.18 px/ms: far enough, inside the duration cap,
+    // but too slow to be a flick.
+    const slow = SWIPE_MIN_DISTANCE_PX + 16;
+    const floorMs = Math.ceil(slow / SWIPE_MIN_VELOCITY_PX_PER_MS); // exactly at the floor
+    expect(classifySwipe(-slow, 0, floorMs + 50)).toBeNull();
+    expect(classifySwipe(-slow, 0, floorMs)).toBe('left');
   });
 });
 
