@@ -438,6 +438,33 @@ describe('sys chart view (SysChartHandle)', () => {
     el.remove();
   });
 
+  it('thins the y ladder to the min-gap floor on short plots (zero tick anchored)', () => {
+    const el = mount();
+    Object.defineProperty(el, 'clientHeight', { value: 200, configurable: true });
+    const view = createSysChart(el, () => {});
+    view.setSpec(buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH));
+    const yGroup = [...el.querySelectorAll('svg g')].find(
+      (g) => g.getAttribute('transform') === 'translate(0,0)'
+    );
+    expect(yGroup).toBeTruthy();
+    const yTexts = (): Element[] => [...yGroup!.querySelectorAll('.tick text')];
+    // 200 px box → 134 px plot (16 top + 24 strip + 26 bottom); the seven
+    // ticks of the ±3 domain would sit 22 px apart — thinned to the outer
+    // pair + the zero anchor (67 px apart).
+    expect(yTexts().map((t) => t.childNodes[0]?.textContent)).toEqual(['-3.0', '0', '3.0']);
+    // Outer blocks shift off their tick (kept count, not the spec's), the
+    // middle centers on its tick.
+    expect(yTexts().map((t) => t.getAttribute('dy'))).toEqual(['-1.65em', '0.32em', '1.02em']);
+
+    // Tall enough (360 px → 294 px plot, 49 px gaps): the full ladder renders.
+    Object.defineProperty(el, 'clientHeight', { value: 360, configurable: true });
+    view.setSpec(buildSysSpec(data(), BOUNDS, BOUNDS, WIDTH));
+    expect(yTexts()).toHaveLength(7);
+
+    view.dispose();
+    el.remove();
+  });
+
   it('keeps x ticks at the new window edges across pans (no spec rebuild)', () => {
     const el = mount();
     const view = createSysChart(el, () => {});

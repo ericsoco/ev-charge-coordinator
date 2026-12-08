@@ -28,6 +28,7 @@ import {
   spanOf,
   xTickLabelPlacement,
   xTicksInWindow,
+  yTicksMinSpacing,
   Y_TICK_LABEL_INSET_PX,
   type BsocPoint,
   type BsocSpec,
@@ -242,9 +243,16 @@ export function createChart(
     // Y labels live inside the plot (the x axis is full-bleed — nothing may
     // consume the left gutter): inward tick marks, labels just right of the
     // axis. The bottom label rides above its tick so it clears the x tick row.
+    // The ladder thins to Y_TICK_MIN_GAP_PX on short plots (outer pair kept).
+    const [yMin, yMax] = y.domain();
+    const yTicks = yTicksMinSpacing(
+      spec.yTicks.map((t) => t.value),
+      { min: yMin, max: yMax },
+      bottom - top
+    );
     yAxisG.attr('transform', `translate(${MARGIN.left},0)`).call(
       axisLeft(y)
-        .tickValues(spec.yTicks.map((t) => t.value))
+        .tickValues(yTicks)
         .tickSize(-AXIS_TICK_LENGTH)
         .tickFormat((d) => yLabels.get(+d) ?? `${d}%`)
     );
