@@ -13,6 +13,24 @@
 /** Minimum on-screen spacing between weather icons (px). */
 export const MIN_ICON_SPACING_PX = 40;
 
+/** Weather glyph render size (px) — the view's text `font-size`. */
+export const ICON_FONT_PX = 12;
+
+/**
+ * Widest glyph advance at ICON_FONT_PX (px) — the vendored font's largest
+ * advance (3132/2048 em), so every glyph fits an irradiance rect at least
+ * this wide and none can overhang a narrower one.
+ */
+export const ICON_WIDTH_PX = (3132 / 2048) * ICON_FONT_PX;
+
+/**
+ * Whether a weather glyph fits inside its hour's irradiance rect
+ * (`hourWidthPx` wide) — zoomed out past that width only the rects render.
+ */
+export function iconFitsInRect(hourWidthPx: number): boolean {
+  return hourWidthPx >= ICON_WIDTH_PX;
+}
+
 /**
  * Weather code → weather-icons icon name — the Open-Meteo Web mapping's
  * `weatherCodes` table verbatim.
