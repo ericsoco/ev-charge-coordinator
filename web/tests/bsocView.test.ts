@@ -946,6 +946,24 @@ describe('d3 chart view (ChartHandle)', () => {
     el.remove();
   });
 
+  it('thins the y ladder to the min-gap floor on short plots', () => {
+    const el = mount();
+    Object.defineProperty(el, 'clientHeight', { value: 150, configurable: true });
+    const view = createChart(el, () => {});
+    view.setSpec(buildBsocSpec(data([]), BOUNDS, BOUNDS, NOW, WIDTH));
+    const yGroup = [...el.querySelectorAll('svg g')].find(
+      (g) => g.getAttribute('transform') === 'translate(0,0)'
+    );
+    expect(yGroup).toBeTruthy();
+    const labels = [...yGroup!.querySelectorAll('.tick text')].map((t) => t.textContent);
+    // 150 px box → 108 px plot; the 25%-step ladder would sit 27 px apart —
+    // thinned to the outer pair + the midpoint (54 px apart).
+    expect(labels).toEqual(['0%', '50%', '100%']);
+
+    view.dispose();
+    el.remove();
+  });
+
   it('keeps the new window edges labeled across pans without a spec rebuild', () => {
     const el = mount();
     const view = createChart(el, () => {});

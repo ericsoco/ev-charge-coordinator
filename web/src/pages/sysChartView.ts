@@ -22,6 +22,7 @@ import {
   spanOf,
   xTickLabelPlacement,
   xTicksInWindow,
+  yTicksMinSpacing,
   Y_TICK_LABEL_INSET_PX,
   type TimeWindow,
 } from './bsocChart';
@@ -399,9 +400,17 @@ export function createSysChart(
     // consume the left gutter): inward tick marks, labels just right of the
     // axis. The outer label blocks shift off their tick — the bottom one up
     // (clears the x tick row), the top one down (clears the weather strip).
+    // The ladder thins to Y_TICK_MIN_GAP_PX on short plots; the zero tick is
+    // an anchor (the zero line's label), the outer pair always renders.
+    const yTicks = yTicksMinSpacing(
+      spec.yTicks.map((t) => t.value),
+      spec.yDomain,
+      bottom - dataTop,
+      [0]
+    );
     yAxisG.attr('transform', `translate(${MARGIN.left},0)`).call(
       axisLeft(y)
-        .tickValues(spec.yTicks.map((t) => t.value))
+        .tickValues(yTicks)
         .tickSize(-AXIS_TICK_LENGTH)
         .tickFormat((d) => yLabels.get(+d) ?? formatKwh(+d))
     );
@@ -414,7 +423,7 @@ export function createSysChart(
       .attr('x', Y_TICK_LABEL_INSET_PX)
       .attr('text-anchor', 'start')
       .attr('dy', (_, i) =>
-        i === 0 ? '-1.65em' : i === spec.yTicks.length - 1 ? '1.02em' : '0.32em'
+        i === 0 ? '-1.65em' : i === yTicks.length - 1 ? '1.02em' : '0.32em'
       );
     // Second line for the outer ticks: `kWh` stacked under the value,
     // right-aligned with it (the tspan reuses the tick text's x; the axis

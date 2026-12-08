@@ -103,6 +103,13 @@ export const X_TICK_MIN_GAP_PX = 80;
  * narrow cannot carry more ticks anyway).
  */
 export const X_TICK_MAX_GAP_PX = 115;
+/**
+ * Floor on the spacing between y-axis ticks (px). Tick density is a pixel
+ * phenomenon — the same value ladder crowds on a shorter chart (e.g. a
+ * phone in landscape) — so the ladder thins to its outermost/anchor ticks
+ * instead of crowding. Tweak here: larger = fewer, more widely spaced ticks.
+ */
+export const Y_TICK_MIN_GAP_PX = 48;
 
 export interface TimeWindow {
   from: number;
@@ -680,6 +687,42 @@ export function xTicksInWindow(
 ): number[] {
   const marginMs = widthPx > 0 ? (spanOf(win) * X_TICK_EDGE_MARGIN_PX) / widthPx : 0;
   return ticks.filter((t) => t >= win.from + marginMs && t <= win.to - marginMs);
+}
+
+/**
+ * The y ticks that render for a `plotHeightPx`-tall axis over `domain`: the
+ * outermost values plus `anchors` (e.g. the zero line's tick) always render;
+ * interior values render only when at least `minGapPx` from BOTH the previous
+ * rendered value and the next always-rendered one, so a thinned ladder stays
+ * evenly spaced around its anchors. `values` must be ascending — spacing
+ * derives from the linear value→pixel map.
+ */
+export function yTicksMinSpacing(
+  values: readonly number[],
+  domain: { min: number; max: number },
+  plotHeightPx: number,
+  anchors: readonly number[] = [],
+  minGapPx: number = Y_TICK_MIN_GAP_PX
+): number[] {
+  const span = domain.max - domain.min;
+  if (values.length <= 2 || !(plotHeightPx > 0) || !(span > 0)) return [...values];
+  const minGapValue = (minGapPx * span) / plotHeightPx;
+  const always = new Set([values[0], values[values.length - 1], ...anchors]);
+  const kept: number[] = [];
+  for (let i = 0; i < values.length; i++) {
+    const value = values[i];
+    const prev = kept.length === 0 ? undefined : kept[kept.length - 1];
+    const gapPrev = prev === undefined ? Infinity : value - prev;
+    let gapNext = Infinity;
+    for (let j = i + 1; j < values.length; j++) {
+      if (always.has(values[j])) {
+        gapNext = values[j] - value;
+        break;
+      }
+    }
+    if (always.has(value) || (gapPrev >= minGapValue && gapNext >= minGapValue)) kept.push(value);
+  }
+  return kept;
 }
 
 export interface XTickLabelPlacement {

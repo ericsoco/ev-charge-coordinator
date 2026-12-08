@@ -39,6 +39,8 @@ import {
   xTickStepMs,
   xTicksInWindow,
   xTicksMs,
+  Y_TICK_MIN_GAP_PX,
+  yTicksMinSpacing,
   zoomAt,
   zoomFactorFor,
   type BsocData,
@@ -1002,5 +1004,39 @@ describe('buildBsocSpec (renderer-neutral scene, requirements 2b)', () => {
       sessionTint: SESSION_TINT,
       sessionTintInner: SESSION_TINT_INNER,
     });
+  });
+});
+
+describe('yTicksMinSpacing (short-viewport y ladder thinning)', () => {
+  const LADDER = [0, 25, 50, 75, 100];
+  const DOMAIN = { min: 0, max: 100 };
+
+  it('keeps the full ladder when the plot already spaces ticks ≥ the floor', () => {
+    expect(Y_TICK_MIN_GAP_PX).toBe(48);
+    expect(yTicksMinSpacing(LADDER, DOMAIN, 200)).toEqual(LADDER); // 50 px gaps
+  });
+
+  it('thins to wider rungs once gaps fall under the floor', () => {
+    expect(yTicksMinSpacing(LADDER, DOMAIN, 158)).toEqual([0, 50, 100]); // 39.5 px gaps
+    expect(yTicksMinSpacing(LADDER, DOMAIN, 80)).toEqual([0, 100]); // midpoint crowds both ends
+  });
+
+  it('always renders anchors and spaces interior ticks from both sides', () => {
+    // Symmetric sys-style ladder on a 134 px plot: ±2 sit under the floor
+    // from the outer end and ±1 under it from the zero anchor.
+    expect(yTicksMinSpacing([-3, -2, -1, 0, 1, 2, 3], { min: -3, max: 3 }, 134, [0])).toEqual([
+      -3, 0, 3,
+    ]);
+  });
+
+  it('honors a custom min gap', () => {
+    expect(yTicksMinSpacing(LADDER, DOMAIN, 200, [], 60)).toEqual([0, 50, 100]);
+  });
+
+  it('renders every value unchanged on degenerate input', () => {
+    expect(yTicksMinSpacing(LADDER, DOMAIN, 0)).toEqual(LADDER);
+    expect(yTicksMinSpacing([5], DOMAIN, 200)).toEqual([5]);
+    expect(yTicksMinSpacing([], DOMAIN, 200)).toEqual([]);
+    expect(yTicksMinSpacing(LADDER, { min: 100, max: 100 }, 200)).toEqual(LADDER);
   });
 });
