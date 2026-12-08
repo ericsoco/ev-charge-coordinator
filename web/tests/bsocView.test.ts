@@ -24,6 +24,9 @@ import {
   type TimeWindow,
 } from '../src/pages/bsocChart';
 import {
+  BOUNCE_MAX_PX,
+  BOUNCE_RESIST,
+  BOUNCE_SETTLE_MS,
   SCRUB_HAPTIC_MS,
   TOUCH_PAN_MAX_MS,
   TOUCH_PAN_RATE,
@@ -502,6 +505,74 @@ describe('d3 chart view (ChartHandle)', () => {
     expect(el.querySelector<HTMLDivElement>('div[aria-hidden]')!.style.display).toBe('none');
     view.dispose();
     el.remove();
+  });
+
+  it('rubber-bands past the domain edge on a touch pan and springs back on release', () => {
+    const el = mount();
+    const sink = vi.fn();
+    const view = createChart(el, sink);
+    // Parked at the left domain edge.
+    const visible: TimeWindow = { from: T0, to: T0 + 12 * HOUR };
+    view.setSpec(buildBsocSpec(data([]), visible, BOUNDS, NOW, WIDTH));
+    vi.useFakeTimers({
+      toFake: ['performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'Date'],
+    });
+    try {
+      el.dispatchEvent(touch('touchstart', [{ clientX: 300, clientY: 100 }]));
+      sink.mockClear();
+      // Touch drags run grab-the-chart: drag RIGHT pulls the window BACKWARD,
+      // past the left edge — resisted (BOUNCE_RESIST), never at full speed.
+      el.dispatchEvent(touch('touchmove', [{ clientX: 330, clientY: 100 }]));
+      el.dispatchEvent(touch('touchmove', [{ clientX: 360, clientY: 100 }]));
+      const stretched = sink.mock.calls.at(-1)![0] as TimeWindow;
+      const delta = TOUCH_PAN_RATE * (30 / WIDTH) * (12 * HOUR); // one 30 px move
+      expect(stretched.from).toBeCloseTo(visible.from - 2 * BOUNCE_RESIST * delta, 6);
+      expect(stretched.to - stretched.from).toBeCloseTo(12 * HOUR, 6);
+      // Release: the stretch eases back and lands exactly on the edge.
+      el.dispatchEvent(touch('touchend', []));
+      vi.advanceTimersByTime(BOUNCE_SETTLE_MS + 50);
+      const settled = sink.mock.calls.at(-1)![0] as TimeWindow;
+      expect(settled.from).toBeCloseTo(visible.from, 6);
+      expect(settled.to).toBeCloseTo(visible.to, 6);
+    } finally {
+      vi.useRealTimers();
+      view.dispose();
+      el.remove();
+    }
+  });
+
+  it('the mouse drag-scrub bounces too and springs back on mouseup', () => {
+    const el = mount();
+    const sink = vi.fn();
+    const view = createChart(el, sink);
+    const visible: TimeWindow = { from: T0, to: T0 + 12 * HOUR };
+    view.setSpec(buildBsocSpec(data([]), visible, BOUNDS, NOW, WIDTH));
+    vi.useFakeTimers({
+      toFake: ['performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'Date'],
+    });
+    try {
+      el.dispatchEvent(
+        new MouseEvent('mousedown', { clientX: 300, button: 0, buttons: 1, bubbles: true })
+      );
+      sink.mockClear();
+      // Mouse drags pan with the finger: drag LEFT pulls the window BACKWARD
+      // past the left edge — resisted like the touch pan.
+      el.dispatchEvent(
+        new MouseEvent('mousemove', { clientX: 270, buttons: 1, bubbles: true })
+      );
+      const stretched = sink.mock.calls.at(-1)![0] as TimeWindow;
+      expect(stretched.from).toBeLessThan(visible.from);
+      expect(stretched.from).toBeGreaterThan(visible.from - (12 * HOUR / WIDTH) * BOUNCE_MAX_PX);
+      window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      vi.advanceTimersByTime(BOUNCE_SETTLE_MS + 50);
+      const settled = sink.mock.calls.at(-1)![0] as TimeWindow;
+      expect(settled.from).toBeCloseTo(visible.from, 6);
+      expect(settled.to).toBeCloseTo(visible.to, 6);
+    } finally {
+      vi.useRealTimers();
+      view.dispose();
+      el.remove();
+    }
   });
 
   it('pan keeps a shown rule on its data timestamp (the scene moves, not the rule)', () => {
