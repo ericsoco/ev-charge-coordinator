@@ -167,6 +167,21 @@ export function panBy(win: TimeWindow, bounds: TimeWindow, deltaMs: number): Tim
   return clampWindow({ from: win.from + deltaMs, to: win.to + deltaMs }, bounds);
 }
 
+/**
+ * The window `visible` settles to at rest: same span, shifted inside the
+ * domain. A pan past the domain edge (the chart's edge bounce) transiently
+ * hangs the view past it — refetch decisions must run on the settled view,
+ * or a stretched edge reads as a coverage gap and refetches pointlessly.
+ */
+export function settledWindow(visible: TimeWindow, domain: TimeWindow): TimeWindow {
+  const span = spanOf(visible);
+  const from = Math.min(
+    Math.max(visible.from, domain.from),
+    Math.max(domain.from, domain.to - span)
+  );
+  return { from, to: from + span };
+}
+
 export type WheelGesture =
   | { kind: 'zoom'; direction: 1 | -1 }
   | { kind: 'pan'; direction: 1 | -1 }
@@ -210,7 +225,9 @@ export interface LoadRun {
  * covered interval, or comes within EDGE_BUFFER_RATIO of that interval's
  * edge (the runway is spent) while more of the domain can still load.
  * Domain edges are excluded — data can never load past them, so a view
- * parked at an edge cannot loop refetches. This is the whole trigger for
+ * parked at an edge cannot loop refetches. The decision runs on the settled
+ * view (settledWindow) so the edge bounce's transient overshoot never reads
+ * as missing coverage. This is the whole trigger for
  * data served at native resolution (the weather bar's hourly rows): a
  * narrower view can never need a finer fetch, so coarseness must not
  * re-fetch rows that a wider fetch already loaded.
@@ -221,6 +238,7 @@ export function needsCoverageRefetch(
   domain: TimeWindow
 ): boolean {
   if (loaded.length === 0) return true;
+  const settled = settledWindow(visible, domain);
   // Merge the loaded windows into contiguous intervals (a cache's runs can
   // be disjoint — coverage is the union, not any single window).
   const sorted = [...loaded].sort((a, b) => a.from - b.from);
@@ -233,11 +251,11 @@ export function needsCoverageRefetch(
       merged.push({ ...win });
     }
   }
-  const buffer = spanOf(visible) * EDGE_BUFFER_RATIO;
-  const hit = merged.find((win) => win.from <= visible.from && win.to >= visible.to);
+  const buffer = spanOf(settled) * EDGE_BUFFER_RATIO;
+  const hit = merged.find((win) => win.from <= settled.from && win.to >= settled.to);
   if (hit === undefined) return true; // a gap (or beyond coverage) in the view
-  const leftNeeds = hit.from > domain.from && visible.from - hit.from < buffer;
-  const rightNeeds = hit.to < domain.to && hit.to - visible.to < buffer;
+  const leftNeeds = hit.from > domain.from && settled.from - hit.from < buffer;
+  const rightNeeds = hit.to < domain.to && hit.to - settled.to < buffer;
   return leftNeeds || rightNeeds;
 }
 
@@ -257,12 +275,15 @@ export function needsRefetch(
   domain: TimeWindow
 ): boolean {
   if (needsCoverageRefetch(visible, runs.map((run) => run.bounds), domain)) return true;
-  const desired = autoBucketMs(spanOf(visible));
+  // Same settled view as the coverage half (an edge-bounce overshoot must
+  // not widen the rung check past the domain either).
+  const settled = settledWindow(visible, domain);
+  const desired = autoBucketMs(spanOf(settled));
   return runs.some(
     (run) =>
       run.bucketMs > desired &&
-      run.bounds.from < visible.to &&
-      run.bounds.to > visible.from
+      run.bounds.from < settled.to &&
+      run.bounds.to > settled.from
   );
 }
 
