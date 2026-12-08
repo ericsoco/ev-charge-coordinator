@@ -9,10 +9,11 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SeriesResult } from '../../src/api/types';
 import { createSysChart, AREA_FILL_OPACITY, WEATHER_STRIP_PX } from '../src/pages/sysChartView';
 import {
-  BOUNCE_RESIST,
+  BOUNCE_FALLOFF_PX,
   BOUNCE_SETTLE_MS,
   MARGIN,
   FALLBACK_HEIGHT,
+  bounceStretchMs,
 } from '../src/pages/chartViewCore';
 import { buildSysSpec, BATTERY_COLOR, GRID_COLOR, HOME_LOAD_COLOR, SOLAR_COLOR, type SysData } from '../src/pages/sysChart';
 import { iconColor, iconStride, IRRADIANCE_FILL_ALPHA } from '../src/pages/weatherIcons';
@@ -328,12 +329,15 @@ describe('sys chart view (SysChartHandle)', () => {
       el.dispatchEvent(touch('touchstart', [{ clientX: 300, clientY: 100 }]));
       sink.mockClear();
       // Touch drags run grab-the-chart: drag LEFT pushes the window FORWARD,
-      // past the right edge — resisted (BOUNCE_RESIST), never at full speed.
+      // past the right edge — resisted by the decaying give, never at full speed.
       el.dispatchEvent(touch('touchmove', [{ clientX: 270, clientY: 100 }]));
       el.dispatchEvent(touch('touchmove', [{ clientX: 240, clientY: 100 }]));
       const stretched = sink.mock.calls.at(-1)![0] as TimeWindow;
       const delta = 2 * (30 / WIDTH) * (12 * HOUR); // one 30 px move at TOUCH_PAN_RATE
-      expect(stretched.to).toBeCloseTo(visible.to + 2 * BOUNCE_RESIST * delta, 6);
+      // Same composition as the BSoC chart: second push resumed from the first hang.
+      const fallMs = ((12 * HOUR) / WIDTH) * BOUNCE_FALLOFF_PX;
+      const hang = bounceStretchMs(bounceStretchMs(0, delta, fallMs), delta, fallMs);
+      expect(stretched.to).toBeCloseTo(visible.to + hang, 6);
       expect(stretched.to - stretched.from).toBeCloseTo(12 * HOUR, 6);
       // Release: the stretch eases back and lands exactly on the edge.
       el.dispatchEvent(touch('touchend', []));

@@ -180,24 +180,29 @@ export const TWO_FINGER_PAN_MIN_DX_PX = 2;
 
 /**
  * Edge-bounce (rubber-band) knobs — the mobile-native feel when a drag pan
- * or a flick coast runs out of domain: the window stretches past the edge
- * against resistance and springs back to it on release. Every direct pan
- * (single-finger, two-finger, mouse drag, inertia) bounces; programmatic
- * windows and the scrub edge auto-pan keep the hard stop.
+ * or a flick coast runs out of domain: the window hangs past the edge
+ * against a give that weakens the further it is pulled — the finger can
+ * keep dragging, ever more slowly — and springs back on release. Every
+ * direct pan (single-finger, two-finger, mouse drag, inertia) bounces;
+ * programmatic windows and the scrub edge auto-pan keep the hard stop.
  */
 
 /**
- * Fraction of the travel applied once the window hangs past a domain edge —
- * the rest is absorbed, so the chart follows the finger with resistance.
+ * The give at first contact: fraction of travel applied once the window
+ * just hangs past a domain edge — the rest is absorbed, so the chart
+ * follows the finger with resistance.
  * THE feel knob: 0 = hard stop, 1 = no resistance (no bounce).
  */
 export const BOUNCE_RESIST = 0.35;
 
 /**
- * Cap on the edge stretch (px of chart width at the visible span): however
- * far the finger drags, the window never hangs more than this past the edge.
+ * Falloff of that give (px of chart width at the visible span): the
+ * marginal share of further travel is BOUNCE_RESIST / (1 + hang / falloff),
+ * halving with every BOUNCE_FALLOFF_PX the window already hangs past the
+ * edge — the drag keeps following the finger with progressively less yield
+ * instead of pinning at a cap.
  */
-export const BOUNCE_MAX_PX = 64;
+export const BOUNCE_FALLOFF_PX = 64;
 
 /** Spring-back duration (ms) — the eased return to the edge on release. */
 export const BOUNCE_SETTLE_MS = 320;
@@ -208,10 +213,26 @@ export function overshootMs(win: TimeWindow, bounds: TimeWindow): number {
 }
 
 /**
+ * The hang past an edge (ms) after `travelMs` more raw travel while it
+ * already hangs `over0Ms` out: integrates the decaying give
+ * `d(hang)/d(travel) = BOUNCE_RESIST / (1 + hang / fallMs)` in closed form,
+ * so steps of any size land on one curve — a first push resists at
+ * BOUNCE_RESIST, further pushes keep yielding a progressively smaller
+ * share, and nothing ever saturates (hang grows ~√travel). `fallMs` ≤ 0
+ * (no usable width) never stretches.
+ */
+export function bounceStretchMs(over0Ms: number, travelMs: number, fallMs: number): number {
+  if (fallMs <= 0) return 0;
+  const fromEdge = 1 + over0Ms / fallMs;
+  return fallMs * (Math.sqrt(fromEdge * fromEdge + (2 * BOUNCE_RESIST * travelMs) / fallMs) - 1);
+}
+
+/**
  * One rubber-band pan step — `panBy` with the edge bounce: full-speed travel
- * inside the domain, BOUNCE_RESIST of the travel past the edge being
- * stretched, capped at BOUNCE_MAX_PX (span preserved). Travel back toward
- * the domain runs at full speed again and may cross into it.
+ * inside the domain, travel past the edge landing at `bounceStretchMs` of
+ * hang (initially BOUNCE_RESIST of the travel, then a decaying share — pull
+ * as far as the gesture goes, never a cap; span preserved). Travel back
+ * toward the domain runs at full speed again and may cross into it.
  */
 export function panByBounce(
   win: TimeWindow,
@@ -223,22 +244,23 @@ export function panByBounce(
   const pMin = bounds.from;
   const pMax = bounds.to - span;
   if (pMax <= pMin) return { from: pMin, to: pMin + span }; // no room to pan
-  const maxOverMs = (pxWidth > 0 ? span / pxWidth : 0) * BOUNCE_MAX_PX;
+  const fallMs = (pxWidth > 0 ? span / pxWidth : 0) * BOUNCE_FALLOFF_PX;
   const p = win.from;
   let next: number;
   if (p < pMin) {
-    // Past the left edge: pressing on is resisted and capped; sliding back
-    // runs at full speed (and may cross the domain).
-    next = deltaMs < 0 ? Math.max(pMin - maxOverMs, p + deltaMs * BOUNCE_RESIST) : p + deltaMs;
-    if (next > pMax) next = pMax + Math.min((next - pMax) * BOUNCE_RESIST, maxOverMs);
+    // Past the left edge: pressing on keeps stretching (the give decays
+    // with the hang); sliding back runs at full speed (and may cross the
+    // domain out the far side).
+    next = deltaMs < 0 ? pMin - bounceStretchMs(pMin - p, -deltaMs, fallMs) : p + deltaMs;
+    if (next > pMax) next = pMax + bounceStretchMs(0, next - pMax, fallMs);
   } else if (p > pMax) {
-    next = deltaMs > 0 ? Math.min(pMax + maxOverMs, p + deltaMs * BOUNCE_RESIST) : p + deltaMs;
-    if (next < pMin) next = pMin - Math.min((pMin - next) * BOUNCE_RESIST, maxOverMs);
+    next = deltaMs > 0 ? pMax + bounceStretchMs(p - pMax, deltaMs, fallMs) : p + deltaMs;
+    if (next < pMin) next = pMin - bounceStretchMs(0, pMin - next, fallMs);
   } else {
     next = p + deltaMs;
     // Crossing an edge from inside: only the travel past it is resisted.
-    if (next > pMax) next = pMax + Math.min((next - pMax) * BOUNCE_RESIST, maxOverMs);
-    else if (next < pMin) next = pMin - Math.min((pMin - next) * BOUNCE_RESIST, maxOverMs);
+    if (next > pMax) next = pMax + bounceStretchMs(0, next - pMax, fallMs);
+    else if (next < pMin) next = pMin - bounceStretchMs(0, pMin - next, fallMs);
   }
   return { from: next, to: next + span };
 }
