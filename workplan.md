@@ -883,6 +883,7 @@ TODO.md "Charts" block items 1–2 (user-maintained, left unticked there).
   across zoom + short/tall y ladder with dy, 2), `bsocView` (short-plot y
   ladder, 1). Gate: `npm run check` green — root 1208 passed / 2 skipped,
   web 298/298, svelte-check 0/0.
+- PR [#128](https://github.com/ericsoco/ev-charge-coordinator/pull/128).
 
 ### 2026-12-06 (23) — integration: chart interaction + tick polish + sys legend on one branch (`fix/web-chart-fixes`)
 
