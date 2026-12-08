@@ -243,6 +243,20 @@ describe('needsRefetch / fetchWindowFor (lazy loading)', () => {
     expect(needsRefetch(visible, [run(loaded, autoBucketMs(spanOf(visible)))], DOMAIN)).toBe(false);
   });
 
+  it('decides on the settled view: an edge-bounce overshoot never trips a refetch', () => {
+    // The visible hangs past the domain start (a stretched edge); its settled
+    // position — parked at the domain edge — is covered with runway, so the
+    // transient stretch must not read as a coverage gap.
+    const visible = { from: DOMAIN.from - 2 * HOUR, to: DOMAIN.from + 10 * HOUR };
+    const loaded = { from: DOMAIN.from, to: DOMAIN.from + 40 * HOUR };
+    expect(needsCoverageRefetch(visible, [loaded], DOMAIN)).toBe(false);
+    expect(needsRefetch(visible, [run(loaded, autoBucketMs(spanOf(visible)))], DOMAIN)).toBe(false);
+    // Same at the far edge.
+    const right = { from: DOMAIN.to - 10 * HOUR, to: DOMAIN.to + 2 * HOUR };
+    const rightLoaded = { from: DOMAIN.to - 40 * HOUR, to: DOMAIN.to };
+    expect(needsCoverageRefetch(right, [rightLoaded], DOMAIN)).toBe(false);
+  });
+
   it('still refetches away from the edge even when one side sits on the domain', () => {
     const loaded = { from: DOMAIN.from, to: DOMAIN.from + 20 * HOUR };
     const visible = { from: DOMAIN.from + 12 * HOUR, to: DOMAIN.from + 20 * HOUR };
