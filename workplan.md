@@ -853,6 +853,43 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-12-07 (25) — chart edge bounce: rubber-band pans at the domain edge (branch `feat/chart-edge-bounce`)
+
+TODO.md "Charts" mobile-native bounce item (docs/TODO.md untouched — user
+ticks it). Two commits: `58a3279` (refetch math), `92e1659` (bounce). Both
+charts get it identically — everything lives in the shared `chartViewCore`.
+
+- **Feel knobs + pure math** (`chartViewCore.ts`, beside `inertiaStep`):
+  `BOUNCE_RESIST = 0.35` (THE feel knob — fraction of travel applied past a
+  stretched edge), `BOUNCE_MAX_PX = 64` (stretch cap at the visible span),
+  `BOUNCE_SETTLE_MS = 320`, plus `panByBounce` (panBy + rubber-band: full
+  speed inside the domain, resisted travel past the edge being stretched,
+  full-speed return that may cross into the domain; span preserved) and
+  `overshootMs`.
+- **Wiring:** every direct pan — single-finger, two-finger, mouse drag-pan,
+  and inertia coasts — goes through `panByBounce`; on release (or when a
+  coast rests) the stretch eases back to the domain edge on the transition
+  clock (`startTransition` + easeOutCubic; superseded by the next
+  interaction, applied at once under prefers-reduced-motion). A window
+  spanning the whole domain never moves (panBy semantics kept).
+- **Scope decisions:** the scrub edge auto-pan keeps its hard stop (the rule
+  scrubs data under a parked finger — a stretch would scrub past the data
+  end); wheel pans keep the hard stop (no release gesture to spring back
+  on); programmatic `applyWindow`/`animateTo` unchanged.
+- **Synced charts stay in step:** overshoot windows ride the window sink
+  like any pan, so the linked fan-out mirrors the bounce into the peer chart
+  and both settle together. Refetch math runs on `settledWindow(visible,
+  domain)` — the same window the bounce springs back to (`58a3279`) — so a
+  stretched edge can never read as a coverage gap and trip a pointless
+  refetch while a finger parks past the edge.
+- **Tests (+11):** `chartViewCore.test.ts` +7 pure (panBy parity, resisted
+  stretch, cap, full-speed return, full-domain no-op, zero-width guard,
+  overshootMs); `bsocView.test.ts` +2 and `sysChartView.test.ts` +1 (touch
+  and mouse drags stretch past the edge and settle exactly on it, driven on
+  fake rAF); `bsoc.test.ts` +1 (settled-view refetch pins at both edges).
+- **Gate** (combined tree, rebased onto origin/main): `npm run check` green
+  — root 1208 passed / 2 skipped, web 315/315 (+11), svelte-check 0/0.
+
 ### 2026-12-07 (24) — chart nits: weather-icon fit gate + y-tick min spacing (branch `fix/web-chart-icons-and-y-tick-spacing`)
 
 TODO.md "Charts" block items 1–2 (user-maintained, left unticked there).
@@ -884,6 +921,7 @@ TODO.md "Charts" block items 1–2 (user-maintained, left unticked there).
   ladder, 1). Gate: `npm run check` green — root 1208 passed / 2 skipped,
   web 298/298, svelte-check 0/0.
 - PR [#128](https://github.com/ericsoco/ev-charge-coordinator/pull/128).
+
 
 ### 2026-12-06 (23) — integration: chart interaction + tick polish + sys legend on one branch (`fix/web-chart-fixes`)
 
