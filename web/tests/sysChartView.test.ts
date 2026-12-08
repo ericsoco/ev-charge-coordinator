@@ -413,6 +413,31 @@ describe('sys chart view (SysChartHandle)', () => {
     el.remove();
   });
 
+  it('drops weather icons once a glyph no longer fits its irradiance rect', () => {
+    const el = mount();
+    const view = createSysChart(el, () => {});
+    const hours = Array.from({ length: 49 }, (_, i) => ({
+      tsMs: T0 + i * HOUR,
+      weatherCode: 0,
+      isDay: 1,
+      irradianceWm2: 400,
+    }));
+    // 48 h across the 600 px fallback width → 12.5 px rects, under the
+    // glyph width: the rects (and the frame) paint, no icons.
+    const wide: TimeWindow = { from: T0, to: T0 + 48 * HOUR };
+    view.setSpec(buildSysSpec(data(), wide, wide, WIDTH, undefined, { hours, visible: true }));
+    expect(el.querySelectorAll('.weather-bar rect').length).toBeGreaterThan(0);
+    expect(el.querySelectorAll('.weather-bar text')).toHaveLength(0);
+
+    // Zoomed back to 24 h (25 px rects ≥ the glyph width): icons return.
+    const narrow: TimeWindow = { from: T0, to: T0 + 24 * HOUR };
+    view.setSpec(buildSysSpec(data(), narrow, narrow, WIDTH, undefined, { hours, visible: true }));
+    expect(el.querySelectorAll('.weather-bar text').length).toBeGreaterThan(0);
+
+    view.dispose();
+    el.remove();
+  });
+
   it('keeps x ticks at the new window edges across pans (no spec rebuild)', () => {
     const el = mount();
     const view = createSysChart(el, () => {});

@@ -6,8 +6,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   iconColor,
+  iconFitsInRect,
   iconGlyph,
   iconStride,
+  ICON_WIDTH_PX,
   IRRADIANCE_FILL_ALPHA,
   irradianceColor,
   MIN_ICON_SPACING_PX,
@@ -248,5 +250,21 @@ describe('iconStride', () => {
     expect(iconStride(5)).toBe(8);
     expect(iconStride(0)).toBe(1);
     expect(iconStride(-3)).toBe(1);
+  });
+});
+
+describe('iconFitsInRect', () => {
+  it('pins the glyph width to the vendored font’s widest advance at the render size', () => {
+    // 3132/2048 em (the subset’s largest advance) × 12 px = 18.35 px.
+    expect(ICON_WIDTH_PX).toBeCloseTo(18.35, 2);
+  });
+
+  it('fits at the glyph width and overhangs below it', () => {
+    expect(iconFitsInRect(ICON_WIDTH_PX)).toBe(true);
+    expect(iconFitsInRect(ICON_WIDTH_PX + 0.1)).toBe(true);
+    expect(iconFitsInRect(ICON_WIDTH_PX - 0.1)).toBe(false);
+    expect(iconFitsInRect(25)).toBe(true); // 24 h across the 600 px fallback width
+    expect(iconFitsInRect(12.5)).toBe(false); // 48 h across it — rects only
+    expect(iconFitsInRect(0)).toBe(false);
   });
 });

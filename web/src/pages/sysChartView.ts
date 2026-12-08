@@ -48,7 +48,16 @@ import {
   type SysSeriesKey,
   type SysSpec,
 } from './sysChart';
-import { iconColor, iconGlyph, iconStride, IRRADIANCE_FILL_ALPHA, irradianceColor, wmoIcon } from './weatherIcons';
+import {
+  iconColor,
+  iconFitsInRect,
+  iconGlyph,
+  iconStride,
+  ICON_FONT_PX,
+  IRRADIANCE_FILL_ALPHA,
+  irradianceColor,
+  wmoIcon,
+} from './weatherIcons';
 
 export type SysChartHandle = CoreChartHandle<SysSpec>;
 
@@ -283,8 +292,8 @@ export function createSysChart(
       .attr('stroke', spec.colors.zeroLine)
       .attr('d', `M${MARGIN.left},${y(0)}L${w - MARGIN.right},${y(0)}`);
 
-    // Weather bar: per-hour ramp rects (60% alpha) + stride-thinned
-    // weather-icons glyphs in the reserved strip; the hidden class fades it
+    // Weather bar: per-hour ramp rects + stride-thinned weather-icons glyphs
+    // in the reserved strip; the hidden class fades it
     // over 0.5 s. Hours filter to the live window each draw — the spec
     // carries the full fetched set (the render buffer), so a pan keeps
     // painting from loaded hours.
@@ -313,18 +322,22 @@ export function createSysChart(
       .attr('fill-opacity', IRRADIANCE_FILL_ALPHA);
 
     const hourWidthPx = Math.abs(x!(win.from + HOUR_MS) - x!(win.from));
+    // Glyphs draw only while one fits inside its hour's rect — zoomed out
+    // past that width the rects alone carry the weather.
     const stride = iconStride(hourWidthPx);
-    const icons = hours
-      .filter((hour) => Math.floor(hour.tsMs / HOUR_MS) % stride === 0)
-      .map((hour) => {
-        const name = wmoIcon(hour.weatherCode, hour.isDay);
-        return {
-          ts: hour.tsMs + HOUR_MS / 2,
-          glyph: name === null ? null : iconGlyph(name),
-          color: iconColor(hour.irradianceWm2),
-        };
-      })
-      .filter((icon): icon is WeatherIconDatum => icon.glyph !== null);
+    const icons = iconFitsInRect(hourWidthPx)
+      ? hours
+          .filter((hour) => Math.floor(hour.tsMs / HOUR_MS) % stride === 0)
+          .map((hour) => {
+            const name = wmoIcon(hour.weatherCode, hour.isDay);
+            return {
+              ts: hour.tsMs + HOUR_MS / 2,
+              glyph: name === null ? null : iconGlyph(name),
+              color: iconColor(hour.irradianceWm2),
+            };
+          })
+          .filter((icon): icon is WeatherIconDatum => icon.glyph !== null)
+      : [];
     weatherG
       .selectAll<SVGTextElement, WeatherIconDatum>('text')
       .data(icons)
@@ -333,7 +346,7 @@ export function createSysChart(
       .attr('x', (d) => x!(d.ts))
       .attr('y', top + 16) // baseline near the strip's center for a 12 px glyph
       .attr('text-anchor', 'middle')
-      .attr('font-size', '12px')
+      .attr('font-size', `${ICON_FONT_PX}px`)
       // Inline fill overrides the CSS currentColor fallback with the glyph's
       // white/black contrast ink; gap hours carry no override.
       .attr('style', (d) => (d.color === null ? null : `fill: ${d.color}`))
