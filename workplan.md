@@ -853,6 +853,37 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-12-07 (24) — chart nits: weather-icon fit gate + y-tick min spacing (branch `fix/web-chart-icons-and-y-tick-spacing`)
+
+TODO.md "Charts" block items 1–2 (user-maintained, left unticked there).
+
+- **Icon fit gate (sys chart):** glyphs draw only while one fits inside its
+  hour's irradiance rect — zoomed out past that width the rects (and the
+  frame) alone carry the weather. Pure `iconFitsInRect(hourWidthPx)` plus
+  `ICON_WIDTH_PX` / `ICON_FONT_PX` in `weatherIcons.ts` — the width is the
+  vendored font's widest glyph advance (3132/2048 em × 12 px ≈ 18.35 px,
+  measured from the subset) so no glyph can overhang a "fitting" rect.
+  `sysChartView` gates the icon layer on it and pins the text `font-size` to
+  `ICON_FONT_PX`. At the 600 px fallback width icons show at ≤ ~32 h spans
+  (24 h → 25 px rects fit; 48 h → 12.5 px don't).
+- **Y-tick min spacing (both charts):** new knob `Y_TICK_MIN_GAP_PX` (48)
+  beside the x-tick knobs + pure `yTicksMinSpacing(values, domain,
+  plotHeightPx, anchors, minGapPx)` in `bsocChart.ts`. The outermost pair and
+  `anchors` always render (the sys chart anchors 0 — the zero line's label);
+  interior ticks render only ≥ the floor from BOTH the previous rendered tick
+  and the next always-rendered one, so a thinned ladder stays even
+  (`0/25/50/75/100` → `0/50/100`; `-3…3` → `-3/0/3`). Both views thin
+  `spec.yTicks` at draw time from the plot's pixel height (resize-correct,
+  no spec/Then churn); the sys view's outer-label dy shift keys off the kept
+  count, not the spec's. At the `.chart` height floor of 200 px (phone
+  landscape) the BSoC ladder goes 5 → 3 ticks (39.5 → 79 px gaps); tall
+  enough (≥ ~354 px) both ladders render unthinned.
+- Tests: `weatherIcons` (font-metric pin + fit boundary, 2),
+  `bsoc.test` (`yTicksMinSpacing` matrix, 5), `sysChartView` (icon drop/return
+  across zoom + short/tall y ladder with dy, 2), `bsocView` (short-plot y
+  ladder, 1). Gate: `npm run check` green — root 1208 passed / 2 skipped,
+  web 298/298, svelte-check 0/0.
+
 ### 2026-12-06 (23) — integration: chart interaction + tick polish + sys legend on one branch (`fix/web-chart-fixes`)
 
 Merged the three sibling streams onto `fix/web-chart-fixes` for a single
