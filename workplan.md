@@ -858,6 +858,8 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 TODO.md "Charts" mobile-native bounce item (docs/TODO.md untouched — user
 ticks it). Two commits: `58a3279` (refetch math), `92e1659` (bounce). Both
 charts get it identically — everything lives in the shared `chartViewCore`.
+PR #129 (opened 2026-12-07 on the user's instruction; landing stays the
+human's action).
 
 - **Feel knobs + pure math** (`chartViewCore.ts`, beside `inertiaStep`):
   `BOUNCE_RESIST = 0.35` (THE feel knob — fraction of travel applied past a
