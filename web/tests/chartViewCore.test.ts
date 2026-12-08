@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { panBy, panMsFor, spanOf, type TimeWindow } from '../src/pages/bsocChart';
 import {
-  BOUNCE_MAX_PX,
+  BOUNCE_FALLOFF_PX,
   BOUNCE_RESIST,
+  bounceStretchMs,
   inertiaStep,
   overshootMs,
   panByBounce,
@@ -58,47 +59,60 @@ describe('panByBounce (edge bounce)', () => {
   /** 12 h view: room to pan inside a 1-day domain. */
   const WIN: TimeWindow = { from: 6 * HOUR, to: 18 * HOUR };
   const WIDTH = 600;
-  /** The stretch cap in ms at this span/width. */
-  const MAX_OVER = (spanOf(WIN) / WIDTH) * BOUNCE_MAX_PX;
+  /** The give falloff in ms at this span/width. */
+  const FALL = (spanOf(WIN) / WIDTH) * BOUNCE_FALLOFF_PX;
 
   it('pans at full speed inside the domain (panBy parity)', () => {
     expect(panByBounce(WIN, BOUNDS, HOUR, WIDTH)).toEqual(panBy(WIN, BOUNDS, HOUR));
     expect(panByBounce(WIN, BOUNDS, -HOUR, WIDTH)).toEqual(panBy(WIN, BOUNDS, -HOUR));
   });
 
-  it('stretches past a crossed edge at BOUNCE_RESIST of the excess travel', () => {
-    // Parked at the left edge: a 1 h push past it lands 0.35 h past.
+  it('stretches past a crossed edge with the decaying give (bounceStretchMs)', () => {
+    // Parked at the left edge: a 1 h push past it lands on the closed-form
+    // hang — just under BOUNCE_RESIST × travel, already softened by the falloff.
     const edge: TimeWindow = { from: BOUNDS.from, to: BOUNDS.from + 12 * HOUR };
     const next = panByBounce(edge, BOUNDS, -HOUR, WIDTH);
-    expect(overshootMs(next, BOUNDS)).toBeCloseTo(BOUNCE_RESIST * HOUR, 6);
+    expect(overshootMs(next, BOUNDS)).toBeCloseTo(bounceStretchMs(0, HOUR, FALL), 6);
+    expect(overshootMs(next, BOUNDS)).toBeLessThan(BOUNCE_RESIST * HOUR);
     expect(spanOf(next)).toBe(spanOf(edge));
     // Symmetric at the right edge.
     const right: TimeWindow = { from: BOUNDS.to - 12 * HOUR, to: BOUNDS.to };
     expect(overshootMs(panByBounce(right, BOUNDS, HOUR, WIDTH), BOUNDS)).toBeCloseTo(
-      BOUNCE_RESIST * HOUR,
+      bounceStretchMs(0, HOUR, FALL),
       6
     );
+    // At first contact the give IS BOUNCE_RESIST — a hair of travel past
+    // the edge converts at ~35%, the linear feel the falloff eases off from.
+    expect(bounceStretchMs(0, 1, FALL)).toBeCloseTo(BOUNCE_RESIST, 6);
   });
 
-  it('pressing on past a stretched edge keeps resisting, capped at BOUNCE_MAX_PX', () => {
+  it('pressing on keeps stretching with a decaying give — no cap', () => {
     const edge: TimeWindow = { from: BOUNDS.from, to: BOUNDS.from + 12 * HOUR };
-    let win = panByBounce(edge, BOUNDS, -HOUR, WIDTH); // 0.35 h stretched
-    win = panByBounce(win, BOUNDS, -HOUR, WIDTH); // resisted again
-    expect(overshootMs(win, BOUNDS)).toBeCloseTo(2 * BOUNCE_RESIST * HOUR, 6);
-    // An absurd drag saturates at the cap instead of following the finger.
-    const slammed = panByBounce(edge, BOUNDS, -DAY, WIDTH);
-    expect(overshootMs(slammed, BOUNDS)).toBeCloseTo(MAX_OVER, 6);
+    let win = panByBounce(edge, BOUNDS, -HOUR, WIDTH);
+    const first = overshootMs(win, BOUNDS);
+    win = panByBounce(win, BOUNDS, -HOUR, WIDTH);
+    const second = overshootMs(win, BOUNDS);
+    // The resumed push lands on the same curve, from the existing hang.
+    expect(second).toBeCloseTo(bounceStretchMs(first, HOUR, FALL), 6);
+    // Each push yields less stretch than the last — the give decays…
+    expect(second - first).toBeLessThan(first);
+    // …but never stops: an absurd drag stretches well past the falloff
+    // scale itself, and a worse drag stretches further still.
+    const slammed = overshootMs(panByBounce(edge, BOUNDS, -DAY, WIDTH), BOUNDS);
+    expect(slammed).toBeGreaterThan(FALL);
+    const harder = overshootMs(panByBounce(edge, BOUNDS, -10 * DAY, WIDTH), BOUNDS);
+    expect(harder).toBeGreaterThan(slammed);
   });
 
   it('slides back toward the domain at full speed, crossing into it', () => {
     const edge: TimeWindow = { from: BOUNDS.from, to: BOUNDS.from + 12 * HOUR };
-    const stretched = panByBounce(edge, BOUNDS, -HOUR, WIDTH); // 0.35 h past
-    // 0.2 h back: full speed (no resistance on the return).
+    const stretched = panByBounce(edge, BOUNDS, -HOUR, WIDTH);
+    // A partial return: full speed (no resistance on the way back).
     const partial = panByBounce(stretched, BOUNDS, 0.2 * HOUR, WIDTH);
-    expect(partial.from).toBeCloseTo(BOUNDS.from - 0.15 * HOUR, 6);
+    expect(partial.from).toBeCloseTo(stretched.from + 0.2 * HOUR, 6);
     // Enough to reach the edge: carries through into the domain.
     const through = panByBounce(stretched, BOUNDS, HOUR, WIDTH);
-    expect(through.from).toBeCloseTo(BOUNDS.from + 0.65 * HOUR, 6);
+    expect(through.from).toBeCloseTo(stretched.from + HOUR, 6);
   });
 
   it('never moves a window spanning the whole domain', () => {

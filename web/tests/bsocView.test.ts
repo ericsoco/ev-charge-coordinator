@@ -24,13 +24,14 @@ import {
   type TimeWindow,
 } from '../src/pages/bsocChart';
 import {
-  BOUNCE_MAX_PX,
+  BOUNCE_FALLOFF_PX,
   BOUNCE_RESIST,
   BOUNCE_SETTLE_MS,
   SCRUB_HAPTIC_MS,
   TOUCH_PAN_MAX_MS,
   TOUCH_PAN_RATE,
   TOUCH_SCRUB_HOLD_MS,
+  bounceStretchMs,
 } from '../src/pages/chartViewCore';
 
 const MINUTE = 60_000;
@@ -521,12 +522,16 @@ describe('d3 chart view (ChartHandle)', () => {
       el.dispatchEvent(touch('touchstart', [{ clientX: 300, clientY: 100 }]));
       sink.mockClear();
       // Touch drags run grab-the-chart: drag RIGHT pulls the window BACKWARD,
-      // past the left edge — resisted (BOUNCE_RESIST), never at full speed.
+      // past the left edge — resisted by the decaying give, never at full speed.
       el.dispatchEvent(touch('touchmove', [{ clientX: 330, clientY: 100 }]));
       el.dispatchEvent(touch('touchmove', [{ clientX: 360, clientY: 100 }]));
       const stretched = sink.mock.calls.at(-1)![0] as TimeWindow;
       const delta = TOUCH_PAN_RATE * (30 / WIDTH) * (12 * HOUR); // one 30 px move
-      expect(stretched.from).toBeCloseTo(visible.from - 2 * BOUNCE_RESIST * delta, 6);
+      // Both pushes land on the pure decaying-give curve: the first hang,
+      // then the second resumed from it (no cap — just a smaller yield).
+      const fallMs = ((12 * HOUR) / WIDTH) * BOUNCE_FALLOFF_PX;
+      const hang = bounceStretchMs(bounceStretchMs(0, delta, fallMs), delta, fallMs);
+      expect(stretched.from).toBeCloseTo(visible.from - hang, 6);
       expect(stretched.to - stretched.from).toBeCloseTo(12 * HOUR, 6);
       // Release: the stretch eases back and lands exactly on the edge.
       el.dispatchEvent(touch('touchend', []));
@@ -561,8 +566,12 @@ describe('d3 chart view (ChartHandle)', () => {
         new MouseEvent('mousemove', { clientX: 270, buttons: 1, bubbles: true })
       );
       const stretched = sink.mock.calls.at(-1)![0] as TimeWindow;
-      expect(stretched.from).toBeLessThan(visible.from);
-      expect(stretched.from).toBeGreaterThan(visible.from - (12 * HOUR / WIDTH) * BOUNCE_MAX_PX);
+      // Resisted: the hang is the decaying-give share of the raw 30 px pan,
+      // strictly less than travel × BOUNCE_RESIST (never a full-speed move).
+      const raw = (30 / WIDTH) * (12 * HOUR);
+      const fallMs = ((12 * HOUR) / WIDTH) * BOUNCE_FALLOFF_PX;
+      expect(stretched.from).toBeCloseTo(visible.from - bounceStretchMs(0, raw, fallMs), 6);
+      expect(stretched.from).toBeGreaterThan(visible.from - BOUNCE_RESIST * raw);
       window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
       vi.advanceTimersByTime(BOUNCE_SETTLE_MS + 50);
       const settled = sink.mock.calls.at(-1)![0] as TimeWindow;
