@@ -714,7 +714,7 @@ describe('System monitor', () => {
     // when the escape fetch replaced the bounds (blank + refetch loop); the
     // session cache keeps it covered → still no fetch. (1 h inside the domain
     // edge: Date.now() drifts past the mount-time domain.to, and the real
-    // chart only ever hands handleZoomWindow domain-clamped windows.)
+    // chart settles at the domain edge — its edge-bounce overshoot aside.)
     now = Date.now();
     chart.dataZoom!({ from: now - 25 * HOUR, to: now - HOUR });
     await new Promise((resolve) => setTimeout(resolve, 450));

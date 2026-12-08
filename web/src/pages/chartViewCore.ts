@@ -17,6 +17,7 @@ import {
   panBy,
   panMsFor,
   sampleAtOrBefore,
+  settledWindow,
   spanOf,
   touchReadout,
   zoomAt,
@@ -25,6 +26,7 @@ import {
 } from './bsocChart';
 import {
   easeInOutCubic,
+  easeOutCubic,
   FOCUS_DURATION_MS,
   startTransition,
   type EaseFn,
@@ -176,6 +178,71 @@ export const TWO_FINGER_PAN_MAX_DIST_CHANGE_PX = 2;
  */
 export const TWO_FINGER_PAN_MIN_DX_PX = 2;
 
+/**
+ * Edge-bounce (rubber-band) knobs — the mobile-native feel when a drag pan
+ * or a flick coast runs out of domain: the window stretches past the edge
+ * against resistance and springs back to it on release. Every direct pan
+ * (single-finger, two-finger, mouse drag, inertia) bounces; programmatic
+ * windows and the scrub edge auto-pan keep the hard stop.
+ */
+
+/**
+ * Fraction of the travel applied once the window hangs past a domain edge —
+ * the rest is absorbed, so the chart follows the finger with resistance.
+ * THE feel knob: 0 = hard stop, 1 = no resistance (no bounce).
+ */
+export const BOUNCE_RESIST = 0.35;
+
+/**
+ * Cap on the edge stretch (px of chart width at the visible span): however
+ * far the finger drags, the window never hangs more than this past the edge.
+ */
+export const BOUNCE_MAX_PX = 64;
+
+/** Spring-back duration (ms) — the eased return to the edge on release. */
+export const BOUNCE_SETTLE_MS = 320;
+
+/** How far `win` hangs past either edge of `bounds` (ms; 0 when inside). */
+export function overshootMs(win: TimeWindow, bounds: TimeWindow): number {
+  return Math.max(0, bounds.from - win.from, win.to - bounds.to);
+}
+
+/**
+ * One rubber-band pan step — `panBy` with the edge bounce: full-speed travel
+ * inside the domain, BOUNCE_RESIST of the travel past the edge being
+ * stretched, capped at BOUNCE_MAX_PX (span preserved). Travel back toward
+ * the domain runs at full speed again and may cross into it.
+ */
+export function panByBounce(
+  win: TimeWindow,
+  bounds: TimeWindow,
+  deltaMs: number,
+  pxWidth: number
+): TimeWindow {
+  const span = spanOf(win);
+  const pMin = bounds.from;
+  const pMax = bounds.to - span;
+  if (pMax <= pMin) return { from: pMin, to: pMin + span }; // no room to pan
+  const maxOverMs = (pxWidth > 0 ? span / pxWidth : 0) * BOUNCE_MAX_PX;
+  const p = win.from;
+  let next: number;
+  if (p < pMin) {
+    // Past the left edge: pressing on is resisted and capped; sliding back
+    // runs at full speed (and may cross the domain).
+    next = deltaMs < 0 ? Math.max(pMin - maxOverMs, p + deltaMs * BOUNCE_RESIST) : p + deltaMs;
+    if (next > pMax) next = pMax + Math.min((next - pMax) * BOUNCE_RESIST, maxOverMs);
+  } else if (p > pMax) {
+    next = deltaMs > 0 ? Math.min(pMax + maxOverMs, p + deltaMs * BOUNCE_RESIST) : p + deltaMs;
+    if (next < pMin) next = pMin - Math.min((pMin - next) * BOUNCE_RESIST, maxOverMs);
+  } else {
+    next = p + deltaMs;
+    // Crossing an edge from inside: only the travel past it is resisted.
+    if (next > pMax) next = pMax + Math.min((next - pMax) * BOUNCE_RESIST, maxOverMs);
+    else if (next < pMin) next = pMin - Math.min((pMin - next) * BOUNCE_RESIST, maxOverMs);
+  }
+  return { from: next, to: next + span };
+}
+
 /** Unique clip-path ids across every view sharing this module. */
 let clipSeq = 0;
 export function nextClipId(): string {
@@ -313,23 +380,52 @@ export function createChartViewCore<TSpec>(
       inertiaFrame = null;
     }
   };
+  // Edge bounce: a pan that stretches past the domain springs back to the
+  // edge — eased on the transition clock (superseded by the next interaction,
+  // applied at once under prefers-reduced-motion). The frames ride the sink
+  // like any pan, so linked charts settle in step.
+  const settleBounce = (): void => {
+    if (currentWindow === null || spec === null) return;
+    const rest = settledWindow(currentWindow, config.window(spec).domain);
+    if (rest.from === currentWindow.from && rest.to === currentWindow.to) return;
+    cancelTransition();
+    cancelTransition = startTransition(
+      transitionClock,
+      currentWindow,
+      rest,
+      (frame) => {
+        currentWindow = frame;
+        draw();
+        sink(frame);
+      },
+      BOUNCE_SETTLE_MS,
+      easeOutCubic
+    );
+  };
   const startInertia = (): void => {
     stopInertia();
     let v = touchVelocityPx;
     // No glide under reduced motion, or when the very next frame would rest.
-    if (transitionClock.reducedMotion() || inertiaStep(v) === null) return;
+    if (transitionClock.reducedMotion() || inertiaStep(v) === null) {
+      settleBounce();
+      return;
+    }
     const frame = (): void => {
       inertiaFrame = null;
       if (currentWindow === null || spec === null) return;
       applyWin(
-        panBy(
+        panByBounce(
           currentWindow,
           config.window(spec).domain,
-          touchPanMsFor(v, chartWidth(), spanOf(currentWindow))
+          touchPanMsFor(v, chartWidth(), spanOf(currentWindow)),
+          chartWidth()
         )
       );
       const next = inertiaStep(v);
-      if (next === null) return;
+      if (next === null) {
+        settleBounce(); // a coast into the edge springs back at rest
+        return;
+      }
       v = next;
       inertiaFrame = transitionClock.requestFrame(frame);
     };
@@ -467,6 +563,7 @@ export function createChartViewCore<TSpec>(
     if (buttons === 0) {
       dragging = false; // missed mouseup
       lastDragX = null;
+      settleBounce();
       return;
     }
     if (lastDragX === null || currentWindow === null || spec === null) return;
@@ -474,10 +571,11 @@ export function createChartViewCore<TSpec>(
     lastDragX = px;
     if (dx !== 0) {
       applyWin(
-        panBy(
+        panByBounce(
           currentWindow,
           config.window(spec).domain,
-          panMsFor(dx, chartWidth(), spanOf(currentWindow))
+          panMsFor(dx, chartWidth(), spanOf(currentWindow)),
+          chartWidth()
         )
       );
     }
@@ -501,8 +599,10 @@ export function createChartViewCore<TSpec>(
     panDrag(pointers(event, el)[0][0], event.buttons);
   };
   const onMouseUp = (): void => {
+    if (!dragging) return;
     dragging = false;
     lastDragX = null;
+    settleBounce(); // a drag stretched past the edge springs back on release
   };
   const onMouseLeave = (): void => {
     pointerSink(null); // readout falls back to the newest sample
@@ -583,6 +683,8 @@ export function createChartViewCore<TSpec>(
         // (the chart scrolls toward the edge you are holding).
         const dir = px <= zone ? 1 : -1;
         const dx = (dir * SCRUB_EDGE_PAN_SPEED_PX_PER_S * dt) / 1000;
+        // Hard stop at the domain edge (panBy, no bounce): the rule scrubs
+        // data under a parked finger, and a stretch would scrub past it.
         applyWin(
           panBy(
             currentWindow,
@@ -646,7 +748,14 @@ export function createChartViewCore<TSpec>(
           const win = currentWindow;
           const sp = spec;
           rideRuleWithPan(() =>
-            applyWin(panBy(win, config.window(sp).domain, touchPanMsFor(midDx, chartWidth(), spanOf(win))))
+            applyWin(
+              panByBounce(
+                win,
+                config.window(sp).domain,
+                touchPanMsFor(midDx, chartWidth(), spanOf(win)),
+                chartWidth()
+              )
+            )
           );
         } else {
           // Distance changed (or the midpoint stood still) → pinch zoom at
@@ -679,9 +788,11 @@ export function createChartViewCore<TSpec>(
       if (mode === 'pending' && tapPx !== null) {
         anchorRule(tapPx);
         pointerSink(tsAtX(tapPx));
-      } else if (mode === 'pan') {
-        startInertia();
       }
+      // A pan flick glides first (its edge bounce settles when the glide
+      // rests); every other release springs a stretched edge back at once.
+      if (mode === 'pan') startInertia();
+      else settleBounce();
       return; // rule + readout persist at their anchor
     }
     if (next.action === 'reset') {
@@ -692,6 +803,7 @@ export function createChartViewCore<TSpec>(
       lastTouchY = null;
       lastTouchT = null;
       pointerSink(null);
+      settleBounce();
       return; // multi-finger lift: readout resets, the rule stays
     }
     // 'pin': a single finger is down (start or move).
@@ -754,7 +866,12 @@ export function createChartViewCore<TSpec>(
         const sp = spec;           // re-reads would not narrow
         rideRuleWithPan(() =>
           applyWin(
-            panBy(win, config.window(sp).domain, touchPanMsFor(dx, chartWidth(), spanOf(win)))
+            panByBounce(
+              win,
+              config.window(sp).domain,
+              touchPanMsFor(dx, chartWidth(), spanOf(win)),
+              chartWidth()
+            )
           )
         );
       }

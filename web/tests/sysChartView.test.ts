@@ -8,7 +8,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SeriesResult } from '../../src/api/types';
 import { createSysChart, AREA_FILL_OPACITY, WEATHER_STRIP_PX } from '../src/pages/sysChartView';
-import { MARGIN, FALLBACK_HEIGHT } from '../src/pages/chartViewCore';
+import {
+  BOUNCE_RESIST,
+  BOUNCE_SETTLE_MS,
+  MARGIN,
+  FALLBACK_HEIGHT,
+} from '../src/pages/chartViewCore';
 import { buildSysSpec, BATTERY_COLOR, GRID_COLOR, HOME_LOAD_COLOR, SOLAR_COLOR, type SysData } from '../src/pages/sysChart';
 import { iconColor, iconStride, IRRADIANCE_FILL_ALPHA } from '../src/pages/weatherIcons';
 import {
@@ -64,6 +69,14 @@ function mount(): HTMLDivElement {
   const el = document.createElement('div');
   document.body.appendChild(el);
   return el;
+}
+
+/** Synthetic TouchEvent stand-in: jsdom lacks the constructor, but the view
+ *  only reads `touches` (and d3.pointers maps over it). */
+function touch(type: string, touches: Array<{ clientX: number; clientY: number }>): Event {
+  const ev = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(ev, 'touches', { value: touches.map((t) => ({ ...t })) });
+  return ev;
 }
 
 /** All `y` coordinates in a path `d` (the edge paths are M/L pairs). */
@@ -299,6 +312,40 @@ describe('sys chart view (SysChartHandle)', () => {
     expect(view.width()).toBe(WIDTH);
     view.dispose();
     el.remove();
+  });
+
+  it('rubber-bands past the domain edge on a touch pan and springs back (as the BSoC chart)', () => {
+    const el = mount();
+    const sink = vi.fn();
+    const view = createSysChart(el, sink);
+    // Parked at the right domain edge.
+    const visible: TimeWindow = { from: T0 + 12 * HOUR, to: T0 + 24 * HOUR };
+    view.setSpec(buildSysSpec(data(), visible, BOUNDS, WIDTH));
+    vi.useFakeTimers({
+      toFake: ['performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'Date'],
+    });
+    try {
+      el.dispatchEvent(touch('touchstart', [{ clientX: 300, clientY: 100 }]));
+      sink.mockClear();
+      // Touch drags run grab-the-chart: drag LEFT pushes the window FORWARD,
+      // past the right edge — resisted (BOUNCE_RESIST), never at full speed.
+      el.dispatchEvent(touch('touchmove', [{ clientX: 270, clientY: 100 }]));
+      el.dispatchEvent(touch('touchmove', [{ clientX: 240, clientY: 100 }]));
+      const stretched = sink.mock.calls.at(-1)![0] as TimeWindow;
+      const delta = 2 * (30 / WIDTH) * (12 * HOUR); // one 30 px move at TOUCH_PAN_RATE
+      expect(stretched.to).toBeCloseTo(visible.to + 2 * BOUNCE_RESIST * delta, 6);
+      expect(stretched.to - stretched.from).toBeCloseTo(12 * HOUR, 6);
+      // Release: the stretch eases back and lands exactly on the edge.
+      el.dispatchEvent(touch('touchend', []));
+      vi.advanceTimersByTime(BOUNCE_SETTLE_MS + 50);
+      const settled = sink.mock.calls.at(-1)![0] as TimeWindow;
+      expect(settled.from).toBeCloseTo(visible.from, 6);
+      expect(settled.to).toBeCloseTo(visible.to, 6);
+    } finally {
+      vi.useRealTimers();
+      view.dispose();
+      el.remove();
+    }
   });
 
   it('resize re-renders and dispose tears the whole scene down', () => {
