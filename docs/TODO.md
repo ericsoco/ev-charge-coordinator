@@ -126,55 +126,54 @@ AFTER ZOOX -- CONTINUE TASK:
         for all charts and therefore should be in chartViewCore. We may need a refactor to DRY this out
         before starting on the above work.
 [X] Followups
-* It seems that chart content left and right (before and after) the current viewport is being
-    evicted rather than cached -- scrolling left and right repeatedly is displaying blank space
-    and causing repeated fetches, even when the content has already been fetched. Once data is
-    loaded on the client, it should remain in memory through the current session.
-* A single pan (left/right swipe) is enough to end up seeing an empty chart and a spinner.
-    It seems the current viewport buffer is not wide enough? Scrolling approximately a half-day
-    left or right displays blank chart + spinner, we should be prefetching more aggressively.
-* Panning activated when scrubbing to the screen edge (within SCRUB_EDGE_RATIO) is panning
-    the wrong direction. Flip the direction (scrubbing to the right edge pans into the future;
-    scrubbing to the left edge pans into the past).
-* I don't feel any haptic feedback on scrub activation. I'm not sure if this is because the
-    code is incorrect, the haptic API for mobile is not implemented correctly, or if my phone
-    (iPhone SE 2022) is too old to support it? Is there a workaround involving 
-    `<input type="checkbox" switch>` that we could use?
+    * It seems that chart content left and right (before and after) the current viewport is being
+        evicted rather than cached -- scrolling left and right repeatedly is displaying blank space
+        and causing repeated fetches, even when the content has already been fetched. Once data is
+        loaded on the client, it should remain in memory through the current session.
+    * A single pan (left/right swipe) is enough to end up seeing an empty chart and a spinner.
+        It seems the current viewport buffer is not wide enough? Scrolling approximately a half-day
+        left or right displays blank chart + spinner, we should be prefetching more aggressively.
+    * Panning activated when scrubbing to the screen edge (within SCRUB_EDGE_RATIO) is panning
+        the wrong direction. Flip the direction (scrubbing to the right edge pans into the future;
+        scrubbing to the left edge pans into the past).
+    * I don't feel any haptic feedback on scrub activation. I'm not sure if this is because the
+        code is incorrect, the haptic API for mobile is not implemented correctly, or if my phone
+        (iPhone SE 2022) is too old to support it? Is there a workaround involving 
+        `<input type="checkbox" switch>` that we could use?
+[X] Handful of changes on Then page:
+    1. Charts take up a lot of real estate on Then page, as designed; this means that
+        scrolling the page vertically can be challenging, as the user needs to find space
+        in the viewport that is _not_ a chart, in order to scroll the page. Vertical
+        single-touch drags on the chart aren't mapped to any chart interaction, can we
+        detect these and treat as page scrolls instead of chart interactions? Note this
+        will need to be tunable (via code) so I can dial in the feel.
+    2. Gesture detection for swipe between pages is too greedy -- a slow/small sideways
+        tap-drag (to scroll) is interpreted as a swipe, causing unintentional navigation
+        and interfering with the ability to pull the viewport left/right when needed
+    3. When rotating a small oblong viewport to landscape, move the navbar to the left side
+        instead of covering up a lot of valuable horizontal real estate
+[X] Handful of small chart-related changes:
+    1. [System chart only] Do not display weather icons when zoomed out to the point where the icons don't fit within
+        their irradiance rects. In that case, only display the irradiance rects.
+    2. [Both charts] Min spacing between y-axis ticks needs to be greater.
+        On a small viewport (e.g. iphone SE in landscape), the y-axis ticks are too cramped.
 
 
 ## Then page container
-Handful of changes on Then page:
-1. Charts take up a lot of real estate on Then page, as designed; this means that
-    scrolling the page vertically can be challenging, as the user needs to find space
-    in the viewport that is _not_ a chart, in order to scroll the page. Vertical
-    single-touch drags on the chart aren't mapped to any chart interaction, can we
-    detect these and treat as page scrolls instead of chart interactions? Note this
-    will need to be tunable (via code) so I can dial in the feel.
-2. Gesture detection for swipe between pages is too greedy -- a slow/small sideways
-    tap-drag (to scroll) is interpreted as a swipe, causing unintentional navigation
-    and interfering with the ability to pull the viewport left/right when needed
-3. When rotating a small oblong viewport to landscape, move the navbar to the left side
-    instead of covering up a lot of valuable horizontal real estate
-
 [ ] Need to design Then page container, to make information hierarchy clearer
 
 
 ## Charts
-Handful of small chart-related changes:
-1. [System chart only] Do not display weather icons when zoomed out to the point where the icons don't fit within
-    their irradiance rects. In that case, only display the irradiance rects.
-2. [Both charts] Min spacing between y-axis ticks needs to be greater.
-    On a small viewport (e.g. iphone SE in landscape), the y-axis ticks are too cramped.
-3. [Both charts] The rule + intersection points should not be rendered outside of the visible chart area;
-    right now, they're appearing over the y-axis. Similarly, tap-dragging in the y-axis area
-    causes chart interaction (e.g. pan), which it should not.
-
+[ ] Add a mobile native-style bounce to pans at the edge of the overall domain
 [ ] Simplify the legend to show only a single lineitem for grid export/import, and a single lineitem
     for battery dis/charge. Give a bit more thought after playing with the current impl.
 [ ] y-axis domain should not change on pan/zoom, it should remain constant.
     ...but then how do we set it? smaller values will never scale, they'll be pinned to the domain
     set by the annual min/max...
     [ ] maybe it's ok if y-axis domain changes, as long as it animates? the jump is what's awkward.
+    [ ] also now seeing some weird behavior where zooming in causes domain to grow,
+        effectively shrinking (vertically) the rendered area chart and making it difficult to see.
+        why is this happening + how can we fix it?
 [ ] take a careful look at the chart, some charging sessions appear strange.
     e.g. Nov 23-27: marked as a session, but no actual charging during the time (darker band).
         however, the BSoC increases during this time...what happened here?
