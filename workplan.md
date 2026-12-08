@@ -853,6 +853,34 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-12-07 (26) — chart edge bounce: decaying give replaces the overshoot cap (branch `feat/chart-bounce-decaying-give`)
+
+Follow-up feel fix on the landed edge bounce (PR #129): the hard
+`BOUNCE_MAX_PX = 64` clamp made the elastic pull stop dead at the cap;
+mobile native keeps giving — ever less — so a drag follows the finger as
+far as the gesture goes. Snap-back-on-release, the wiring set, and the
+settled-window refetch math are untouched.
+
+- **Pure math** (`chartViewCore.ts`): new `bounceStretchMs(over0, travel,
+  fallMs)` — closed form of `d(hang)/d(travel) = BOUNCE_RESIST / (1 +
+  hang/fallMs)`, so any step size lands on one curve: first contact still
+  gives at `BOUNCE_RESIST` (0.35), each further push yields a smaller share
+  (halving per falloff unit of hang), and the hang grows ~√travel with no
+  saturation. `BOUNCE_MAX_PX` → **`BOUNCE_FALLOFF_PX`** (same 64 px value,
+  new meaning: the hang at which the marginal give halves — pan px at the
+  visible span). `panByBounce` routes every edge branch (crossing from
+  inside, pressing on past a stretched edge, far-side re-crossing) through
+  it; all `Math.min`/`Math.max` cap clamps removed. Full-speed return,
+  full-domain no-op, zero-width guard, span preservation unchanged.
+- **Tests:** `chartViewCore.test.ts` pins the exact closed form both edges,
+  first-contact ≈ `BOUNCE_RESIST` at a hair of travel, composition of two
+  pushes with diminishing yield, and no-cap growth (a −1 day slam passes
+  the falloff scale and −10 days goes further; previously it saturated at
+  64 px). `bsocView.test.ts` touch + mouse and `sysChartView.test.ts` touch
+  now compose the same two-step curve instead of `2 × RESIST × delta`.
+- **Gate:** `npm run check` green — root 1208 passed / 2 skipped, web
+  315/315, svelte-check 0/0.
+
 ### 2026-12-07 (25) — chart edge bounce: rubber-band pans at the domain edge (branch `feat/chart-edge-bounce`)
 
 TODO.md "Charts" mobile-native bounce item (docs/TODO.md untouched — user
