@@ -524,6 +524,9 @@ describe('d3 chart view (ChartHandle)', () => {
       // Touch drags run grab-the-chart: drag RIGHT pulls the window BACKWARD,
       // past the left edge — resisted by the decaying give, never at full speed.
       el.dispatchEvent(touch('touchmove', [{ clientX: 330, clientY: 100 }]));
+      // Let time pass so the lift below carries a real glide velocity —
+      // residual EMA velocity must not delay the spring on a stretched edge.
+      vi.advanceTimersByTime(50);
       el.dispatchEvent(touch('touchmove', [{ clientX: 360, clientY: 100 }]));
       const stretched = sink.mock.calls.at(-1)![0] as TimeWindow;
       const delta = TOUCH_PAN_RATE * (30 / WIDTH) * (12 * HOUR); // one 30 px move
@@ -533,9 +536,10 @@ describe('d3 chart view (ChartHandle)', () => {
       const hang = bounceStretchMs(bounceStretchMs(0, delta, fallMs), delta, fallMs);
       expect(stretched.from).toBeCloseTo(visible.from - hang, 6);
       expect(stretched.to - stretched.from).toBeCloseTo(12 * HOUR, 6);
-      // Release: the stretch eases back and lands exactly on the edge.
+      // Release while stretched: the spring starts at once (no coast sits
+      // on the hang) and lands exactly on the edge within the settle.
       el.dispatchEvent(touch('touchend', []));
-      vi.advanceTimersByTime(BOUNCE_SETTLE_MS + 50);
+      vi.advanceTimersByTime(BOUNCE_SETTLE_MS + 100);
       const settled = sink.mock.calls.at(-1)![0] as TimeWindow;
       expect(settled.from).toBeCloseTo(visible.from, 6);
       expect(settled.to).toBeCloseTo(visible.to, 6);
@@ -645,6 +649,44 @@ describe('d3 chart view (ChartHandle)', () => {
       sink.mockClear();
       vi.advanceTimersByTime(500);
       expect(sink).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      view.dispose();
+      el.remove();
+    }
+  });
+
+  it('a flick coast that runs into the edge springs back on contact, not at rest', () => {
+    const el = mount();
+    const sink = vi.fn();
+    const view = createChart(el, sink);
+    // Parked 0.7 h inside the right edge — the coast crosses it mid-glide.
+    const visible: TimeWindow = { from: T0 + 10 * HOUR, to: T0 + 22 * HOUR };
+    view.setSpec(buildBsocSpec(data([]), visible, BOUNDS, NOW, WIDTH));
+    vi.useFakeTimers({
+      toFake: ['performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'Date'],
+    });
+    try {
+      // Same flick as the inertia test: two 16 px left moves, 16 ms apart.
+      el.dispatchEvent(touch('touchstart', [{ clientX: 300, clientY: 100 }]));
+      vi.advanceTimersByTime(16);
+      el.dispatchEvent(touch('touchmove', [{ clientX: 284, clientY: 100 }]));
+      vi.advanceTimersByTime(16);
+      el.dispatchEvent(touch('touchmove', [{ clientX: 268, clientY: 100 }]));
+      el.dispatchEvent(touch('touchend', []));
+      sink.mockClear();
+      // The coast reaches the edge within a few frames and the spring must
+      // take over AT CONTACT — the old order (glide until the velocity
+      // bleeds out, then settle) would still be stretched at this point.
+      vi.advanceTimersByTime(BOUNCE_SETTLE_MS + 100);
+      expect(sink).toHaveBeenCalled();
+      const settled = sink.mock.calls.at(-1)![0] as TimeWindow;
+      expect(settled.from).toBeCloseTo(T0 + 12 * HOUR, 6); // exactly at the edge
+      expect(settled.to - settled.from).toBeCloseTo(12 * HOUR, 6);
+      // And it stays there: no coast resumes after the spring.
+      const calls = sink.mock.calls.length;
+      vi.advanceTimersByTime(500);
+      expect(sink.mock.calls.length).toBe(calls);
     } finally {
       vi.useRealTimers();
       view.dispose();
