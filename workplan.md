@@ -853,6 +853,34 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2026-12-08 (27) — chart edge bounce: the spring starts at release/contact, not after the coast (branch `feat/chart-bounce-decaying-give`)
+
+Feel feedback on (26): from touch release to snap-back took too long — on
+BOTH ends. `touchend` always ran `startInertia()` first: a drag released
+past the edge coasted on the EMA's residual `touchVelocityPx` (it persists
+through a hold — no decay while stationary) for ~0.3 s before settling, and
+a flick coast that ran INTO the edge pressed against it, resisted, until
+the velocity bled out, then settled.
+
+- **Change** (`chartViewCore.ts`, shared wiring): new `hangsPastEdge()`
+  (`overshootMs(live window, domain) > 0`). `startInertia` settles at once
+  when the release finds the window already stretched — residual velocity
+  can never delay the spring — and every coast frame settles the moment
+  the coast makes contact with the edge (spring from the contact hang).
+  In-domain glides are untouched: they still decay to rest on
+  `TOUCH_INERTIA_DECAY`, and a settle with no hang remains a no-op;
+  mouse/scrub/multi releases already settled at once. Snap-back duration
+  (`BOUNCE_SETTLE_MS = 320`) unchanged — the complaint was the start wait.
+- **Tests:** `bsocView.test.ts` +1 (flick coast into the edge springs on
+  contact: lands exactly at the edge within `BOUNCE_SETTLE_MS + 100`,
+  where the old glide-then-settle order is still stretched, and stays
+  put); the touch rubber-band test now lifts with real EMA velocity
+  (50 ms between moves) so the release-at-once path is what it pins.
+  In-domain inertia glide + reduced-motion tests unaffected.
+- **Gate:** `npm run check` green — root 1207 passed / 3 skipped (extra
+  skip vs last run is environmental: tesla-http-proxy binary/port), web
+  316/316 (+1), svelte-check 0/0.
+
 ### 2026-12-07 (26) — chart edge bounce: decaying give replaces the overshoot cap (branch `feat/chart-bounce-decaying-give`)
 
 Follow-up feel fix on the landed edge bounce (PR #129): the hard
