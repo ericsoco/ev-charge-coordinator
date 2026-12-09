@@ -390,7 +390,8 @@ export function createChartViewCore<TSpec>(
   };
   // Touch-pan inertia: a single-finger flick keeps gliding after lift —
   // per-frame velocity decay in pure math (inertiaStep above), driven
-  // on the transition clock's rAF — until rest or the next interaction.
+  // on the transition clock's rAF — until rest, the next interaction, or
+  // a domain edge met mid-glide (the bounce springs there at once).
   // Skipped entirely under prefers-reduced-motion.
   let inertiaFrame: number | null = null;
   /** Finger velocity in px per ≈60 Hz frame, EMA-smoothed from touch moves. */
@@ -424,11 +425,18 @@ export function createChartViewCore<TSpec>(
       easeOutCubic
     );
   };
+  /** True while the live window hangs past its domain's edge. */
+  const hangsPastEdge = (): boolean =>
+    currentWindow !== null &&
+    spec !== null &&
+    overshootMs(currentWindow, config.window(spec).domain) > 0;
   const startInertia = (): void => {
     stopInertia();
     let v = touchVelocityPx;
-    // No glide under reduced motion, or when the very next frame would rest.
-    if (transitionClock.reducedMotion() || inertiaStep(v) === null) {
+    // No glide under reduced motion, when the very next frame would rest,
+    // or when the release finds the window already past the edge — residual
+    // glide velocity must never delay the spring.
+    if (transitionClock.reducedMotion() || inertiaStep(v) === null || hangsPastEdge()) {
       settleBounce();
       return;
     }
@@ -443,9 +451,15 @@ export function createChartViewCore<TSpec>(
           chartWidth()
         )
       );
+      // The coast ran into the edge: spring from the contact hang rather
+      // than press on until the velocity bleeds out.
+      if (hangsPastEdge()) {
+        settleBounce();
+        return;
+      }
       const next = inertiaStep(v);
       if (next === null) {
-        settleBounce(); // a coast into the edge springs back at rest
+        settleBounce(); // at rest: settles a hang, no-op inside the domain
         return;
       }
       v = next;
@@ -811,8 +825,8 @@ export function createChartViewCore<TSpec>(
         anchorRule(tapPx);
         pointerSink(tsAtX(tapPx));
       }
-      // A pan flick glides first (its edge bounce settles when the glide
-      // rests); every other release springs a stretched edge back at once.
+      // A pan glides on only while the window stays inside the domain: a
+      // stretch — at release or met mid-glide — springs back at once.
       if (mode === 'pan') startInertia();
       else settleBounce();
       return; // rule + readout persist at their anchor
