@@ -114,7 +114,9 @@
 > Status: **steps 1–5 complete (steps 1–4 on 2026-11-11, step 5 on 2026-11-13);
 > step 5b complete (session charging spans, 2026-12-02). Step 6 COMPLETE
 > (6a system monitor + linked zoom on 2026-12-02, 6b weather history path +
-> 6c weather bar overlay on 2026-12-03/04). Next: step 7 (messages + push).**
+> 6c weather bar overlay on 2026-12-03/04). Next: **step 7 (messages + push) —
+> execution plan recorded 2026-12-11 (sub-steps 7a history → 7b Web Push), see
+> "Step 7 execution plan" below.**
 > Design basis:
 > [requirements.md](./docs/requirements.md) 2026.Nov.07 entry, [design.md](./docs/design.md)
 > §3.9/§7 seams + §8, [charts-research.md](./docs/charts-research.md). Same discipline as
@@ -223,6 +225,8 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
 7. **Messages + push** — `notifications` migration + write at the notifier fanout;
    Messages list; Web Push (VAPID keys, service worker, manifest). Verify iOS-PWA
    constraints before promising parity.
+   *(Execution plan recorded 2026-12-11 — split into sub-steps 7a history /
+   7b Web Push; see "Step 7 execution plan" below.)*
 8. **History depth** — retention + rollups + Franklin home-side backfill feeding the
    1-year zoom (the EV BSoC line starts at our own sampling — "if available" per the
    requirement). Absorbs Open item 5.
@@ -419,6 +423,213 @@ final Log entry.
   with BSoC", checked by default); colors are one-constant tweaks. Weather
   bar lives on the **sys chart only**; the BSoC chart is completely
   untouched.
+
+### Step 7 execution plan (recorded 2026-12-11; sub-steps 7a → 7b)
+
+Full plan for step 7 (Messages history + Web Push), recorded before
+execution so the sub-steps can be picked up cold. One branch per
+sub-step (each independently landable), `npm run check` before every
+commit, a dated Log entry per sub-step. Supersedes the jump-ahead
+branch `p2/step7-messages-push` (PR #89 — reference only; never landed
+and never will — audit below). All decisions user, 2026-12-11 unless
+noted.
+
+#### Recon (verified 2026-12-11)
+
+- **On `main` today:** `GET /api/messages` is a stub (`reads.ts` returns
+  `{ messages: [] }`; the `ApiMessage` shape is already pinned in
+  `src/api/types.ts` + `docs/api.md`); the Messages tab is placeholder
+  copy; no store, no fanout write, no push wiring.
+- **The live store already carries `notifications` + `push_subscriptions`** —
+  leftovers stamped by the old branch's 006 run (12 rows, all 2026-11-15;
+  `user_version` has since advanced to 7 via weather-history). The existing
+  `notifications.type` CHECK predates `session-released`, and the schema
+  manifest checks columns, not CHECKs — so `CREATE IF NOT EXISTS` alone
+  would leave a table that rejects a live event type (the old branch's
+  latent bug). Migration 008 must rebuild that table (SQLite cannot ALTER
+  a CHECK) and clear the stale rows.
+- **daemon.log holds history but is not a store:** launchd does not rotate
+  it (docs/daemon.md — manual `: >` truncation), and ~738 timestamped
+  `[notify]` event lines exist since 2026-10-29. **No backfill** — history
+  starts when 7a lands (decision 3).
+- **Push routing moved on since the old branch** (the audit the user
+  asked for): `main` now owns `routing.ts` `shouldPush` + `createPushGate`
+  (the curated push stream for ntfy/Slack; `minPriority` knob removed as
+  a hard error; `[evcc] <message>` titles; merged decision pushes). The
+  old branch's `format.ts`/`format.test.ts` deltas would revert all of
+  that — discarded; main's `notificationTitle()`/`formatNotificationEvent()`
+  are used as-is.
+
+#### Old-branch reuse map (`p2/step7-messages-push`; merge base `91f50ea`, 188 main commits since)
+
+- **Discard:** `format.ts` + its tests (would revert the push rework);
+  the `docs/TODO.md` edit (user-maintained — never touch); every
+  "P2 step 7" comment (the transient-sequencing rule postdates the
+  branch).
+- **Reuse as-is (pure additions):** `record.ts`, `NotificationStore.ts`,
+  `PushSubscriptionStore.ts`, `web/src/lib/push.ts`, `web/public/sw.js`,
+  `messagesText.ts`, `generate-icons.mjs` + icons + manifest.
+- **Re-splice by hand (both sides moved):** `runDaemon.ts`,
+  `server.ts`, `reads.ts`, `types.ts`, `express.d.ts`,
+  `migrations/index.ts`, `schema.ts` manifest + pin fixtures,
+  `store/types.ts`, `index.ts`, `credentials.ts`, `web/lib/api.ts`,
+  `docs/api.md`, `NOTICE`, `package.json`s, `App.test.ts`, and the
+  fanout/`notify test` wiring.
+- **Not reused (redesigned below):** offset paging, the single-fetch
+  `Messages.svelte`, the `retentionDays` prune of notifications, the
+  migration number (007 → now **008**, allocated at merge time).
+
+#### Decisions
+
+1. **Split — 7a history, 7b native push.** Fetching/displaying the
+   notification history must stand alone; push delivery rides on top
+   (neither's correctness depends on the other).
+2. **Record at the fanout, before the push gate** — a row = the fanout
+   dispatched the event (all priorities; the log client's granularity,
+   exactly what `routing.ts`'s header reserves for "the future Messages
+   tab"). Recorder + (later) the webpush client are always-on app
+   channels, independent of the `notifiers` config; `evcc notify test`
+   records too. Failure-throttled events never reach the fanout —
+   correctly absent from history ("dispatched" semantics).
+3. **Fresh start:** migration 008 clears the 12 stale rows (they
+   pre-date the feature and the push-routing rework — mostly noise that
+   wouldn't be pushed today); no log backfill.
+4. **Cursor pagination, both directions now:** `GET /api/messages` with
+   `limit` + `before=<id>` (older) or `limit` + `after=<id>` (newer),
+   mutually exclusive (400 otherwise), newest-first, `{ messages,
+   hasMore }` (fetch limit+1). `after` earns its keep immediately
+   (pull-to-refresh + poll); a future search / append-up *scroll anchor*
+   stays out of scope, but the API is already shaped for it.
+5. **Virtualization = `virtua` (`virtua/svelte`), a new `web/` dep.**
+   Researched 2026-12-11 against `@tanstack/svelte-virtual` (headless;
+   infinite scroll is a user-land pattern; Svelte adapter is the least
+   polished surface) and `@humanspeak/svelte-virtual-list` (Svelte-5-native,
+   built-in load-more, but young 0.x single-vendor). virtua: MIT,
+   ~3 kB gz components, peer `svelte >= 5.0`, Svelte 5 in its CI, built-in
+   infinite **and bi-directional** scroll (`anchorTo` — the future
+   append-up path), dynamic measured heights incl. iOS reverse-scroll
+   edge cases. Measure the bundle delta at the gate and record it.
+6. **Rows: 2-line body clamp + tap-to-expand** — expanded rows are
+   per-row height changes, which measured dynamic heights absorb; each
+   row is a real `<button>` (focus/aria) toggling its own state.
+7. **New arrivals:** append silently at the top of the virtualized
+   list; a floating **"N new" pill** overlays the list top when
+   arrivals land away from the top. Tap the pill → smooth-scroll to top
+   (reduced-motion: instant); arriving at the top — by pill tap or
+   manual scroll — dismisses the pill. If insertion-while-scrolled
+   shifts the viewport, compensate scrollTop by the inserted rows'
+   measured height (fallback: stage arrivals until top); verify on
+   device in 7a QA.
+8. **Pull-to-refresh, hand-rolled** (no maintained Svelte 5 PTR lib —
+   Framework7 drags in a whole framework, `pull-to-refresh-svelte` is
+   Svelte 3/4-era): touch-drag down while `scrollTop === 0` → indicator
+   (the shared spinner) → release past threshold → `after`-cursor
+   refresh loop until caught up. Desktop keeps focus + 30 s poll; a
+   visible refresh button is a step-9 QA check. The list container
+   carries `data-evcc-swipe-ignore` so PTR never fights swipe-tab nav.
+9. **Shared loader spinner** (user request): extract the chart preload
+   spinner's visual into one source of truth — a neutral class (renamed
+   from `.chart-spinner`) + a `createSpinnerEl()` factory in
+   `web/src/lib/spinner.ts`, plus a `<LoaderSpinner>` Svelte component
+   for page/card contexts. `chartViewCore` consumes the factory (its
+   data-space anchor and the `bsocView` test selectors update in the
+   same commit); the Messages tab and any future "loading" spot use the
+   component.
+10. **Notifications are never pruned** — tiny row volume, consistent
+    with decisions/events/sessions (the old branch's `retentionDays`
+    prune is not carried over).
+11. **Migration `008`** (allocated at merge time): `IF NOT EXISTS`
+    fresh path + conditional rebuild when the live CHECK lacks
+    `session-released` + stale-row clear; `schema.ts` manifest, pin
+    fixtures, and the `database.test` table list move in the same
+    commit (the manifest package deal).
+
+#### Sub-step 7a — Messages history: store → record → API → tab (branch `p2/step7a-messages-history`)
+
+- **Store:** migration `008-notifications.ts` per decision 11;
+  `NotificationStore.ts` (`insertNotification`,
+  `recentNotifications(db, { limit, before?, after? }, siteId)` — limit
+  default 100 / cap 500, cursor windows, newest-first, limit+1 →
+  `hasMore`); row types in `store/types.ts`.
+- **Record:** `record.ts` (title = `notificationTitle()`, body =
+  `formatNotificationEvent()` — main's, unchanged) + an optional
+  `record` hook on `createNotifierFanout` running **first under the
+  same isolation** (a failed write logs `[notify] record failed: …`,
+  never blocks delivery). `runDaemon` attaches
+  `createNotificationRecorder(db)` where the fanout is built; `evcc
+  notify test` passes one too (writable CLI store open).
+- **API:** `readMessages` with cursor params (400 on junk / both
+  cursors / bad limit), route in `server.ts` inside the auth-route
+  loop, `MessagesResponse` gains `hasMore`, `docs/api.md` messages
+  section rewritten (drop the "always empty" language; document both
+  cursors).
+- **Web:** `virtua` dep; `Messages.svelte` rewritten over its list
+  component: accumulated cursor pages merged dedupe-by-id
+  (incoming-wins) in a pure module `web/src/pages/messagesList.ts`
+  (merge, pill count, cursor selection — the `bsocChart.ts` no-DOM
+  pattern); infinite scroll via the view's end-range callback →
+  `before=<oldest>` append; 30 s poll + focus refresh via
+  `after=<newest>` (pill per decision 7); rows = `formatMessageTime` +
+  2-line clamp + tap-expand (decision 6); hand-rolled PTR (decision
+  8); initial-load `<LoaderSpinner>` (decision 9); 401 → app token gate
+  preserved (`createApiLoader` or a cursor-aware sibling);
+  `MESSAGES_EMPTY` state kept.
+- **Tests:** store round-trip + cursor windows + rebuild fixture
+  (006-era CHECK → 008 → `session-released` accepted, stale rows gone) +
+  fresh-store idempotency; record/fanout isolation; `readMessages`
+  shape/400 matrix (`server.test.ts`); pure `messagesList` tests;
+  component tests (page append, pill show/dismiss, expand toggle, PTR
+  threshold, swipe-ignore attr) with the virtual list rendered or
+  `vi.mock`ed per the chart-view precedent (ResizeObserver is already
+  shimmed in `web/tests/setup.ts`); spinner extraction keeps the
+  `bsocView` spinner pins green under the renamed selector; schema pin
+  auto-covers the manifest.
+- Gate → commits (spinner / store+record / api / tab) → dated Log entry
+  replacing the 2026-11-14 stub.
+
+#### Sub-step 7b — Web Push (branch `p2/step7b-web-push`)
+
+- **Server:** `web-push` (MPL-2.0 → `NOTICE` entry); VAPID keypair
+  mint-on-first-use persisted via `credentials.ts` (re-splice + comment
+  cleanup); `GET /api/push/public-key`, `POST /api/push/subscribe`
+  (UNIQUE-endpoint upsert), `POST /api/push/unsubscribe` — bearer,
+  400s, auth-route loop, `docs/api.md` section.
+- **Client:** `notifiers/webPush.ts` — same title/body the tab shows,
+  TTL 1 h, per-event `tag` (newer stop supersedes), dead endpoints
+  (404/410) dropped from the store — wired into the fanout **through
+  `createPushGate`** (push = the curated actionable stream, same as
+  ntfy/Slack; switching to the full stream later is a one-line wrapper
+  change). Always-on app channel, independent of `notifiers` config
+  (decision 2).
+- **Web:** `sw.js`, manifest + icons, `index.html` links (reuse);
+  `lib/push.ts` `PushPlatform` seam + support matrix
+  (`insecure`/`unsupported`/`needs-install`/`supported`); enable card
+  on the Messages tab (permission prompt strictly from a click
+  handler).
+- **iOS-PWA caveat (carried as verified fact):** Web Push on
+  iOS/iPadOS 16.4+ only inside the Add-to-Home-Screen app; plain
+  Safari-tab parity explicitly not promised (`docs/api.md` + tab
+  guidance).
+- Tests: client (mocked send, gate-wrapped `shouldPush` filtering,
+  dead-endpoint drop), platform-fake enable flow, route tests, support
+  matrix. Gate → dated Log entry.
+
+#### Step-7 risks / open items
+
+- **Insert-while-scrolled anchoring** (decision 7's fallback) — device
+  check in 7a; named fallbacks are scrollTop compensation, then
+  stage-until-top.
+- **virtua under jsdom** — render-or-mock decided at implementation;
+  pure paging/pill logic stays outside the component and unit-tested.
+- **Bundle delta** — measure `web/dist` gz at the 7a gate and record it.
+- **PTR vs swipe-nav vs chart gestures** — `data-evcc-swipe-ignore` +
+  the `scrollTop === 0` gate; on-device feel in step 9.
+- **Tap-expand a11y + very long failure bodies** — button semantics,
+  `aria-expanded`; clamp depth 2 (agreed).
+- **PR #89** stays open as reference; the human closes it once 7a/7b
+  land.
+- **Spinner refactor** must not perturb the chart harness (visual
+  identical; one class rename swept with its tests).
 
 ### Fast-follows (queued, not started)
 
@@ -852,6 +1063,23 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 ## Log
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
+
+### 2026-12-11 (28) — P2 step 7 execution plan recorded (sub-steps 7a → 7b)
+
+Plan written before execution (branch `docs/step7-plan`, docs only), at
+the user's request: audit the old jump-ahead branch against current
+`main`, research virtualization libraries, then commit the plan.
+Supersedes `p2/step7-messages-push` / PR #89 (reference only — its
+`format.ts` deltas predate the push-routing rework; its list UX was
+single-page). Key decisions: history and Web Push split into 7a/7b;
+record at the fanout pre-gate (all priorities, log granularity); fresh
+start (stale live-store rows cleared in migration 008, no log
+backfill); cursor API in both directions (`before`/`after` +
+`hasMore`); virtualization on `virtua`; 2-line clamp + tap-expand;
+silent top-append + floating "N new" pill; hand-rolled
+pull-to-refresh; shared loader-spinner component (extracted from the
+chart preload spinner); notifications never pruned. Full plan: **Step
+7 execution plan** above.
 
 ### 2026-12-08 (27) — chart edge bounce: the spring starts at release/contact, not after the coast (branch `feat/chart-bounce-decaying-give`)
 
@@ -2181,11 +2409,18 @@ follow-up to extract a shared `releaseControl()` (handover ↔ `release-charging
 duplicate the release sequence) and optionally converge car writes behind
 the existing `ActuatorPort` seam.
 
-### 2026-11-14 — P2 step 7 (Messages list + Web Push) — pending on `p2/step7-messages-push`
+### 2026-11-14 — P2 step 7 (Messages list + Web Push) — superseded by the 2026-12-11 plan
 
-Not yet landed on `main` — the entry body travels with that branch's rebase,
-which must also retool its store migration on top of the ownership migration
-006 (both claimed version 6; see the 2026-11-16 incident entry above).
+The jump-ahead branch `p2/step7-messages-push` (PR #89) will **not** land:
+it predates the push-routing rework (`routing.ts`/`createPushGate`,
+`minPriority` removal, `[evcc]` titles) and its single-page list lacks the
+paginated + virtualized UX the user specified. Kept open as a reference
+only; superseded by the **Step 7 execution plan** recorded 2026-12-11
+(sub-steps 7a → 7b), which carries the reuse/discard audit for that
+branch. The migration-006 collision history stands (2026-11-16 incident
+above); the branch's live-store leftovers (`notifications` +
+`push_subscriptions` tables) are rebuilt/cleared by migration 008 in 7a.
+The 7a completion entry replaces this stub.
 
 ### 2026-11-14 — PR #86 (P2 step 5) landed manually (GitHub mergeability flake)
 
