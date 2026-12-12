@@ -100,4 +100,14 @@ export const EXPECTED_SCHEMA: readonly ExpectedTable[] = [
       'site_id', 'vehicle_id', 'ts_ms', 'accepted', 'dry_run', 'reason_code',
     ],
   },
+  {
+    table: 'notifications',
+    columns: ['id', 'site_id', 'ts_ms', 'type', 'title', 'body'],
+    notNull: ['site_id', 'ts_ms', 'type', 'title', 'body'],
+  },
+  {
+    table: 'push_subscriptions',
+    columns: ['id', 'site_id', 'endpoint', 'p256dh', 'auth', 'created_ts_ms'],
+    notNull: ['site_id', 'endpoint', 'p256dh', 'auth', 'created_ts_ms'],
+  },
 ];

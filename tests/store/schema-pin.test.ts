@@ -31,12 +31,15 @@ import * as sessions from '../../src/store/SessionStore.js';
 import * as weather from '../../src/store/WeatherForecastStore.js';
 import * as weatherHistory from '../../src/store/WeatherHistoryStore.js';
 import * as decisions from '../../src/store/DecisionStore.js';
+import * as notifications from '../../src/store/NotificationStore.js';
 import type {
   DecisionRow,
   EventRow,
   EvSampleRow,
   HomeBatterySampleRow,
   HomeEnergyCountersRow,
+  NotificationRow,
+  PushSubscriptionRow,
   SessionOwnerRow,
   SessionRow,
   WeatherForecastRow,
@@ -98,6 +101,12 @@ const decisionFixture: DecisionRow = {
   sessionId: null, accepted: 0, dryRun: 0, reasonCode: 'dry_run',
   reasonDetail: null, filterResultsJson: null, limitedBy: null,
 };
+const notificationFixture: NotificationRow = {
+  id: 0, siteId: 'home', tsMs: 0, type: 'test', title: '', body: '',
+};
+const pushSubscriptionFixture: PushSubscriptionRow = {
+  id: 0, siteId: 'home', endpoint: '', p256dh: '', auth: '', createdTsMs: 0,
+};
 
 const FIXTURES: Record<string, readonly string[]> = {
   home_battery_samples: sortedKeys(homeSample),
@@ -109,6 +118,8 @@ const FIXTURES: Record<string, readonly string[]> = {
   weather_forecasts: sortedKeys(forecastFixture),
   weather_history: sortedKeys(historyFixture),
   decisions: sortedKeys(decisionFixture),
+  notifications: sortedKeys(notificationFixture),
+  push_subscriptions: sortedKeys(pushSubscriptionFixture),
 };
 
 let db: DatabaseSync;
@@ -150,6 +161,15 @@ describe('DDL pin (introspected vs the pinned manifest)', () => {
         .run('manual_stop', id)
     ).toThrow(/CHECK constraint failed/);
   });
+
+  it('notifications.type rejects a value outside the CHECK enum', () => {
+    const id = notifications.insertNotification(db, {
+      tsMs: 1, type: 'test', title: 'pin', body: 'pin body',
+    });
+    expect(() =>
+      db.prepare('UPDATE notifications SET type = ? WHERE id = ?').run('bogus', id)
+    ).toThrow(/CHECK constraint failed/);
+  });
 });
 
 describe('interface pin (DDL columns ↔ row-interface keys)', () => {
@@ -181,6 +201,9 @@ describe('read pin (repository SELECTs ↔ interface keys)', () => {
       vehicleId: 'VIN', tsMs: 1, sessionId: 1, accepted: false, dryRun: true,
       reasonCode: 'dry_run',
     });
+    notifications.insertNotification(db, {
+      tsMs: 1, type: 'test', title: 'pin', body: 'pin body',
+    });
 
     const reads: [string, object | null][] = [
       ['home_battery_samples', homeBattery.latestSample(db)],
@@ -191,12 +214,14 @@ describe('read pin (repository SELECTs ↔ interface keys)', () => {
       ['weather_forecasts', weather.latestVintage(db)[0] ?? null],
       ['weather_history', weatherHistory.readRange(db, 0, 2)[0] ?? null],
       ['decisions', decisions.decisionForSession(db, 1)],
+      ['notifications', notifications.recentNotifications(db, { limit: 1 }).rows[0] ?? null],
     ];
     for (const [table, row] of reads) {
       expect(row, table).not.toBeNull();
       expect(sortedKeys(row!), table).toEqual([...FIXTURES[table]]);
     }
     // events has no repository reader yet — covered by the pins above.
+    // push_subscriptions gains its reader (and pin) with the Web Push wiring.
   });
 });
 

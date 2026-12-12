@@ -15,6 +15,7 @@ import * as sessionTargetStop from './004-session-target-stop.js';
 import * as sessionInitialTarget from './005-session-initial-target.js';
 import * as sessionOwnership from './006-session-ownership.js';
 import * as weatherHistory from './007-weather-history.js';
+import * as notificationsPush from './008-notifications.js';
 
 export interface Migration {
   /** Monotonic schema version; equals PRAGMA user_version after up() runs. */
@@ -32,6 +33,7 @@ export const MIGRATIONS: readonly Migration[] = [
   sessionInitialTarget,
   sessionOwnership,
   weatherHistory,
+  notificationsPush,
 ];
 
 /** The schema version this build writes and understands. */

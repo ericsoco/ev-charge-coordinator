@@ -70,6 +70,8 @@ describe('openStore', () => {
           'ev_samples',
           'home_battery_samples',
           'home_energy_counters',
+          'notifications',
+          'push_subscriptions',
           'session_owners',
           'sessions',
           'weather_forecasts',
