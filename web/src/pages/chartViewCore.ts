@@ -13,6 +13,7 @@
  */
 import { pointers } from 'd3-selection';
 import { hapticTick } from '../lib/haptics';
+import { createSpinnerElement } from '../lib/spinner';
 import {
   panBy,
   panMsFor,
@@ -510,9 +511,10 @@ export function createChartViewCore<TSpec>(
     });
   const dots = config.markers().map((marker) => makeDot(marker.color));
   // Preload spinner: a child of the chart container, anchored in data space
-  // by positionSpinner() (fixed 18 px size + spin animation live in app.css).
-  const spinner = overlay({});
-  spinner.className = 'chart-spinner';
+  // by positionSpinner() (fixed 18 px size + spin animation live in app.css;
+  // element via the shared lib/spinner.ts factory).
+  const spinner = createSpinnerElement();
+  el.appendChild(spinner);
 
   const positionDot = (dot: HTMLElement, ts: number | null, points: Array<[number, number]>): void => {
     const value = ts === null ? null : sampleAtOrBefore(points, ts);

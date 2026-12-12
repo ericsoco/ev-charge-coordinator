@@ -7,6 +7,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { SeriesResult, SessionSummary } from '../../src/api/types';
+import { SPINNER_CLASS } from '../src/lib/spinner';
 import { createChart, AREA_FILL_OPACITY } from '../src/pages/bsocChartView';
 import {
   buildBsocSpec,
@@ -1206,7 +1207,7 @@ describe('d3 chart view (ChartHandle)', () => {
     const el = mount();
     const view = createChart(el, () => {});
     view.setSpec(buildBsocSpec(data([]), BOUNDS, BOUNDS, NOW, WIDTH));
-    const spinner = el.querySelector<HTMLDivElement>('div.chart-spinner');
+    const spinner = el.querySelector<HTMLDivElement>(`div.${SPINNER_CLASS}`);
     expect(spinner).not.toBeNull();
     expect(spinner!.getAttribute('aria-hidden')).toBe('true');
     expect(spinner!.style.pointerEvents).toBe('none');
@@ -1221,7 +1222,7 @@ describe('d3 chart view (ChartHandle)', () => {
     view.setLoadingWindow(null);
     expect(spinner!.style.display).toBe('none');
     view.dispose();
-    expect(el.querySelector('div.chart-spinner')).toBeNull();
+    expect(el.querySelector(`div.${SPINNER_CLASS}`)).toBeNull();
     el.remove();
   });
 
@@ -1230,7 +1231,7 @@ describe('d3 chart view (ChartHandle)', () => {
     const view = createChart(el, () => {});
     view.setSpec(buildBsocSpec(data([]), BOUNDS, BOUNDS, NOW, WIDTH));
     view.setLoadingWindow({ from: T0 + 6 * HOUR, to: T0 + 18 * HOUR });
-    const spinner = el.querySelector<HTMLDivElement>('div.chart-spinner')!;
+    const spinner = el.querySelector<HTMLDivElement>(`div.${SPINNER_CLASS}`)!;
     const before = spinner.style.left;
     // Pan to [0, 12 h]: the loading midpoint (12 h) now maps to the right edge.
     view.applyWindow({ from: T0, to: T0 + 12 * HOUR });
