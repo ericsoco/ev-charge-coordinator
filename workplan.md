@@ -114,9 +114,9 @@
 > Status: **steps 1–5 complete (steps 1–4 on 2026-11-11, step 5 on 2026-11-13);
 > step 5b complete (session charging spans, 2026-12-02). Step 6 COMPLETE
 > (6a system monitor + linked zoom on 2026-12-02, 6b weather history path +
-> 6c weather bar overlay on 2026-12-03/04). Next: **step 7 (messages + push) —
-> execution plan recorded 2026-12-11 (sub-steps 7a history → 7b Web Push), see
-> "Step 7 execution plan" below.**
+> 6c weather bar overlay on 2026-12-03/04). Step 7 plan recorded 2026-12-11 —
+> **7a COMPLETE (Messages history + session test messages, 2026-12-11); next:
+> 7b (Web Push). See "Step 7 execution plan" below.**
 > Design basis:
 > [requirements.md](./docs/requirements.md) 2026.Nov.07 entry, [design.md](./docs/design.md)
 > §3.9/§7 seams + §8, [charts-research.md](./docs/charts-research.md). Same discipline as
@@ -226,7 +226,8 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
    Messages list; Web Push (VAPID keys, service worker, manifest). Verify iOS-PWA
    constraints before promising parity.
    *(Execution plan recorded 2026-12-11 — split into sub-steps 7a history /
-   7b Web Push; see "Step 7 execution plan" below.)*
+   7b Web Push; see "Step 7 execution plan" below. **7a complete
+   2026-12-11** — Log entry 29.)*
 8. **History depth** — retention + rollups + Franklin home-side backfill feeding the
    1-year zoom (the EV BSoC line starts at our own sampling — "if available" per the
    requirement). Absorbs Open item 5.
@@ -509,6 +510,9 @@ noted.
    infinite **and bi-directional** scroll (`anchorTo` — the future
    append-up path), dynamic measured heights incl. iOS reverse-scroll
    edge cases. Measure the bundle delta at the gate and record it.
+   **Measured 2026-12-11 (stash-build baseline):** `web/dist` index.js
+   73,378 → 79,515 gz (**+6.1 kB gz**; 219,501 → 236,292 raw) for the
+   Messages tab + virtua.
 6. **Rows: 2-line body clamp + tap-to-expand** — expanded rows are
    per-row height changes, which measured dynamic heights absorb; each
    row is a real `<button>` (focus/aria) toggling its own state.
@@ -1126,6 +1130,68 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 ## Log
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
+
+### 2026-12-11 (29) — P2 step 7a complete: Messages history + session test messages (branch `p2/step7a-messages-history`)
+
+First half of the step-7 plan (above): six commits off the plan branch,
+`npm run check` green after each — final gate: root **1245 passed /
+3 skipped**, web **333/333**, svelte-check 0/0.
+
+- **Store (migration 008, allocated at merge time):** `notifications` +
+  `push_subscriptions`; rebuilds the live store's stale
+  pre-`session-released` CHECK (SQLite cannot ALTER one) and clears the
+  12 old-branch rows — recording starts here, rows never pruned.
+  `NotificationStore` cursor reads: `before` (older) / `after` (newer) /
+  newest page, limit+1 probe → `hasMore`, and the probe row is always
+  the one farthest from the cursor (no skips either direction).
+  Manifest + schema-pin (fixtures, read pin, CHECK pin) + database-test
+  table list move in the same commit.
+- **Record:** the fanout `record` hook runs FIRST under the same
+  isolation (failed write logs `[notify] record failed: …`, never blocks
+  delivery); attached **daemon-side only** — CLI test sends never touch
+  the store. `NotificationEventType` ↔ `NotificationEvent['type']`
+  locked in both directions in `record.test.ts` (the migration CHECK
+  depends on the parity).
+- **API:** real `GET /api/messages` (`limit` 1–500 + mutually exclusive
+  `before`/`after` → 400s, `hasMore`, `testMessages`) and the
+  `POST /api/messages/test` seam (validated body → injected dispatcher,
+  503 while unwired; `express.json()` + ambient typings + POST CORS;
+  body-parse failures answer JSON too). `docs/api.md` rewritten for
+  both; envelope tests retired the "always empty" pin.
+- **Test-message sub-feature:** `daemon/testMessages.ts` — selected
+  channels only; the log client and durable recorder are excluded **by
+  composition**, app rows live in a ring buffer (cap 200, synthetic
+  negative ids) that dies with the daemon; per-leg results travel in the
+  response, never `daemon.log`. Wired in `startDaemon`. CLI
+  `evcc notify test` is daemon-first with `--count/--note/--only`,
+  prints the leg breakdown, exits 0 iff every selected attempted leg
+  succeeded (an explicit unconfigured channel fails loudly — README row
+  rewritten); direct fanout fallback when the daemon is down (classic
+  secret-validation use unchanged). `--note` rides `TestEvent` through
+  the shared formatter; REPL flags, completion, and drift pins added.
+- **Web:** `virtua` (decision 5's research; bundle delta recorded
+  there: **+6.1 kB gz** measured against a stash-built baseline). Pure
+  `messagesList` (dedupe-by-id page merge, ts-desc display merge,
+  cursors, pill count); the tab does infinite scroll (`before` near the
+  bottom), silent top-merges with a floating **"N new"** pill (tap OR
+  scroll-to-top dismisses — both paths tested), hand-rolled
+  pull-to-refresh (48 px threshold, `data-evcc-swipe-ignore` on the
+  container), 2-line clamp + tap-to-expand rows (`aria-expanded`),
+  `<LoaderSpinner>` for the initial load, and 401 → the shared token
+  flag through `createApiLoader` (focus/poll/token-save refetch all
+  inherited).
+- **New/extended suites:** notification-store (cursor windows, stale-CHECK
+  rebuild, re-run), record, fanout record-hook, server (cursor pages +
+  POST matrix + 503), dispatcher, notify daemon-first + validators +
+  commander flags, repl parity/completion, messagesList, messages
+  component (virtua mocked — jsdom has no layout), loaderSpinner.
+- **Live validation pending (user):** rebuild + restart the daemon from
+  this branch (migration 008 runs once, stale rows cleared), then
+  `evcc notify test --count 5 --only app` while scrolled down in the tab
+  → "5 new" pill QA (both dismissal paths + PTR gesture), then one
+  untargeted run to exercise every leg. Web Push/iOS legs are 7b; device
+  feel → step 9. PR #89 stays open as reference until the human closes
+  it.
 
 ### 2026-12-11 (28) — P2 step 7 execution plan recorded (sub-steps 7a → 7b)
 
@@ -2476,19 +2542,6 @@ in the per-stage I/O edges (engine.ts is pure by design), with a proposed
 follow-up to extract a shared `releaseControl()` (handover ↔ `release-charging`
 duplicate the release sequence) and optionally converge car writes behind
 the existing `ActuatorPort` seam.
-
-### 2026-11-14 — P2 step 7 (Messages list + Web Push) — superseded by the 2026-12-11 plan
-
-The jump-ahead branch `p2/step7-messages-push` (PR #89) will **not** land:
-it predates the push-routing rework (`routing.ts`/`createPushGate`,
-`minPriority` removal, `[evcc]` titles) and its single-page list lacks the
-paginated + virtualized UX the user specified. Kept open as a reference
-only; superseded by the **Step 7 execution plan** recorded 2026-12-11
-(sub-steps 7a → 7b), which carries the reuse/discard audit for that
-branch. The migration-006 collision history stands (2026-11-16 incident
-above); the branch's live-store leftovers (`notifications` +
-`push_subscriptions` tables) are rebuilt/cleared by migration 008 in 7a.
-The 7a completion entry replaces this stub.
 
 ### 2026-11-14 — PR #86 (P2 step 5) landed manually (GitHub mergeability flake)
 
