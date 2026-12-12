@@ -288,3 +288,54 @@ export interface NewDecision {
   filterResultsJson?: string | null;
   limitedBy?: string | null;
 }
+
+/**
+ * Notification event types — mirrored by the notifications.type CHECK
+ * (migration 008). Kept in lockstep with the notifiers' event union; the
+ * fanout-recorder test pins this list to `NotificationEvent['type']`.
+ */
+export type NotificationEventType =
+  | 'plug-in-detected'
+  | 'decision-made'
+  | 'charging-started'
+  | 'charging-stopped'
+  | 'session-retargeted'
+  | 'session-released'
+  | 'failure'
+  | 'test';
+
+/** One dispatched notification — the Messages tab's history. Never pruned. */
+export interface NotificationRow {
+  id: number;
+  siteId: SiteId;
+  tsMs: number;
+  type: NotificationEventType;
+  /** Human headline (notifiers/format.ts notificationTitle). */
+  title: string;
+  /** Rendered detail — the exact line ntfy/Slack ship. */
+  body: string;
+}
+
+export interface NewNotification {
+  tsMs: number;
+  type: NotificationEventType;
+  title: string;
+  body: string;
+}
+
+/** A browser Web Push subscription; UNIQUE(endpoint) upserts rotated keys. */
+export interface PushSubscriptionRow {
+  id: number;
+  siteId: SiteId;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  createdTsMs: number;
+}
+
+export interface NewPushSubscription {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  createdTsMs: number;
+}
