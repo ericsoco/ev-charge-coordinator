@@ -30,21 +30,22 @@ body {
   min-height: 100dvh;
 }
 
-/* Then-chart preload spinner. Lives here (not in the component) because the
-   view creates the element at runtime — Svelte-scoped styles and their
-   @keyframes would not match it. Decorative: never interactive (the view
-   sets pointer-events: none + aria-hidden inline). */
-.chart-spinner {
+/* Shared loading-spinner ring. Global (not component-scoped) because the
+   chart views create their element at runtime through lib/spinner.ts's
+   factory — Svelte-scoped styles and their @keyframes would not match it.
+   <LoaderSpinner> wraps the same class for page-level loading states.
+   Decorative: never interactive (aria-hidden + pointer-events: none). */
+.evcc-spinner {
   box-sizing: border-box; /* border counts toward the 18 px */
   width: 18px;
   height: 18px;
   border: 2px solid #a6a6a6; /* matches the cursor rule */
   border-top-color: transparent;
   border-radius: 50%;
-  animation: evcc-chart-spin 0.8s linear infinite;
+  animation: evcc-spin 0.8s linear infinite;
 }
 
-@keyframes evcc-chart-spin {
+@keyframes evcc-spin {
   to {
     transform: rotate(360deg);
   }
@@ -82,7 +83,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .chart-spinner {
+  .evcc-spinner {
     animation-duration: 1.6s; /* slower spin instead of a dead ring */
   }
 
