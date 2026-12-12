@@ -544,6 +544,64 @@ noted.
     fixtures, and the `database.test` table list move in the same
     commit (the manifest package deal).
 
+#### Sub-feature: session-scoped test messages (user, 2026-12-11; rides 7a + one line in 7b)
+
+`evcc notify test` must exercise every leg — Messages-tab row, ntfy,
+Slack, native push — while **never polluting managed history**: no
+`notifications` row, no `daemon.log` line. Mock rows exist **only for
+the current daemon session** (gone after restart, by construction —
+in-memory). Public channels are fire-and-forget (ntfy/Slack keep their
+own history; accepted).
+
+- **Composition, not workarounds:** each send context composes its own
+  fanout targets —
+
+  | Context | log client | durable recorder | session buffer | ntfy/Slack | web push |
+  |---|---|---|---|---|---|
+  | daemon events (normal) | yes | yes | — | gated | gated |
+  | `notify test` (daemon dispatch) | **no** | **no** | yes | gated | gated |
+  | `notify test` fallback (daemon down) | terminal only¹ | no | n/a (no tab) | yes | yes |
+
+  ¹ the CLI's stdout is the terminal — it can't write `daemon.log`
+  today either, and the CLI already writes no store rows today.
+- **Daemon owns the buffer:** `sessionTestMessages: ApiMessage[]`
+  (ring, cap ~200, synthetic negative ids) held by `runDaemon`; dies
+  with the daemon.
+- **`POST /api/messages/test`** — bearer-authed, body
+  `{ count? (1–20, default 1), note?, channels? }` where `channels` ⊆
+  `{app, ntfy, slack, push}` (default = all four). Builds `count` ×
+  `TestEvent` (type stays `'test'`; `note` appended to the body by the
+  formatter — no schema/CHECK change ever, since nothing durable is
+  written), dispatches through `createNotifierFanout` with only the
+  selected targets (log client never included; the fanout's error-log
+  callback collects per-leg errors into the **response**, never
+  `daemon.log`), appends to the buffer, returns
+  `{ ok, buffered, legs: [{ channel, ok, error? }] }`. Needs
+  `express.json()` + the ambient typing in `express.d.ts`.
+- **`GET /api/messages` gains `testMessages: ApiMessage[]`** — buffer
+  snapshot, newest-first, additive beside the durable cursors
+  (`messages`/`hasMore` stay purely store-backed).
+- **CLI:** daemon-first `POST` (bearer token from the credential
+  store) → print the per-leg breakdown → exit 0 iff **every requested
+  leg succeeded** (the untargeted default therefore = buffered + all
+  configured channels delivered — stricter than today's attempt-based
+  exit; README row updated). Daemon unreachable → fall back to
+  today's direct fanout (configured channels only; `--only app` with
+  no daemon = hard error — the app leg *is* the daemon). 401 → loud
+  warning + fallback. Flags: `--count <n>` (1–20), `--note <text>`,
+  `--only <app,ntfy,slack,push>`; unknown channel → commander error;
+  requested-but-unconfigured channel → error, not a silent no-op.
+- **Tab:** each refresh **replaces** the client's test-row set from
+  `testMessages` (daemon restart → next poll carries `[]` → rows drop
+  from the open app within one cycle — the required lifetime);
+  display = pure merge with the loaded durable pages by `tsMs` desc
+  (stable within source); test arrivals count toward the "N new" pill
+  like any other arrival.
+- **Sequencing:** all of the above in 7a except the webpush leg (one
+  line in the dispatcher composition when 7b lands it). QA loop:
+  `evcc notify test --count 5 --only app` = silent pill test; one
+  untargeted run verifies every leg end to end.
+
 #### Sub-step 7a — Messages history: store → record → API → tab (branch `p2/step7a-messages-history`)
 
 - **Store:** migration `008-notifications.ts` per decision 11;
@@ -556,13 +614,17 @@ noted.
   `record` hook on `createNotifierFanout` running **first under the
   same isolation** (a failed write logs `[notify] record failed: …`,
   never blocks delivery). `runDaemon` attaches
-  `createNotificationRecorder(db)` where the fanout is built; `evcc
-  notify test` passes one too (writable CLI store open).
+  `createNotificationRecorder(db)` where the fanout is built —
+  **daemon only**: CLI test sends never touch the store (see the
+  session-scoped test-message sub-feature below; this replaces the
+  earlier "notify test passes a recorder too" idea).
 - **API:** `readMessages` with cursor params (400 on junk / both
   cursors / bad limit), route in `server.ts` inside the auth-route
   loop, `MessagesResponse` gains `hasMore`, `docs/api.md` messages
   section rewritten (drop the "always empty" language; document both
-  cursors).
+  cursors). Plus the test-message sub-feature's
+  `POST /api/messages/test` route + the `testMessages` field (below);
+  docs cover both.
 - **Web:** `virtua` dep; `Messages.svelte` rewritten over its list
   component: accumulated cursor pages merged dedupe-by-id
   (incoming-wins) in a pure module `web/src/pages/messagesList.ts`
@@ -600,7 +662,8 @@ noted.
   `createPushGate`** (push = the curated actionable stream, same as
   ntfy/Slack; switching to the full stream later is a one-line wrapper
   change). Always-on app channel, independent of `notifiers` config
-  (decision 2).
+  (decision 2), and the test-message dispatcher's `push` leg (one
+  line in its target composition).
 - **Web:** `sw.js`, manifest + icons, `index.html` links (reuse);
   `lib/push.ts` `PushPlatform` seam + support matrix
   (`insecure`/`unsupported`/`needs-install`/`supported`); enable card
@@ -1078,7 +1141,12 @@ backfill); cursor API in both directions (`before`/`after` +
 `hasMore`); virtualization on `virtua`; 2-line clamp + tap-expand;
 silent top-append + floating "N new" pill; hand-rolled
 pull-to-refresh; shared loader-spinner component (extracted from the
-chart preload spinner); notifications never pruned. Full plan: **Step
+chart preload spinner); notifications never pruned. Amended the same
+day with the **session-scoped test-message sub-feature** (`evcc notify
+test --count/--note/--only`; daemon-owned in-memory buffer;
+`POST /api/messages/test`; `testMessages` on the GET — mock rows never
+touch the store or `daemon.log`, gone at daemon restart; see the
+sub-feature section above). Full plan: **Step
 7 execution plan** above.
 
 ### 2026-12-08 (27) — chart edge bounce: the spring starts at release/contact, not after the coast (branch `feat/chart-bounce-decaying-give`)
