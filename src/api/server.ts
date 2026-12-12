@@ -21,8 +21,19 @@ import express, {
 import { credentialStore } from '../utils/credentials.js';
 import { HOME_SITE } from '../store/types.js';
 import { ApiError } from './ApiError.js';
-import { readMessages, readNow, readSessions, readWeather } from './reads.js';
+import {
+  parseTestRequest,
+  readMessages,
+  readNow,
+  readSessions,
+  readWeather,
+} from './reads.js';
 import { parseSeriesParams, querySeries } from './series.js';
+import type {
+  ApiMessage,
+  TestMessagesRequest,
+  TestMessagesResponse,
+} from './types.js';
 
 /** The Vite dev origin; prod is same-origin. */
 export const DEV_ORIGIN = 'http://localhost:5173';
@@ -81,7 +92,7 @@ function devCors(req: Request, res: Response, next: NextFunction): void {
   if (req.headers.origin === DEV_ORIGIN) {
     res.setHeader('Access-Control-Allow-Origin', DEV_ORIGIN);
     res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
     res.setHeader('Access-Control-Max-Age', '600');
   }
@@ -105,6 +116,33 @@ function route(handler: (req: Request, res: Response) => void): RequestHandler {
       res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
     }
   };
+}
+
+/** Async variant of route(): same error mapping, awaits the handler. */
+function routeAsync(handler: (req: Request, res: Response) => Promise<void>): RequestHandler {
+  return (req, res) => {
+    void handler(req, res).catch((error: unknown) => {
+      if (error instanceof ApiError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+    });
+  };
+}
+
+/**
+ * express.json() with parse failures surfaced through our JSON error
+ * contract (express's default body-error path would answer HTML).
+ */
+function jsonBody(req: Request, res: Response, next: NextFunction): void {
+  express.json()(req, res, (error?: unknown) => {
+    if (error !== undefined && error !== null) {
+      res.status(400).json({ error: 'request body must be valid JSON' });
+      return;
+    }
+    next();
+  });
 }
 
 /** Served at `/` while web/dist has not been built (built separately). */
@@ -134,6 +172,13 @@ export interface ApiAppOptions {
   /** Design §7 seam — retained on app.locals; no control route reads it yet. */
   actuator?: ActuatorPort;
   nowMs?: () => number;
+  /** Session-scoped mock rows served beside the durable cursor pages. */
+  sessionTestMessages?: readonly ApiMessage[];
+  /**
+   * Test-message dispatch (the daemon wires its fanout + session buffer).
+   * Absent → POST /api/messages/test answers 503.
+   */
+  dispatchTest?: (request: TestMessagesRequest) => Promise<TestMessagesResponse>;
 }
 
 export function createApiApp(options: ApiAppOptions): Application {
@@ -177,13 +222,31 @@ export function createApiApp(options: ApiAppOptions): Application {
 
   app.get(
     '/api/messages',
-    route((_req, res) => {
-      res.json(readMessages());
+    route((req, res) => {
+      res.json(
+        readMessages(options.db, req.query, [...(options.sessionTestMessages ?? [])])
+      );
     })
   );
 
-  // JSON 404 for anything else under /api — unknown paths AND non-GET verbs
-  // (POST /api/now lands here: this API deliberately has no control endpoints).
+  // Session-scoped test messages (`evcc notify test`): dispatched through
+  // the daemon's channels + in-memory buffer — never the store, never
+  // daemon.log (the log client is not one of the channels).
+  app.post(
+    '/api/messages/test',
+    jsonBody,
+    routeAsync(async (req, res) => {
+      const request = parseTestRequest(req.body);
+      if (options.dispatchTest === undefined) {
+        throw new ApiError(503, 'test dispatcher is not available yet');
+      }
+      res.json(await options.dispatchTest(request));
+    })
+  );
+
+  // JSON 404 for anything else under /api — unknown paths AND verbs with
+  // no route (POST /api/now lands here: the API has no control endpoints;
+  // the sole registered POST is /api/messages/test above).
   app.use('/api', (req, res) => {
     res.status(404).json({ error: `no such endpoint: ${req.method} ${req.baseUrl}${req.path}` });
   });

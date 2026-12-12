@@ -170,11 +170,7 @@ export interface WeatherResponse {
   hours: WeatherHour[];
 }
 
-/**
- * A future Messages-tab row (the `notifications` table and notifier-fanout
- * writes land first). Documented now so the app can bind to the
- * final shape; the list is empty until then.
- */
+/** Mirror of GET /api/messages — one notification row (durable or session mock). */
 export interface ApiMessage {
   id: number;
   tsMs: number;
@@ -188,5 +184,40 @@ export interface ApiMessage {
 
 /** Mirror of GET /api/messages. */
 export interface MessagesResponse {
+  /** Durable store-backed rows, newest first (cursor pages). */
   messages: ApiMessage[];
+  /** Another durable page exists in the queried direction. */
+  hasMore: boolean;
+  /**
+   * Session-scoped mock rows from POST /api/messages/test, newest first.
+   * Never persisted — a daemon restart clears them.
+   */
+  testMessages: ApiMessage[];
+}
+
+/** Channels POST /api/messages/test can target; default = all of them. */
+export const TEST_CHANNELS = ['app', 'ntfy', 'slack', 'push'] as const;
+export type TestChannel = (typeof TEST_CHANNELS)[number];
+
+/** Resolved POST /api/messages/test body (parseTestRequest fills defaults). */
+export interface TestMessagesRequest {
+  count: number;
+  note: string | null;
+  channels: TestChannel[];
+}
+
+/** One channel's outcome in a test dispatch. */
+export interface TestLegResult {
+  channel: TestChannel;
+  ok: boolean;
+  error?: string;
+}
+
+/** Mirror of POST /api/messages/test. */
+export interface TestMessagesResponse {
+  /** Every requested leg succeeded. */
+  ok: boolean;
+  /** Rows added to the session buffer this call (0 unless the app leg ran). */
+  buffered: number;
+  legs: TestLegResult[];
 }

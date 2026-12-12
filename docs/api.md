@@ -64,17 +64,20 @@ and needs none.
 | GET | `/api/series` | Downsampled time series for the charts |
 | GET | `/api/sessions` | Paginated charging-session list with tooltip data |
 | GET | `/api/weather` | Hourly weather history for the weather bar |
-| GET | `/api/messages` | Notification history (empty until the notifications table lands) |
+| GET | `/api/messages` | Cursor-paginated notification history + session test rows |
+| POST | `/api/messages/test` | Dispatch session-scoped test messages (`count`/`note`/`channels`) |
 | GET | `/` | The built web app (`web/dist`) or a placeholder page |
 
-Anything else under `/api` — unknown paths **and** non-GET verbs — is a
-JSON `404` (`{"error":"no such endpoint: <METHOD> <path>"}`): the API is
-GET-only by construction.
+Anything else under `/api` — unknown paths **and** unregistered verbs
+(the sole POST is `/api/messages/test`) — is a JSON `404`
+(`{"error":"no such endpoint: <METHOD> <path>"}`): the API has no
+control endpoints.
 
 ### Errors
 
 All error bodies are `{"error": "<message>"}` with status `400`
-(validation), `401` (auth), `404` (unknown route/verb), `500` (unexpected).
+(validation), `401` (auth), `404` (unknown route/verb), `500` (unexpected),
+`503` (`POST /api/messages/test` before the daemon wires its dispatcher).
 
 ---
 
@@ -255,30 +258,65 @@ are kWh per bucket.
 
 ## GET /api/messages
 
-Final response shape now; the list is **always empty** until the
-`notifications` table lands (out of scope for this read-only API):
+Cursor-paginated notification history, newest first:
 
 ```json
-{ "messages": [] }
+{ "messages": [], "hasMore": false, "testMessages": [] }
 ```
 
-A message object will be (provisional — bound to this shape now so the
-app can be built against it):
+- Query: `limit` (integer 1–500, default 100) plus **either**
+  `before=<id>` (page toward older rows) **or** `after=<id>` (page toward
+  newer rows) — both together is a `400`. Fetch pages until `hasMore` is
+  `false`; the next cursor is the page's min id (`before`) or max id
+  (`after`).
+- A message object:
 
 ```json
 {
   "id": 42,
   "tsMs": 1794356800000,
   "type": "charging-started",
-  "title": "Charging started",
-  "body": "session 42 — EV 54% → 60%, target 62%"
+  "title": "[evcc] charging started",
+  "body": "⚡️ charging started (SoC 54%)"
 }
 ```
 
 - `type` is a `NotificationEvent.type` value (`plug-in-detected`,
   `decision-made`, `charging-started`, `charging-stopped`,
-  `session-retargeted`, `failure`, `test`).
-- `title`/`body` are the human headline/detail — what ntfy/Slack show.
+  `session-retargeted`, `session-released`, `failure`, `test`).
+- `title`/`body` are the human headline/detail — exactly what ntfy/Slack
+  show (rendered by `notifiers/format.ts`).
+- `testMessages`: session-scoped mock rows from `POST /api/messages/test`
+  below, newest first (synthetic negative ids). Never persisted — a
+  daemon restart clears them. `messages`/`hasMore` are purely
+  store-backed.
+
+## POST /api/messages/test
+
+Dispatch test messages through the app's channels **without polluting
+managed history** — nothing is written to the store or `daemon.log`; the
+app-side rows live in memory for the daemon session only.
+
+```json
+{ "count": 5, "note": "pill-test", "channels": ["app", "ntfy"] }
+```
+
+- `count`: integer 1–20 (default 1) — one dispatched event per count.
+- `note`: optional string ≤ 500 chars, appended to the rendered body.
+- `channels`: non-empty subset of `["app", "ntfy", "slack", "push"]`
+  (default: all four). `app` = the Messages tab's session buffer;
+  `ntfy`/`slack` = the configured push clients (still curated by the
+  push gate); `push` = stored web-push subscriptions.
+
+```json
+{ "ok": true, "buffered": 5, "legs": [{ "channel": "app", "ok": true }] }
+```
+
+- `ok` is true iff **every requested leg** succeeded; `buffered` counts
+  rows added to the session buffer (the `app` leg); `legs` carries one
+  `{ channel, ok, error? }` per requested channel — delivery failures
+  report here, never in `daemon.log`.
+- Auth: the same bearer token as every other `/api` route.
 
 ## Static serving
 
