@@ -1,6 +1,427 @@
-<!-- Placeholder — a future change fills this tab: sent-notification list +
-     Web Push (requirements 2c). -->
-<section>
-  <h1>Messages</h1>
-  <p>The sent-notification list and Web Push arrive in a future update.</p>
+<!-- Messages: cursor-paginated notification history over virtua — infinite
+     scroll toward older rows, silent top-merges with a floating "N new"
+     pill, hand-rolled pull-to-refresh, and session test rows served beside
+     the durable pages. 401s flow through the shared session flag. -->
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { VList } from 'virtua/svelte';
+  import type { ApiMessage, MessagesResponse } from '../lib/api';
+  import { AuthError, fetchMessages } from '../lib/api';
+  import { createApiLoader, session } from '../lib/apiSession.svelte';
+  import LoaderSpinner from '../lib/LoaderSpinner.svelte';
+  import { countNew, mergeDurable, mergeRows, oldestId, newestId } from './messagesList';
+  import { MESSAGES_EMPTY, formatMessageTime } from './messagesText';
+
+  /** One cursor page per fetch (server default 100). */
+  const PAGE = 100;
+  /** Cap on the newer-than-cursor catch-up loop (a giant gap pages down). */
+  const CATCHUP_CAP = 10;
+  /** pullY (px) at which a release triggers a refresh. */
+  const PULL_THRESHOLD_PX = 48;
+  /** scrollTop within this of 0 counts as "at the top". */
+  const TOP_EPSILON_PX = 8;
+  /** Prefetch older rows when the bottom is within this many px. */
+  const NEAR_BOTTOM_PX = 400;
+  const POLL_MS = 30_000;
+
+  // Durable accumulator (closure, non-reactive) — rendered as a snapshot on
+  // loader.state.data so refreshes re-render through the shared loader.
+  let durable: ApiMessage[] = [];
+  let testRows: ApiMessage[] = [];
+  let hasMoreOld = false;
+  let atTop = true;
+  let loadingOlder = false;
+
+  let pillCount = $state(0);
+  let pullY = $state(0);
+  let pulling = $state(false);
+  let ptrBusy = $state(false);
+  // $state so the listener effect re-runs when bind:this lands the wrapper.
+  let wrapEl = $state<HTMLDivElement | null>(null);
+  let touchStartY = 0;
+  const expanded = $state<Record<number, boolean>>({});
+
+  function snapshot(): MessagesResponse {
+    return { messages: [...durable], hasMore: hasMoreOld, testMessages: [...testRows] };
+  }
+
+  /**
+   * Fetch newer-than-newest rows (or the first page), merged into the
+   * accumulator. Arrivals while away from the top count into the pill;
+   * arrivals at the top are visible immediately (and clear any pill).
+   */
+  async function pullNewer(): Promise<void> {
+    let incoming: ApiMessage[] = [];
+    let nextTest: ApiMessage[] = [];
+    if (durable.length === 0) {
+      const res = await fetchMessages();
+      incoming = res.messages ?? [];
+      nextTest = res.testMessages ?? [];
+      hasMoreOld = res.hasMore === true;
+    } else {
+      let cursor = newestId(durable) ?? 0;
+      for (let page = 0; page < CATCHUP_CAP; page += 1) {
+        const res = await fetchMessages(PAGE, null, cursor);
+        const rows = res.messages ?? [];
+        incoming = mergeDurable(incoming, rows);
+        nextTest = res.testMessages ?? [];
+        const next = newestId(incoming);
+        if (rows.length === 0 || next === null || next <= cursor) break;
+        cursor = next;
+        if (res.hasMore !== true) break;
+      }
+    }
+    const prevDurable = durable;
+    const prevTest = testRows;
+    durable = mergeDurable(durable, incoming);
+    testRows = nextTest;
+    const fresh = countNew(prevDurable, durable) + countNew(prevTest, testRows);
+    if (fresh > 0) {
+      pillCount = atTop ? 0 : pillCount + fresh;
+    }
+  }
+
+  /** Page toward older rows (the infinite-scroll direction). */
+  async function loadOlder(): Promise<void> {
+    if (loadingOlder || !hasMoreOld) return;
+    const cursor = oldestId(durable);
+    if (cursor === null) return;
+    loadingOlder = true;
+    try {
+      const res = await fetchMessages(PAGE, cursor, null);
+      durable = mergeDurable(durable, res.messages ?? []);
+      hasMoreOld = res.hasMore === true;
+      loader.state.data = snapshot();
+    } catch (cause) {
+      if (cause instanceof AuthError) {
+        session.needsToken = true;
+      } else {
+        loader.state.error = cause instanceof Error ? cause.message : String(cause);
+      }
+    } finally {
+      loadingOlder = false;
+    }
+  }
+
+  // Shared load session: initial fetch, 30 s poll, focus refresh, token-save
+  // refetch, AuthError → global token gate (apiSession owns all of it).
+  const loader = createApiLoader<MessagesResponse>(
+    async () => {
+      await pullNewer();
+      return snapshot();
+    },
+    { pollMs: POLL_MS }
+  );
+
+  const rows = $derived(
+    loader.state.data === null
+      ? []
+      : mergeRows(loader.state.data.messages, loader.state.data.testMessages)
+  );
+
+  function toggle(id: number): void {
+    expanded[id] = expanded[id] !== true;
+  }
+
+  async function refreshPull(): Promise<void> {
+    if (ptrBusy) return;
+    ptrBusy = true;
+    try {
+      await loader.refresh();
+    } finally {
+      ptrBusy = false;
+    }
+  }
+
+  function onPillTap(): void {
+    pillCount = 0;
+    const scroller = wrapEl?.querySelector('.viewport > div') as HTMLElement | null;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    scroller?.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+  }
+
+  $effect(() => {
+    const el = wrapEl;
+    if (el === null) return;
+    const onScroll = (event: Event): void => {
+      const target = event.target as HTMLElement | null;
+      if (target === null) return;
+      atTop = target.scrollTop <= TOP_EPSILON_PX;
+      if (atTop && pillCount > 0) pillCount = 0;
+      if (target.scrollHeight - (target.scrollTop + target.clientHeight) <= NEAR_BOTTOM_PX) {
+        void loadOlder();
+      }
+    };
+    const onStart = (event: TouchEvent): void => {
+      const touch = event.touches[0];
+      if (touch === undefined || !atTop || ptrBusy) return;
+      touchStartY = touch.clientY;
+      pulling = true;
+    };
+    const onMove = (event: TouchEvent): void => {
+      if (!pulling) return;
+      const touch = event.touches[0];
+      if (touch === undefined) return;
+      const dy = touch.clientY - touchStartY;
+      if (dy <= 0) {
+        pullY = 0;
+        return;
+      }
+      event.preventDefault();
+      pullY = Math.min(dy * 0.5, 80);
+    };
+    const onEnd = (): void => {
+      if (!pulling) return;
+      pulling = false;
+      const shouldRefresh = pullY >= PULL_THRESHOLD_PX;
+      pullY = 0;
+      if (shouldRefresh) void refreshPull();
+    };
+    el.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    el.addEventListener('touchstart', onStart, { passive: true });
+    el.addEventListener('touchmove', onMove, { passive: false });
+    el.addEventListener('touchend', onEnd);
+    return () => {
+      el.removeEventListener('scroll', onScroll, { capture: true });
+      el.removeEventListener('touchstart', onStart);
+      el.removeEventListener('touchmove', onMove);
+      el.removeEventListener('touchend', onEnd);
+    };
+  });
+
+  onMount(() => loader.start());
+</script>
+
+<section class="messages">
+  <h1 class="title">Messages</h1>
+
+  {#if !loader.state.loaded}
+    <div class="centered">
+      <LoaderSpinner label="Loading messages…" />
+    </div>
+  {:else if rows.length === 0 && loader.state.error !== null}
+    <div class="error-card">
+      <p class="warn" role="alert">Can't reach the read API: {loader.state.error}</p>
+      <button type="button" onclick={() => void loader.refresh()}>Retry</button>
+    </div>
+  {:else if rows.length === 0}
+    <p class="empty" role="status">{MESSAGES_EMPTY}</p>
+  {:else}
+    <div
+      class="list-wrap"
+      class:pulling
+      bind:this={wrapEl}
+      data-evcc-swipe-ignore
+      style:transform={`translateY(${pullY}px)`}
+    >
+      <div class="pull-indicator" class:visible={pullY > 0 || ptrBusy} aria-hidden="true">
+        <LoaderSpinner label="" />
+      </div>
+      <div class="viewport">
+        <VList data={rows} getKey={(row) => row.id}>
+          {#snippet children(row: ApiMessage)}
+            <button
+              type="button"
+              class="row"
+              class:expanded={expanded[row.id] === true}
+              aria-expanded={expanded[row.id] === true}
+              onclick={() => toggle(row.id)}
+            >
+              <time class="time" datetime={new Date(row.tsMs).toISOString()}>
+                {formatMessageTime(row.tsMs)}
+              </time>
+              <span class="text">
+                <span class="row-title">{row.title}</span>
+                <span class="row-body" class:clamped={expanded[row.id] !== true}>
+                  {row.body}
+                </span>
+              </span>
+            </button>
+          {/snippet}
+        </VList>
+      </div>
+      {#if pillCount > 0}
+        <button type="button" class="pill" onclick={onPillTap}>
+          {pillCount} new ↓
+        </button>
+      {/if}
+    </div>
+    {#if loader.state.error !== null}
+      <p class="warn" role="alert">
+        Refresh failed: {loader.state.error} — showing the last list.
+      </p>
+    {/if}
+  {/if}
 </section>
+
+<style>
+  /* Single-column stack; the height bounds the list so IT scrolls (the
+     page itself stays put — required for virtualization + pull-to-refresh).
+     168 px ≈ panel padding + title + bottom nav; tuned in device QA. */
+  .messages {
+    display: flex;
+    flex-direction: column;
+    gap: var(--evcc-space-2, 8px);
+    width: 100%;
+    max-width: 640px;
+    margin: 0 auto;
+    min-height: 0;
+    height: calc(100dvh - 168px);
+  }
+
+  .title {
+    margin: 0;
+    font-size: 1.4rem;
+    font-weight: 600;
+  }
+
+  .centered {
+    display: flex;
+    justify-content: center;
+    padding: var(--evcc-space-4, 24px) 0;
+  }
+
+  .empty {
+    margin: var(--evcc-space-4, 24px) 0;
+    opacity: 0.75;
+    font-size: 0.95rem;
+    text-align: center;
+  }
+
+  .warn {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--np-color-error, #b3261e);
+  }
+
+  .error-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--evcc-space-2, 8px);
+    align-items: flex-start;
+  }
+
+  button {
+    font: inherit;
+    padding: var(--evcc-space-1, 4px) var(--evcc-space-3, 16px);
+    cursor: pointer;
+  }
+
+  .list-wrap {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    transition: transform 0.18s ease-out;
+  }
+
+  .list-wrap.pulling {
+    transition: none; /* follow the finger with no lag */
+  }
+
+  .viewport {
+    height: 100%;
+  }
+
+  /* The VList container is view-created DOM (unscoped). */
+  .viewport > :global(div) {
+    height: 100%;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .pull-indicator {
+    position: absolute;
+    top: -44px;
+    left: 50%;
+    translate: -50% 0;
+    opacity: 0;
+    transition: opacity 0.15s ease-out;
+    pointer-events: none;
+  }
+
+  .pull-indicator.visible {
+    opacity: 1;
+  }
+
+  .pill {
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    translate: -50% 0;
+    z-index: 2;
+    border: none;
+    border-radius: 999px;
+    padding: 6px 16px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--np-color-on-primary, #fff);
+    background: var(--np-color-primary, #4c6ef5);
+    box-shadow: 0 2px 6px rgb(0 0 0 / 25%);
+  }
+
+  .row {
+    display: flex;
+    gap: var(--evcc-space-3, 16px);
+    align-items: baseline;
+    width: 100%;
+    margin: 0;
+    padding: var(--evcc-space-2, 8px) var(--evcc-space-3, 16px);
+    text-align: left;
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: none;
+    border-bottom: 1px solid
+      color-mix(in srgb, var(--np-color-on-surface, #1a1a1a) 12%, transparent);
+    cursor: pointer;
+  }
+
+  .row:focus-visible {
+    outline: 2px solid var(--np-color-primary, #4c6ef5);
+    outline-offset: -2px;
+  }
+
+  .time {
+    flex: 0 0 auto;
+    font-size: 0.85rem;
+    opacity: 0.7;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .text {
+    min-width: 0;
+  }
+
+  .row-title {
+    display: block;
+    font-weight: 600;
+    font-size: 1rem;
+  }
+
+  .row-body {
+    display: block;
+    margin-top: 2px;
+    font-size: 0.95rem;
+    opacity: 0.85;
+    overflow-wrap: anywhere;
+  }
+
+  /* 2-line clamp until tapped open (agreed: clamp + expand). */
+  .row-body.clamped {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .list-wrap {
+      transition: none;
+    }
+    .pull-indicator {
+      transition: none;
+    }
+  }
+</style>

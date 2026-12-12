@@ -9,6 +9,8 @@
  * code keeps one import site.
  */
 import type {
+  ApiMessage,
+  MessagesResponse,
   NowBattery,
   NowResponse,
   NowSession,
@@ -22,6 +24,8 @@ import type {
 } from '../../../src/api/types';
 
 export type {
+  ApiMessage,
+  MessagesResponse,
   NowBattery,
   NowResponse,
   NowSession,
@@ -116,4 +120,22 @@ export async function fetchWeather(fromMs: number, toMs: number): Promise<Weathe
     to: String(Math.round(toMs)),
   });
   return apiGet<WeatherResponse>(`/api/weather?${query}`);
+}
+
+/**
+ * GET /api/messages — one cursor page, newest first. `before` pages toward
+ * older rows, `after` toward newer (mutually exclusive); omit both for the
+ * newest page. `limit` defaults server-side (100, cap 500).
+ */
+export async function fetchMessages(
+  limit?: number,
+  before?: number | null,
+  after?: number | null
+): Promise<MessagesResponse> {
+  const query = new URLSearchParams();
+  if (limit !== undefined) query.set('limit', String(limit));
+  if (before !== null && before !== undefined) query.set('before', String(before));
+  if (after !== null && after !== undefined) query.set('after', String(after));
+  const qs = query.toString();
+  return apiGet<MessagesResponse>(qs === '' ? '/api/messages' : `/api/messages?${qs}`);
 }
