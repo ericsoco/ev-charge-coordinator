@@ -15,7 +15,8 @@
     "d3-selection": "^3.0.1",
     "d3-shape": "^3.2.1",
     "noph-ui": "^0.53.2",
-    "svelte": "^5.57.3"
+    "svelte": "^5.57.3",
+    "virtua": "^0.56.0"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.1",

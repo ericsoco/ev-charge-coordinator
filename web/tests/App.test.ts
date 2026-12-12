@@ -49,6 +49,9 @@ beforeEach(() => {
       return Promise.resolve(ok(seriesPayload(metric)));
     }
     if (url.startsWith('/api/sessions')) return Promise.resolve(ok(sessionsPayload()));
+    if (url.startsWith('/api/messages')) {
+      return Promise.resolve(ok({ messages: [], hasMore: false, testMessages: [] }));
+    }
     return Promise.resolve(ok(payload()));
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -87,7 +90,7 @@ describe('app shell', () => {
       await screen.findByRole('img', { name: /state of charge over time/i })
     ).toBeDefined();
     await clickTab(/Messages/);
-    expect(screen.getByRole('main').textContent).toContain('future update');
+    expect(screen.getByRole('main').textContent).toContain('No notifications yet');
     await clickTab(/Now/);
     expect(await screen.findByText('Home battery')).toBeDefined();
   });
