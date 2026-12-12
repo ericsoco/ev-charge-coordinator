@@ -17,6 +17,8 @@ declare module 'express' {
       readonly path: string;
       /** Mount path (`/api` inside a mounted handler). */
       readonly baseUrl: string;
+      /** Parsed body (express.json()); undefined until a body middleware runs. */
+      readonly body?: unknown;
     }
 
     interface Response extends ServerResponse {
@@ -37,6 +39,7 @@ declare module 'express' {
       use(...handlers: RequestHandler[]): Application;
       use(path: string, ...handlers: RequestHandler[]): Application;
       get(path: string, ...handlers: RequestHandler[]): Application;
+      post(path: string, ...handlers: RequestHandler[]): Application;
       /** Express's mutable app bag (the actuator seam parks here). */
       locals: Record<string, unknown>;
       listen(port: number, host: string, callback?: () => void): Server;
@@ -44,6 +47,9 @@ declare module 'express' {
 
     /** serve-static: files under root, index.html at `/`. */
     function static(root: string): RequestHandler;
+
+    /** Body parser: JSON request bodies (`{}` when none). */
+    function json(options?: Record<string, unknown>): RequestHandler;
   }
 
   export = express;

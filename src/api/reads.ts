@@ -12,16 +12,20 @@ import { HOME_SITE, type EventKind, type SessionStopReason, type SiteId } from '
 import * as evStore from '../store/EvStore.js';
 import * as homeBattery from '../store/HomeBatteryStore.js';
 import * as historyStore from '../store/WeatherHistoryStore.js';
+import * as notificationStore from '../store/NotificationStore.js';
 import * as sessionStore from '../store/SessionStore.js';
 import { formatLocalTimestamp } from '../utils/time.js';
 import { ApiError } from './ApiError.js';
 import { deriveChargingSpans, intervalEnergyKwh } from './charging.js';
 import { intParam, intParamOr } from './params.js';
+import { TEST_CHANNELS, type TestChannel } from './types.js';
 import type {
+  ApiMessage,
   MessagesResponse,
   NowResponse,
   SessionSummary,
   SessionsResponse,
+  TestMessagesRequest,
   WeatherResponse,
 } from './types.js';
 
@@ -281,8 +285,97 @@ export function readWeather(
   };
 }
 
-/** Always empty until the notifications table lands. */
-export function readMessages(): MessagesResponse {
-  return { messages: [] };
+/** Cursor page size defaults for GET /api/messages. */
+export const MESSAGES_DEFAULT_LIMIT = 100;
+export const MESSAGES_MAX_LIMIT = 500;
+
+/**
+ * One cursor page of notification history, newest first, plus the session
+ * mock rows. `before` pages toward older rows, `after` toward newer (the
+ * two are mutually exclusive); junk → 400 with a fix-it message.
+ */
+export function readMessages(
+  db: DatabaseSync,
+  query: Record<string, unknown> = {},
+  testMessages: ApiMessage[] = [],
+  siteId: SiteId = HOME_SITE
+): MessagesResponse {
+  const limit = intParamOr(query, 'limit', MESSAGES_DEFAULT_LIMIT);
+  if (limit < 1 || limit > MESSAGES_MAX_LIMIT) {
+    throw new ApiError(400, `limit must be between 1 and ${MESSAGES_MAX_LIMIT}`);
+  }
+  const before = intParam(query, 'before');
+  const after = intParam(query, 'after');
+  if (before !== undefined && after !== undefined) {
+    throw new ApiError(400, 'before and after are mutually exclusive');
+  }
+  if (before !== undefined && before < 1) throw new ApiError(400, 'before must be >= 1');
+  if (after !== undefined && after < 0) throw new ApiError(400, 'after must be >= 0');
+  const page = notificationStore.recentNotifications(
+    db,
+    { limit, before: before ?? null, after: after ?? null },
+    siteId
+  );
+  return {
+    messages: page.rows.map(({ id, tsMs, type, title, body }) => ({
+      id,
+      tsMs,
+      type,
+      title,
+      body,
+    })),
+    hasMore: page.hasMore,
+    testMessages,
+  };
+}
+
+/**
+ * Validate the POST /api/messages/test body — junk → 400 with a fix-it
+ * message; absent fields take the documented defaults (count 1, no note,
+ * every channel).
+ */
+export function parseTestRequest(body: unknown): TestMessagesRequest {
+  const record: Record<string, unknown> =
+    typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
+  let count = 1;
+  if (record.count !== undefined) {
+    if (
+      typeof record.count !== 'number' ||
+      !Number.isInteger(record.count) ||
+      record.count < 1 ||
+      record.count > 20
+    ) {
+      throw new ApiError(400, 'count must be an integer between 1 and 20');
+    }
+    count = record.count;
+  }
+  let note: string | null = null;
+  if (record.note !== undefined && record.note !== null) {
+    if (typeof record.note !== 'string' || record.note.length > 500) {
+      throw new ApiError(400, 'note must be a string of at most 500 characters');
+    }
+    if (record.note.length > 0) note = record.note;
+  }
+  let channels: TestChannel[] = [...TEST_CHANNELS];
+  if (record.channels !== undefined) {
+    if (!Array.isArray(record.channels) || record.channels.length === 0) {
+      throw new ApiError(
+        400,
+        `channels must be a non-empty subset of [${TEST_CHANNELS.join(', ')}]`
+      );
+    }
+    const seen = new Set<TestChannel>();
+    for (const channel of record.channels) {
+      if (typeof channel !== 'string' || !TEST_CHANNELS.includes(channel as TestChannel)) {
+        throw new ApiError(
+          400,
+          `unknown channel ${JSON.stringify(channel)} (valid: ${TEST_CHANNELS.join(', ')})`
+        );
+      }
+      seen.add(channel as TestChannel);
+    }
+    channels = [...seen];
+  }
+  return { count, note, channels };
 }
 

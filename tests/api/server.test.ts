@@ -10,6 +10,7 @@ import * as os from 'os';
 import * as path from 'path';
 import type { DatabaseSync } from 'node:sqlite';
 import { openStore } from '../../src/store/database.js';
+import * as notificationStore from '../../src/store/NotificationStore.js';
 import * as homeBattery from '../../src/store/HomeBatteryStore.js';
 import * as evStore from '../../src/store/EvStore.js';
 import * as sessionStore from '../../src/store/SessionStore.js';
@@ -21,8 +22,10 @@ import {
   resolveApiPort,
   resolveApiToken,
   startApiServer,
+  type ApiAppOptions,
   type ApiServerHandle,
 } from '../../src/api/server.js';
+import type { TestMessagesRequest } from '../../src/api/types.js';
 
 const VIN = 'VIN-TEST';
 const GW = 'GW-TEST';
@@ -391,9 +394,75 @@ describe('GET /api/weather', () => {
 });
 
 describe('GET /api/messages and /api 404s', () => {
-  it('returns the final envelope with an empty list (notifications land later)', async () => {
+  it('returns the cursor envelope (empty until events are dispatched)', async () => {
     const body = await json(await get('/api/messages'));
-    expect(body).toEqual({ messages: [] });
+    expect(body).toEqual({ messages: [], hasMore: false, testMessages: [] });
+  });
+
+  it('pages durable history with cursors; junk → 400', async () => {
+    const ids = [1, 2, 3].map((n) =>
+      notificationStore.insertNotification(db, {
+        tsMs: NOW + n,
+        type: 'test',
+        title: `t${n}`,
+        body: `b${n}`,
+      })
+    );
+    try {
+      const first = await json(await get('/api/messages?limit=2'));
+      expect(first.messages.map((m: { id: number }) => m.id)).toEqual([ids[2], ids[1]]);
+      expect(first.hasMore).toBe(true);
+      expect(first.testMessages).toEqual([]);
+
+      // Next page: continue below the received page's smallest id.
+      const firstMin = Math.min(...first.messages.map((m: { id: number }) => m.id));
+      const older = await json(await get(`/api/messages?limit=2&before=${firstMin}`));
+      expect(older.messages.map((m: { id: number }) => m.id)).toEqual([ids[0]]);
+      expect(older.hasMore).toBe(false);
+
+      const newer = await json(await get(`/api/messages?after=${ids[0]}`));
+      expect(newer.messages.map((m: { id: number }) => m.id)).toEqual([ids[2], ids[1]]);
+      expect(newer.hasMore).toBe(false);
+
+      for (const query of [
+        '?limit=0',
+        '?limit=501',
+        '?before=1&after=1',
+        '?before=abc',
+        '?before=0',
+      ]) {
+        const res = await get(`/api/messages${query}`);
+        expect(res.status, query).toBe(400);
+        expect((await json(res)).error).toEqual(expect.any(String));
+      }
+    } finally {
+      for (const id of ids) {
+        db.prepare('DELETE FROM notifications WHERE id = ?').run(id);
+      }
+    }
+  });
+
+  it('serves the session mock rows beside the durable pages', async () => {
+    const mockServer = await startApiServer({
+      db,
+      token: TOKEN,
+      port: 0,
+      webDistDir: path.join(dir, 'no-web-dist'),
+      nowMs: () => NOW,
+      sessionTestMessages: [
+        { id: -1, tsMs: NOW, type: 'test', title: '[evcc] test', body: '🧪 mock' },
+      ],
+    });
+    try {
+      const res = await fetch(`http://127.0.0.1:${mockServer.port}/api/messages`, {
+        headers: { Authorization: `Bearer ${TOKEN}` },
+      });
+      expect((await json(res)).testMessages).toEqual([
+        { id: -1, tsMs: NOW, type: 'test', title: '[evcc] test', body: '🧪 mock' },
+      ]);
+    } finally {
+      await mockServer.close();
+    }
   });
 
   it('404s unknown paths and non-GET verbs as JSON — no control endpoints exist', async () => {
@@ -404,6 +473,121 @@ describe('GET /api/messages and /api 404s', () => {
     const post = await get('/api/now', { method: 'POST' });
     expect(post.status).toBe(404);
     expect((await json(post)).error).toContain('POST /api/now');
+  });
+});
+
+describe('POST /api/messages/test', () => {
+  async function startTestServer(
+    dispatchTest?: NonNullable<ApiAppOptions['dispatchTest']>
+  ): Promise<{ base: string; server: ApiServerHandle }> {
+    const server = await startApiServer({
+      db,
+      token: TOKEN,
+      port: 0,
+      webDistDir: path.join(dir, 'no-web-dist'),
+      nowMs: () => NOW,
+      ...(dispatchTest === undefined ? {} : { dispatchTest }),
+    });
+    return { base: `http://127.0.0.1:${server.port}`, server };
+  }
+
+  function post(
+    base: string,
+    body: unknown,
+    opts: { token?: string | null; raw?: string } = {}
+  ): Promise<Response> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (opts.token !== null) headers.Authorization = `Bearer ${opts.token ?? TOKEN}`;
+    return fetch(`${base}/api/messages/test`, {
+      method: 'POST',
+      headers,
+      body: opts.raw ?? JSON.stringify(body),
+    });
+  }
+
+  it('guards the route with bearer auth like every other /api route', async () => {
+    const { base, server } = await startTestServer(async () => ({
+      ok: true,
+      buffered: 0,
+      legs: [],
+    }));
+    try {
+      expect((await post(base, {}, { token: null })).status).toBe(401);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('resolves defaults, forwards to the dispatcher, and echoes the legs', async () => {
+    const calls: TestMessagesRequest[] = [];
+    const { base, server } = await startTestServer(async (request) => {
+      calls.push(request);
+      return { ok: true, buffered: request.count, legs: [{ channel: 'app', ok: true }] };
+    });
+    try {
+      const bare = await post(base, {});
+      expect(bare.status).toBe(200);
+      expect(await json(bare)).toEqual({
+        ok: true,
+        buffered: 1,
+        legs: [{ channel: 'app', ok: true }],
+      });
+      expect(calls[0]).toEqual({
+        count: 1,
+        note: null,
+        channels: ['app', 'ntfy', 'slack', 'push'],
+      });
+
+      const targeted = await post(base, { count: 5, note: 'pill-test', channels: ['app'] });
+      expect(await json(targeted)).toEqual({
+        ok: true,
+        buffered: 5,
+        legs: [{ channel: 'app', ok: true }],
+      });
+      expect(calls[1]).toEqual({ count: 5, note: 'pill-test', channels: ['app'] });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('400s junk bodies with fix-it messages', async () => {
+    const { base, server } = await startTestServer(async () => ({
+      ok: true,
+      buffered: 0,
+      legs: [],
+    }));
+    try {
+      const cases = [
+        ['count 0', { count: 0 }],
+        ['count 21', { count: 21 }],
+        ['fractional count', { count: 2.5 }],
+        ['bogus channel', { channels: ['bogus'] }],
+        ['empty channels', { channels: [] }],
+        ['long note', { note: 'x'.repeat(501) }],
+        ['string count', { count: 'five' }],
+      ] as const;
+      for (const [label, body] of cases) {
+        const res = await post(base, body);
+        expect(res.status, label).toBe(400);
+        expect((await json(res)).error).toEqual(expect.any(String));
+      }
+      const malformed = await post(base, undefined, { raw: '{"count":' });
+      expect(malformed.status).toBe(400);
+      expect((await json(malformed)).error).toContain('valid JSON');
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('503s when the daemon has not wired a dispatcher', async () => {
+    const { base, server } = await startTestServer();
+    try {
+      const res = await post(base, {});
+      expect(res.status).toBe(503);
+      expect((await json(res)).error).toContain('dispatcher');
+    } finally {
+      await server.close();
+    }
   });
 });
 
