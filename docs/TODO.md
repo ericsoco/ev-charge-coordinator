@@ -157,14 +157,12 @@ AFTER ZOOX -- CONTINUE TASK:
         their irradiance rects. In that case, only display the irradiance rects.
     2. [Both charts] Min spacing between y-axis ticks needs to be greater.
         On a small viewport (e.g. iphone SE in landscape), the y-axis ticks are too cramped.
-
+[X] Add a mobile native-style bounce to pans at the edge of the overall domain
 
 ## Then page container
 [ ] Need to design Then page container, to make information hierarchy clearer
 
-
 ## Charts
-[ ] Add a mobile native-style bounce to pans at the edge of the overall domain
 [ ] Simplify the legend to show only a single lineitem for grid export/import, and a single lineitem
     for battery dis/charge. Give a bit more thought after playing with the current impl.
 [ ] y-axis domain should not change on pan/zoom, it should remain constant.
