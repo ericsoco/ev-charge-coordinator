@@ -71,4 +71,34 @@ describe('createNotifierFanout', () => {
     await expect(createNotifierFanout([], log).notify(event)).resolves.toBeUndefined();
     expect(log).not.toHaveBeenCalled();
   });
+
+  it('the record hook runs first, before any client', async () => {
+    const order: string[] = [];
+    const client = named('c', async () => {
+      order.push('client');
+    });
+    const record = vi.fn(() => {
+      order.push('record');
+    });
+
+    await createNotifierFanout([client], vi.fn(), record).notify(event);
+
+    expect(order).toEqual(['record', 'client']);
+    expect(record).toHaveBeenCalledWith(event);
+  });
+
+  it('a record failure is logged and never blocks delivery', async () => {
+    const client = named('c', async () => {});
+    const log = vi.fn();
+    const record = vi.fn(() => {
+      throw new Error('disk full');
+    });
+
+    await expect(
+      createNotifierFanout([client], log, record).notify(event)
+    ).resolves.toBeUndefined();
+
+    expect(client.calls).toEqual([event]);
+    expect(log).toHaveBeenCalledWith('[notify] record failed: disk full');
+  });
 });

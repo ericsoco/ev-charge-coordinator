@@ -27,6 +27,7 @@ import { createHandoverStage } from './handover.js';
 import { formatLocalTimestamp } from '../utils/time.js';
 import { buildNotifiers, notifierRequiresSecret, type NotifierSecrets } from '../notifiers/build.js';
 import { createNotifierFanout } from '../notifiers/fanout.js';
+import { createNotificationRecorder } from '../notifiers/record.js';
 import { createFailureThrottle } from '../notifiers/throttle.js';
 import type { Notifier } from '../notifiers/types.js';
 import { createWeatherSampler, type FetchForecast } from './WeatherSampler.js';
@@ -112,6 +113,7 @@ const RETENTION_TASK_MS = 86_400_000;
  */
 async function resolveNotifier(
   options: RunDaemonOptions,
+  db: DatabaseSync,
   log: (message: string) => void
 ): Promise<Notifier> {
   if (options.notifier) return options.notifier;
@@ -127,9 +129,14 @@ async function resolveNotifier(
       );
     }
   }
+  // The recorder is an always-on app channel: the Messages history is
+  // written even when notifiers is [] (the config gates delivery clients,
+  // not the history). Attached daemon-side only — CLI test sends never
+  // reach the store (session-scoped test messages ride the API instead).
   return createNotifierFanout(
     buildNotifiers({ entries: options.config.notifiers, secrets, log }),
-    log
+    log,
+    createNotificationRecorder(db)
   );
 }
 
@@ -159,7 +166,7 @@ async function prepare(options: RunDaemonOptions): Promise<Prepared> {
 
   const eventVehicleId = options.vehicleId ?? 'daemon';
   const tasks: ScheduledTask[] = [];
-  const notifier = await resolveNotifier(options, log);
+  const notifier = await resolveNotifier(options, db, log);
 
   // Record the proxy WE spawned so one-shot commands (status attach,
   // charge-from-battery, exit) can find and authenticate against it. Attached
