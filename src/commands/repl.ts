@@ -111,6 +111,9 @@ export const NOTIFY_SUBCOMMANDS: readonly string[] = ['set', 'clear', 'test', 'h
 /** Value flags of `notify set`, mirroring commands/notify.ts. */
 export const NOTIFY_SET_VALUE_FLAGS: readonly string[] = ['topic', 'webhook-url'];
 
+/** Value flags of `notify test`, mirroring commands/notify.ts. */
+export const NOTIFY_TEST_VALUE_FLAGS: readonly string[] = ['count', 'note', 'only'];
+
 export interface ParsedNotify {
   /** The subcommand (set | clear | test | help); null when none was given. */
   subcommand: string | null;
@@ -164,7 +167,9 @@ export function parseNotifyArgs(tokens: string[]): ParsedNotify {
     };
   }
 
-  const valueFlags = new Set(first === 'set' ? NOTIFY_SET_VALUE_FLAGS : []);
+  const valueFlags = new Set(
+    first === 'set' ? NOTIFY_SET_VALUE_FLAGS : first === 'test' ? NOTIFY_TEST_VALUE_FLAGS : []
+  );
   const options: Record<string, string | boolean> = {};
   let kind: string | null = null;
 
@@ -287,8 +292,9 @@ function completeCommandNames(current: string): [string[], string] {
 
 /**
  * Completion inside `notify`: subcommand names, then the kind values and
- * flags of `notify set`. `clear`/`test` take no arguments, and `help` takes
- * a subcommand name — all matching what parseNotifyArgs would accept.
+ * flags of `notify set`, and the value flags of `notify test`. `clear`
+ * takes no arguments and `help` takes a subcommand name — all matching
+ * what parseNotifyArgs would accept.
  */
 function completeNotify(args: string[], current: string): [string[], string] {
   if (args.length === 0) {
@@ -307,11 +313,17 @@ function completeNotify(args: string[], current: string): [string[], string] {
 
   // A value slot: the previous token expects its value, not another flag.
   const previous = rest[rest.length - 1];
-  if (previous !== undefined && NOTIFY_SET_VALUE_FLAGS.includes(previous.slice(2))) {
+  const allValueFlags = [...NOTIFY_SET_VALUE_FLAGS, ...NOTIFY_TEST_VALUE_FLAGS];
+  if (previous !== undefined && allValueFlags.includes(previous.slice(2))) {
     return [[], current];
   }
 
-  // `set` takes the kind as its first positional; clear/test take nothing.
+  if (sub === 'test') {
+    const flags = [...NOTIFY_TEST_VALUE_FLAGS.map((flag) => `--${flag}`), '--help', '-h'];
+    return [flags.filter((flag) => flag.startsWith(current)), current];
+  }
+
+  // `set` takes the kind as its first positional; clear takes nothing.
   // Walk the tokens, skipping flag values, to see whether the kind was given.
   let kindGiven = false;
   for (let i = 0; i < rest.length; i += 1) {

@@ -172,10 +172,13 @@ describe('formatNotificationEvent', () => {
     ).toBe('⚠️ battery-sample failed: Franklin 502');
   });
 
-  it('formats the CLI test event', () => {
+  it('formats the CLI test event, with an optional note tag', () => {
     expect(formatNotificationEvent({ type: 'test', tsMs: 1_000 })).toBe(
       '🧪 evcc test notification — notifiers are wired'
     );
+    expect(
+      formatNotificationEvent({ type: 'test', tsMs: 1_000, note: 'pill-test' })
+    ).toBe('🧪 evcc test notification — notifiers are wired · pill-test');
   });
 
   it('formats the session-released event', () => {

@@ -7,12 +7,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   createNotifyCommand,
+  parseTestChannels,
+  resolveTestOptions,
   runNotifyClear,
   runNotifySet,
   runNotifyTest,
   type NotifyDeps,
 } from '../../src/commands/notify.js';
 import type { NotifierConfigEntry } from '../../src/notifiers/types.js';
+import type { TestMessagesRequest } from '../../src/api/types.js';
 
 interface FakeState {
   topic?: string;
@@ -143,7 +146,138 @@ describe('runNotifyTest', () => {
   });
 });
 
+describe('runNotifyTest — daemon-first dispatch', () => {
+  it('posts through the daemon, prints the leg breakdown, and succeeds', async () => {
+    const requests: TestMessagesRequest[] = [];
+    const { deps, state } = fakeDeps({
+      postTestMessage: async (request) => {
+        requests.push(request);
+        return {
+          ok: true,
+          buffered: 2,
+          legs: [
+            { channel: 'app', ok: true },
+            { channel: 'ntfy', ok: true },
+          ],
+        };
+      },
+    });
+    const ok = await runNotifyTest(deps, { count: 2, note: 'pill-test', channels: null });
+    expect(ok).toBe(true);
+    expect(requests).toEqual([
+      { count: 2, note: 'pill-test', channels: ['app', 'ntfy', 'slack', 'push'] },
+    ]);
+    expect(state.logLines).toContain('✓ app');
+    expect(state.logLines).toContain('✓ ntfy');
+    expect(state.logLines).toContain('✓ buffered 2 message(s) in the app session');
+    expect(state.logLines).toContain(
+      '✓ test notification sent ×2 to: app, ntfy (note: pill-test)'
+    );
+  });
+
+  it('an explicitly requested channel with no leg fails loudly', async () => {
+    const { deps, state } = fakeDeps({
+      postTestMessage: async () => ({ ok: true, buffered: 0, legs: [] }),
+    });
+    const ok = await runNotifyTest(deps, { count: 1, note: null, channels: ['ntfy'] });
+    expect(ok).toBe(false);
+    expect(state.logLines.join('\n')).toContain('✗ ntfy: not delivered');
+  });
+
+  it('failed legs fail the run and print the error', async () => {
+    const { deps, state } = fakeDeps({
+      postTestMessage: async () => ({
+        ok: false,
+        buffered: 1,
+        legs: [{ channel: 'ntfy', ok: false, error: 'boom' }],
+      }),
+    });
+    expect(await runNotifyTest(deps)).toBe(false);
+    expect(state.logLines).toContain('✗ ntfy: boom');
+  });
+
+  it('daemon-only selection never falls back when the daemon is down', async () => {
+    const { deps, state } = fakeDeps({
+      // The fallback path would log the invalid-config line — it must not run.
+      getNotifierEntries: () => null,
+      postTestMessage: async () => {
+        throw new Error('connect ECONNREFUSED');
+      },
+    });
+    const ok = await runNotifyTest(deps, { count: 1, note: null, channels: ['app'] });
+    expect(ok).toBe(false);
+    const text = state.logLines.join('\n');
+    expect(text).toContain('needs the running daemon');
+    expect(text).not.toContain('daemon-config.json is invalid');
+  });
+
+  it('falls back to direct dispatch when the daemon is unreachable', async () => {
+    const { deps, state } = fakeDeps({
+      postTestMessage: async () => {
+        throw new Error('connect ECONNREFUSED');
+      },
+    });
+    expect(await runNotifyTest(deps)).toBe(true);
+    const text = state.logLines.join('\n');
+    expect(text).toContain('falling back to direct dispatch');
+    expect(text).toContain('[notify] 🧪 evcc test notification — notifiers are wired');
+    expect(text).toContain('✓ test notification sent to: log');
+  });
+
+  it('an explicit unconfigured channel in fallback is an error, not a no-op', async () => {
+    const { deps, state } = fakeDeps({
+      getNotifierEntries: () => [{ type: 'log' }],
+      postTestMessage: async () => {
+        throw new Error('down');
+      },
+    });
+    const ok = await runNotifyTest(deps, { count: 1, note: null, channels: ['ntfy'] });
+    expect(ok).toBe(false);
+    expect(state.logLines.join('\n')).toContain('ntfy is not configured');
+  });
+});
+
+describe('resolveTestOptions / parseTestChannels', () => {
+  it('defaults to one message, no note, all channels', () => {
+    expect(resolveTestOptions({})).toEqual({ count: 1, note: null, channels: null });
+  });
+
+  it('parses and dedupes --only lists', () => {
+    expect(parseTestChannels('app, ntfy,app')).toEqual(['app', 'ntfy']);
+    expect(() => parseTestChannels('pigeon')).toThrow(/unknown channel 'pigeon'/);
+    expect(() => parseTestChannels(' , ')).toThrow(/at least one channel/);
+  });
+
+  it('rejects junk count/note/only values', () => {
+    expect(() => resolveTestOptions({ count: '21' })).toThrow(/1 and 20/);
+    expect(() => resolveTestOptions({ count: '2.5' })).toThrow(/1 and 20/);
+    expect(() => resolveTestOptions({ count: 'five' })).toThrow(/1 and 20/);
+    expect(() => resolveTestOptions({ note: 'x'.repeat(501) })).toThrow(/500/);
+    expect(() => resolveTestOptions({ only: 'bogus' })).toThrow(/unknown channel/);
+    expect(resolveTestOptions({ count: '5', note: 'hi', only: 'app' })).toEqual({
+      count: 5,
+      note: 'hi',
+      channels: ['app'],
+    });
+  });
+});
+
 describe('createNotifyCommand dispatch', () => {
+  it('routes `test --count … --note … --only …` through resolveTestOptions', async () => {
+    const requests: TestMessagesRequest[] = [];
+    const { deps } = fakeDeps({
+      postTestMessage: async (request) => {
+        requests.push(request);
+        return { ok: true, buffered: request.count, legs: [{ channel: 'app', ok: true }] };
+      },
+    });
+    await createNotifyCommand(deps).parseAsync(
+      ['test', '--count', '3', '--note', 'hi', '--only', 'app'],
+      { from: 'user' }
+    );
+    expect(requests).toEqual([{ count: 3, note: 'hi', channels: ['app'] }]);
+    expect(process.exitCode).toBeUndefined();
+  });
   it('routes `set ntfy --topic …` through the store', async () => {
     const { deps, state } = fakeDeps({ getNotifierEntries: () => [{ type: 'ntfy' }] });
     await createNotifyCommand(deps).parseAsync(['set', 'ntfy', '--topic', 'via-flag'], {

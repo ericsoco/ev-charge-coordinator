@@ -41,6 +41,8 @@ import { createAuthenticateCommand } from './commands/authenticate.js';
 import { createConfigCommand } from './commands/config.js';
 import { createPairTeslaKeyCommand } from './commands/pairTeslaKey.js';
 import { createNotifyCommand, type NotifyDeps } from './commands/notify.js';
+import { resolveApiPort } from './api/server.js';
+import type { TestMessagesRequest, TestMessagesResponse } from './api/types.js';
 
 const program = new Command();
 // Options bind to the command they follow (Commander positional mode) —
@@ -97,6 +99,33 @@ function buildNotifyDeps(): NotifyDeps {
     promptSecret,
     log: (message) => console.log(message),
     nowMs: () => Date.now(),
+    // Daemon-first test dispatch: rows land in the tab's session buffer
+    // (never the store/daemon.log); a down daemon falls back to the direct
+    // fanout inside runNotifyTest.
+    postTestMessage: async (
+      request: TestMessagesRequest
+    ): Promise<TestMessagesResponse> => {
+      const token = await credentialStore.ensureApiToken();
+      const response = await fetch(
+        `http://127.0.0.1:${resolveApiPort()}/api/messages/test`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            count: request.count,
+            ...(request.note === null ? {} : { note: request.note }),
+            channels: request.channels,
+          }),
+        }
+      );
+      if (!response.ok) {
+        throw new Error(`daemon responded ${response.status}: ${await response.text()}`);
+      }
+      return (await response.json()) as TestMessagesResponse;
+    },
   };
 }
 
