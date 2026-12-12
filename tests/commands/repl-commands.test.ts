@@ -11,6 +11,7 @@ import {
   BOOLEAN_FLAGS,
   NOTIFY_SET_VALUE_FLAGS,
   NOTIFY_SUBCOMMANDS,
+  NOTIFY_TEST_VALUE_FLAGS,
   parseNotifyArgs,
   REPL_COMMANDS,
   VALUE_FLAGS,
@@ -362,6 +363,15 @@ describe('notify: one-shot and REPL dispatch parity', () => {
     expect([...NOTIFY_SET_VALUE_FLAGS].sort()).toEqual([...new Set(commanderFlags)].sort());
   });
 
+  it('keeps NOTIFY_TEST_VALUE_FLAGS in sync with the notify test definition', () => {
+    const start = NOTIFY_SOURCE.indexOf(".command('test')");
+    const end = NOTIFY_SOURCE.indexOf('.action(', start);
+    const block = NOTIFY_SOURCE.slice(start, end === -1 ? undefined : end);
+    const commanderFlags = [...block.matchAll(/\.option\('--([a-z0-9-]+)/g)].map((m) => m[1]);
+    expect(commanderFlags.length).toBeGreaterThan(0);
+    expect([...NOTIFY_TEST_VALUE_FLAGS].sort()).toEqual([...new Set(commanderFlags)].sort());
+  });
+
   it('rejects stray positionals on the one-shot notify command too', () => {
     // addCommand does not copy inherited settings, so the program-level
     // allowExcessArguments(false) never reaches notify; it is set explicitly.
@@ -551,10 +561,18 @@ describe('completeCommand - notify subcommand slots', () => {
     ]);
   });
 
+  it('offers the test flags after `notify test `', () => {
+    expect(completeCommand('notify test ')).toEqual([
+      ['--count', '--note', '--only', '--help', '-h'],
+      '',
+    ]);
+    expect(completeCommand('notify test --c')).toEqual([['--count'], '--c']);
+  });
+
   it('offers nothing inside a value slot; subcommands for help topics', () => {
     expect(completeCommand('notify set --topic ')).toEqual([[], '']);
+    expect(completeCommand('notify test --count ')).toEqual([[], '']);
     expect(completeCommand('notify clear ')).toEqual([[], '']);
-    expect(completeCommand('notify test ')).toEqual([[], '']);
     expect(completeCommand('notify help ')).toEqual([['set', 'clear', 'test', 'help'], '']);
   });
 });
@@ -653,6 +671,15 @@ describe('parseNotifyArgs - REPL mirrors the one-shot notify command', () => {
   it('parses clear and test, and rejects stray positionals like the one-shot', () => {
     expect(parseNotifyArgs(['clear']).subcommand).toBe('clear');
     expect(parseNotifyArgs(['test']).subcommand).toBe('test');
+    expect(
+      parseNotifyArgs(['test', '--count', '3', '--note', 'hi', '--only', 'app']).options
+    ).toEqual({ count: '3', note: 'hi', only: 'app' });
+    expect(parseNotifyArgs(['test', '--count']).error).toBe(
+      "error: option '--count <value>' argument missing"
+    );
+    expect(parseNotifyArgs(['test', '--bogus']).error).toBe(
+      "error: unknown option '--bogus'"
+    );
     expect(parseNotifyArgs(['clear', 'extra']).error).toBe(
       "error: too many arguments for 'clear'. Expected 0 arguments but got 1."
     );

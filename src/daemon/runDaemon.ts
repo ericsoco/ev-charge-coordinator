@@ -24,6 +24,7 @@ import { createDecisionConsumer } from './decisionConsumer.js';
 import { createSessionMonitor } from './sessionMonitor.js';
 import { createReTargeter, type ReTargeter } from './reTarget.js';
 import { createHandoverStage } from './handover.js';
+import { createTestMessagesDispatcher } from './testMessages.js';
 import { formatLocalTimestamp } from '../utils/time.js';
 import { buildNotifiers, notifierRequiresSecret, type NotifierSecrets } from '../notifiers/build.js';
 import { createNotifierFanout } from '../notifiers/fanout.js';
@@ -476,6 +477,15 @@ export async function startDaemon(options: RunDaemonOptions): Promise<DaemonHand
             stopCharging: () => tesla.stopCharging(),
           }
         : undefined;
+      // Session test messages: in-memory dispatcher + buffer served by the
+      // API — cleared by a daemon restart, never the store or daemon.log.
+      const testMessages = createTestMessagesDispatcher({
+        entries: options.config.notifiers,
+        ...(options.config.notifiers.some(notifierRequiresSecret)
+          ? { getSecrets: () => credentialStore.getNotifierSecrets() }
+          : {}),
+        nowMs,
+      });
       prepared.api = await startApiServer({
         db: prepared.db,
         vehicleId: options.vehicleId,
@@ -484,6 +494,8 @@ export async function startDaemon(options: RunDaemonOptions): Promise<DaemonHand
         webDistDir: options.api.webDistDir,
         actuator,
         nowMs,
+        sessionTestMessages: testMessages.buffer,
+        dispatchTest: testMessages.dispatch,
       });
       log(`[api] read API on http://127.0.0.1:${prepared.api.port} — bearer token: ${token}`);
     } catch (error) {

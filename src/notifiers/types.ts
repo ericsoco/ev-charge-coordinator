@@ -83,6 +83,8 @@ export interface FailureEvent {
 export interface TestEvent {
   type: 'test';
   tsMs: number;
+  /** Optional tag appended to the rendered body (the CLI's `--note`). */
+  note?: string;
 }
 
 export type NotificationEvent =

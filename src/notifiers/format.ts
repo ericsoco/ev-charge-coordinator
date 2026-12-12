@@ -25,7 +25,9 @@ export function formatNotificationEvent(event: NotificationEvent): string {
     case 'failure':
       return `⚠️ ${event.component} failed: ${event.message}`;
     case 'test':
-      return '🧪 evcc test notification — notifiers are wired';
+      return `🧪 evcc test notification — notifiers are wired${
+        event.note !== undefined && event.note !== '' ? ` · ${event.note}` : ''
+      }`;
   }
 }
 

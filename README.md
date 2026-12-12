@@ -286,7 +286,7 @@ One-shot and interactive CLI commands. Commands marked with ➡️ are one-shot 
 | `set-home-location [<latitude> <longitude>]` | Set the home location (a secret — stored in the keychain, never config.json or the store). With arguments: manual (negative coordinates accepted, e.g. `-33.9 151.2`). With none: wakes the vehicle and reads its current position. Both forms confirm with current → new before writing; requires the `vehicle_location` scope. `--help` prints the command help |
 | `notify set <ntfy\|slack> [--topic <t>] [--webhook-url <u>]` | Store a notifier secret in the credential store (masked prompt when the flag is omitted) |
 | `notify clear` | Remove the stored ntfy topic and Slack webhook URL |
-| `notify test` | Send a labeled test event through every configured notifier (non-zero exit when nothing could be sent) |
+| `notify test [--count <n>] [--note <text>] [--only <app,ntfy,slack,push>]` | Send test message(s) through the app channels — Messages tab (session-scoped, never the store or `daemon.log`), ntfy, Slack (and web push once wired). Daemon-first; falls back to direct dispatch when the daemon is down. Exits non-zero when a selected, configured channel fails (or `--only app` with no daemon) |
 | `config` | Show current credentials and the energy config (with its file path); `--help` prints the flag list |
 | `config --clear-franklin` | Clear FranklinWH credentials |
 | `config --clear-tesla` | Clear Tesla credentials |

@@ -46,7 +46,13 @@ import {
   stopEvCharging,
 } from './vehicle.js';
 import { setHomeLocationCommand, showSessions, showStatus } from './system.js';
-import { runNotifySet, runNotifyClear, runNotifyTest, type NotifyDeps } from './notify.js';
+import {
+  runNotifySet,
+  runNotifyClear,
+  runNotifyTest,
+  resolveTestOptions,
+  type NotifyDeps,
+} from './notify.js';
 import { describeError } from './context.js';
 import { DEFAULT_PROXY_PORT, reportDebugDetails, type Session } from './session.js';
 
@@ -395,7 +401,9 @@ export async function dispatchCommand(
           await runNotifyClear(notifyDeps);
         } else if (parsed.subcommand === 'test') {
           // false = nothing sent; the reason is already logged by the runner.
-          await runNotifyTest(notifyDeps);
+          // Flag junk throws here and lands in the catch below (same shape
+          // as the one-shot's Commander error).
+          await runNotifyTest(notifyDeps, resolveTestOptions(parsed.options));
         }
       } catch (error) {
         console.log(paint.error(`error: ${describeError(error)}`));
