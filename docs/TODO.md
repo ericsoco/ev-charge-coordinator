@@ -159,8 +159,10 @@ AFTER ZOOX -- CONTINUE TASK:
         On a small viewport (e.g. iphone SE in landscape), the y-axis ticks are too cramped.
 [X] Add a mobile native-style bounce to pans at the edge of the overall domain
 
-## Then page container
+## App overall
 [ ] Need to design Then page container, to make information hierarchy clearer
+[ ] Design Now page
+[ ] Native style page swipe peek + scroll on page-to-page nav
 
 ## Charts
 [ ] Simplify the legend to show only a single lineitem for grid export/import, and a single lineitem

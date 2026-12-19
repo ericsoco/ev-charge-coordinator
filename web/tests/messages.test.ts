@@ -137,7 +137,7 @@ describe('Messages — "N new" pill', () => {
     document.dispatchEvent(new Event('visibilitychange'));
     await waitFor(() => expect(screen.getByText('title 4')).toBeDefined());
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(screen.queryByText(/new ↓/)).toBeNull();
+    expect(screen.queryByText(/new ↑/)).toBeNull();
 
     // Scroll away from the top; the next arrivals count into the pill.
     scroller.scrollTop = 200;
@@ -147,7 +147,7 @@ describe('Messages — "N new" pill', () => {
 
     // Tap the pill → dismissed (rows are already appended above).
     await fireEvent.click(screen.getByText(/2 new/));
-    await waitFor(() => expect(screen.queryByText(/new ↓/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/new ↑/)).toBeNull());
 
     // Arrive again away from the top → pill; manual scroll-up dismisses it.
     scroller.scrollTop = 200;
@@ -156,7 +156,7 @@ describe('Messages — "N new" pill', () => {
     await waitFor(() => expect(screen.getByText(/2 new/)).toBeDefined());
     scroller.scrollTop = 0;
     scroller.dispatchEvent(new Event('scroll'));
-    await waitFor(() => expect(screen.queryByText(/new ↓/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/new ↑/)).toBeNull());
   });
 });
 
