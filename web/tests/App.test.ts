@@ -111,6 +111,7 @@ describe('app shell', () => {
     expect(await screen.findByText('Home battery')).toBeDefined();
     expect(window.localStorage.getItem('evcc.apiToken')).toBe('sekrit');
     expect(fetchMock).toHaveBeenLastCalledWith('/api/now', {
+      cache: 'no-store',
       headers: { Authorization: 'Bearer sekrit' },
     });
   });

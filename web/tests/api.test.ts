@@ -44,6 +44,7 @@ describe('fetchNow', () => {
     fetchMock.mockResolvedValue(ok(NOW));
     await fetchNow();
     expect(fetchMock).toHaveBeenCalledWith('/api/now', {
+      cache: 'no-store',
       headers: { Authorization: 'Bearer tok-1' },
     });
   });
@@ -51,7 +52,10 @@ describe('fetchNow', () => {
   it('sends no Authorization header when no token is stored', async () => {
     fetchMock.mockResolvedValue(ok(NOW));
     await fetchNow();
-    expect(fetchMock).toHaveBeenCalledWith('/api/now', { headers: {} });
+    expect(fetchMock).toHaveBeenCalledWith('/api/now', {
+      cache: 'no-store',
+      headers: {},
+    });
   });
 
   it('throws AuthError on 401 and a plain error on other failures', async () => {
@@ -87,6 +91,7 @@ describe('fetchSeries', () => {
     fetchMock.mockResolvedValue(ok(SERIES));
     await fetchSeries('ev_soc', 1000, 2000);
     expect(fetchMock).toHaveBeenCalledWith('/api/series?metric=ev_soc&from=1000&to=2000', {
+      cache: 'no-store',
       headers: { Authorization: 'Bearer tok-2' },
     });
   });
@@ -95,6 +100,7 @@ describe('fetchSeries', () => {
     fetchMock.mockResolvedValue(ok(SERIES));
     await fetchSeries('ev_soc', 1000.6, 2000.4);
     expect(fetchMock).toHaveBeenCalledWith('/api/series?metric=ev_soc&from=1001&to=2000', {
+      cache: 'no-store',
       headers: {},
     });
   });
@@ -104,7 +110,7 @@ describe('fetchSeries', () => {
     await fetchSeries('ev_soc', 1000, 2000, 300_000);
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/series?metric=ev_soc&from=1000&to=2000&bucket=300000',
-      { headers: {} }
+      { cache: 'no-store', headers: {} }
     );
   });
 
@@ -137,6 +143,7 @@ describe('fetchSessions', () => {
     fetchMock.mockResolvedValue(ok(PAGE));
     await fetchSessions(200, 400);
     expect(fetchMock).toHaveBeenCalledWith('/api/sessions?limit=200&offset=400', {
+      cache: 'no-store',
       headers: { Authorization: 'Bearer tok-3' },
     });
   });
