@@ -1208,6 +1208,17 @@ First half of the step-7 plan (above): six commits off the plan branch,
   bottom stays in reach (a fast fling no longer needs one scroll nudge
   per page). Gate green: root **1246 passed / 3 skipped**, web
   **334/334**, svelte-check 0/0.
+- **Follow-up 2 (same QA pass):** the end-of-history marker moved from a
+  floating bottom overlay **into the list itself** — it is now the
+  scroller's last item (a discriminated `MessageItem` alongside the
+  rows), so it scrolls with the content and only comes into view at the
+  bottom of the list; under virtualization it isn't even mounted while
+  the top is showing (it had been a viewport-pinned overlay visible on
+  initial load). The transient paging spinner stays bottom-anchored — it
+  only shows during an older-page fetch, which only triggers near the
+  bottom. Structural test added: marker inside the scroller, after every
+  row, no `.list-wrap > .end-of-list` overlay. Gate green: root
+  **1246 passed / 3 skipped**, web **335/335**, svelte-check 0/0.
 
 ### 2026-12-11 (28) — P2 step 7 execution plan recorded (sub-steps 7a → 7b)
 
