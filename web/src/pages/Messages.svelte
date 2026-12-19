@@ -28,9 +28,10 @@
   // loader.state.data so refreshes re-render through the shared loader.
   let durable: ApiMessage[] = [];
   let testRows: ApiMessage[] = [];
-  let hasMoreOld = false;
+  // $state: both drive the rendered footer (paging spinner / end marker).
+  let hasMoreOld = $state(false);
   let atTop = true;
-  let loadingOlder = false;
+  let loadingOlder = $state(false);
 
   let pillCount = $state(0);
   let pullY = $state(0);
@@ -81,17 +82,29 @@
     }
   }
 
+  /** Scroller metrics for the near-bottom test (false when no list is up). */
+  function nearBottomNow(): boolean {
+    const scroller = wrapEl?.querySelector('.viewport > div') as HTMLElement | null;
+    if (scroller === null) return false;
+    return scroller.scrollHeight - (scroller.scrollTop + scroller.clientHeight) <= NEAR_BOTTOM_PX;
+  }
+
   /** Page toward older rows (the infinite-scroll direction). */
   async function loadOlder(): Promise<void> {
     if (loadingOlder || !hasMoreOld) return;
     const cursor = oldestId(durable);
     if (cursor === null) return;
     loadingOlder = true;
+    let continuePaging = false;
     try {
       const res = await fetchMessages(PAGE, cursor, null);
+      const before = durable.length;
       durable = mergeDurable(durable, res.messages ?? []);
       hasMoreOld = res.hasMore === true;
       loader.state.data = snapshot();
+      // Keep paging while the bottom is still in reach — a fast fling
+      // shouldn't need one scroll nudge per page.
+      continuePaging = durable.length > before && hasMoreOld && nearBottomNow();
     } catch (cause) {
       if (cause instanceof AuthError) {
         session.needsToken = true;
@@ -101,6 +114,7 @@
     } finally {
       loadingOlder = false;
     }
+    if (continuePaging) void loadOlder();
   }
 
   // Shared load session: initial fetch, 30 s poll, focus refresh, token-save
@@ -240,6 +254,13 @@
           {/snippet}
         </VList>
       </div>
+      {#if loadingOlder}
+        <div class="load-more" role="status">
+          <LoaderSpinner label="Loading older messages…" />
+        </div>
+      {:else if !hasMoreOld}
+        <div class="end-of-list" role="status">No older messages ({rows.length} total)</div>
+      {/if}
       {#if pillCount > 0}
         <button type="button" class="pill" onclick={onPillTap}>
           {pillCount} new ↓
@@ -357,6 +378,28 @@
     color: var(--np-color-on-primary, #fff);
     background: var(--np-color-primary, #4c6ef5);
     box-shadow: 0 2px 6px rgb(0 0 0 / 25%);
+  }
+
+  /* Bottom overlays: paging spinner while a page is in flight, else the
+     end-of-history marker when the loaded rows are ALL of them. */
+  .load-more,
+  .end-of-list {
+    position: absolute;
+    bottom: 6px;
+    left: 50%;
+    translate: -50% 0;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 0.85rem;
+    white-space: nowrap;
+    color: var(--np-color-on-surface-variant, #555);
+    background: color-mix(in srgb, var(--np-color-surface, #fff) 90%, transparent);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 15%);
+    pointer-events: none;
   }
 
   .row {
