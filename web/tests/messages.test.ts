@@ -155,6 +155,8 @@ describe('Messages — "N new" pill', () => {
     document.dispatchEvent(new Event('visibilitychange'));
     await waitFor(() => expect(screen.getByText('title 4')).toBeDefined());
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    // Refresh = incremental after-cursor check, not a page-1 reload.
+    expect(String(fetchMock.mock.calls[1][0])).toContain('after=');
     expect(screen.queryByText(/new ↑/)).toBeNull();
 
     // Scroll away from the top; the next arrivals count into the pill.
@@ -203,6 +205,9 @@ describe('Messages — pull-to-refresh', () => {
     await fireEvent.touchMove(wrap, { touches: [{ clientY: 300, clientX: 10 }] });
     await fireEvent.touchEnd(wrap, { touches: [] });
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    // The refresh must be an incremental server CHECK (after-cursor), never
+    // a re-download of the pages already loaded on the client.
+    expect(String(fetchMock.mock.calls[1][0])).toContain('after=');
     await waitFor(() =>
       expect(container.querySelector('.pull-indicator.visible')).toBeNull()
     );
