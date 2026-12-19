@@ -263,7 +263,7 @@
       {/if}
       {#if pillCount > 0}
         <button type="button" class="pill" onclick={onPillTap}>
-          {pillCount} new ↓
+          {pillCount} new ↑
         </button>
       {/if}
     </div>
