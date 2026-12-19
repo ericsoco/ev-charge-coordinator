@@ -133,6 +133,24 @@
       : mergeRows(loader.state.data.messages, loader.state.data.testMessages)
   );
 
+  /**
+   * Rendered list: message rows with the end-of-history marker as the LAST
+   * item — inside the scroller, so it scrolls with the content and only
+   * comes into view at the bottom of the list (virtualized: not even
+   * mounted while the top is showing).
+   */
+  type MessageItem = { kind: 'row'; message: ApiMessage } | { kind: 'end' };
+
+  const items = $derived.by((): MessageItem[] => {
+    const list: MessageItem[] = rows.map((message) => ({ kind: 'row', message }));
+    if (rows.length > 0 && !hasMoreOld) list.push({ kind: 'end' });
+    return list;
+  });
+
+  function itemKey(item: MessageItem): string | number {
+    return item.kind === 'row' ? item.message.id : 'end';
+  }
+
   function toggle(id: number): void {
     expanded[id] = expanded[id] !== true;
   }
@@ -232,25 +250,32 @@
         <LoaderSpinner label="" />
       </div>
       <div class="viewport">
-        <VList data={rows} getKey={(row) => row.id}>
-          {#snippet children(row: ApiMessage)}
-            <button
-              type="button"
-              class="row"
-              class:expanded={expanded[row.id] === true}
-              aria-expanded={expanded[row.id] === true}
-              onclick={() => toggle(row.id)}
-            >
-              <time class="time" datetime={new Date(row.tsMs).toISOString()}>
-                {formatMessageTime(row.tsMs)}
-              </time>
-              <span class="text">
-                <span class="row-title">{row.title}</span>
-                <span class="row-body" class:clamped={expanded[row.id] !== true}>
-                  {row.body}
+        <VList data={items} getKey={itemKey}>
+          {#snippet children(item: MessageItem)}
+            {#if item.kind === 'row'}
+              {@const row = item.message}
+              <button
+                type="button"
+                class="row"
+                class:expanded={expanded[row.id] === true}
+                aria-expanded={expanded[row.id] === true}
+                onclick={() => toggle(row.id)}
+              >
+                <time class="time" datetime={new Date(row.tsMs).toISOString()}>
+                  {formatMessageTime(row.tsMs)}
+                </time>
+                <span class="text">
+                  <span class="row-title">{row.title}</span>
+                  <span class="row-body" class:clamped={expanded[row.id] !== true}>
+                    {row.body}
+                  </span>
                 </span>
-              </span>
-            </button>
+              </button>
+            {:else}
+              <div class="end-of-list" role="status">
+                No older messages ({rows.length} total)
+              </div>
+            {/if}
           {/snippet}
         </VList>
       </div>
@@ -258,8 +283,6 @@
         <div class="load-more" role="status">
           <LoaderSpinner label="Loading older messages…" />
         </div>
-      {:else if !hasMoreOld}
-        <div class="end-of-list" role="status">No older messages ({rows.length} total)</div>
       {/if}
       {#if pillCount > 0}
         <button type="button" class="pill" onclick={onPillTap}>
@@ -380,10 +403,10 @@
     box-shadow: 0 2px 6px rgb(0 0 0 / 25%);
   }
 
-  /* Bottom overlays: paging spinner while a page is in flight, else the
-     end-of-history marker when the loaded rows are ALL of them. */
-  .load-more,
-  .end-of-list {
+  /* Paging spinner: a transient bottom overlay while an older page is in
+     flight — it only shows during a fetch, which only triggers near the
+     bottom of the list. */
+  .load-more {
     position: absolute;
     bottom: 6px;
     left: 50%;
@@ -400,6 +423,16 @@
     background: color-mix(in srgb, var(--np-color-surface, #fff) 90%, transparent);
     box-shadow: 0 1px 4px rgb(0 0 0 / 15%);
     pointer-events: none;
+  }
+
+  /* End-of-history marker: the list's LAST item, in flow inside the
+     scroller — it scrolls with the content and only comes into view at
+     the bottom of the list (virtualized: not mounted while the top shows). */
+  .end-of-list {
+    padding: 12px 16px 20px;
+    text-align: center;
+    font-size: 0.85rem;
+    color: var(--np-color-on-surface-variant, #555);
   }
 
   .row {

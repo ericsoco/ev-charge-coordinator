@@ -93,6 +93,24 @@ describe('Messages', () => {
     expect(screen.getByText(/No older messages/)).toBeDefined();
   });
 
+  it('keeps the end-of-history marker inside the list flow as the last item', async () => {
+    fetchMock.mockResolvedValueOnce(ok(envelope([row(2), row(1)]))); // hasMore: false
+    const { container } = render(Messages);
+    await screen.findByText('title 2');
+
+    const marker = screen.getByText(/No older messages/);
+    const list = container.querySelector('.fake-vlist')!;
+    // Inside the scroller — not a floating overlay on the list.
+    expect(list.contains(marker)).toBe(true);
+    expect(container.querySelector('.list-wrap > .end-of-list')).toBeNull();
+    // Below every row, so it only comes into view at the bottom of the list.
+    const rowEls = list.querySelectorAll('.row');
+    expect(rowEls.length).toBe(2);
+    expect(
+      rowEls[1]!.compareDocumentPosition(marker) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
   it('shows the paging spinner while an older page is in flight, then the end marker', async () => {
     let resolveOlder!: (response: Response) => void;
     const older = new Promise<Response>((resolve) => {
