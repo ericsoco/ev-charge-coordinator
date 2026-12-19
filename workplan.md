@@ -1219,6 +1219,23 @@ First half of the step-7 plan (above): six commits off the plan branch,
   bottom. Structural test added: marker inside the scroller, after every
   row, no `.list-wrap > .end-of-list` overlay. Gate green: root
   **1246 passed / 3 skipped**, web **335/335**, svelte-check 0/0.
+- **Follow-up 3 (live QA, CDP harness against the dev server):** two
+  reports — pill-tap scroll "overshoots ~8 px then snaps back", and a
+  demand that pull-to-refresh *check the server for new messages only*
+  (no re-fetch of loaded pages). Verified headlessly over raw CDP
+  (Node WebSocket → headless Chrome → the live vite+daemon): PTR works
+  and is already exactly that — indicator + `translateY(80px)` during
+  the gesture, then **one** `?limit=100&after=98` request, never a
+  page-1 reload — now **pinned in tests** (both refresh paths assert
+  `after=`). The overshoot was **Chrome scroll anchoring**: after
+  `scrollTop = 1500` the scroller drifted 1500 → 1478 → 1464 with *zero*
+  JS writes (browser-internal; 8 px = one row's padding-box delta),
+  while the same flow with `overflow-anchor: none` held 1500 exactly.
+  Fix: `overflow-anchor: none` on the virtua container (windowing owns
+  scroll stability). Commits `9b3b387` (fix) + `4e2fcd1` (test pins).
+  Gate green: root **1247 passed / 2 skipped**, web **335/335**.
+  Remaining device check: smooth-scroll *feel* after the fix (headless
+  Chrome animates scroll too slowly to judge) → step 9.
 
 ### 2026-12-11 (28) — P2 step 7 execution plan recorded (sub-steps 7a → 7b)
 
