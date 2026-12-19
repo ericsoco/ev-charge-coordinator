@@ -1192,6 +1192,22 @@ First half of the step-7 plan (above): six commits off the plan branch,
   untargeted run to exercise every leg. Web Push/iOS legs are 7b; device
   feel → step 9. PR #89 stays open as reference until the human closes
   it.
+- **Follow-up (live browser QA, same branch):** two reports — "infinite
+  scrolling does nothing at the bottom" and "304 Not Modified on
+  /api/messages". Diagnosed against the live API: the store holds **98
+  rows** (under the 100-row page) → `hasMore: false`, so the silent
+  bottom was *correct* but completely uncommunicated; and express's
+  default ETag served a **reproducible 304** for identical bodies — a
+  304 that reaches `apiGet` throws (`!response.ok`), so cached bodies
+  could mask fresh rows. Fixed in two commits: `Cache-Control:
+  no-store` on every `/api` response + `cache: 'no-store'` fetches
+  client-side (works without a daemon restart); a **paging spinner**
+  ("Loading older messages…") while an older page is in flight, an
+  **end-of-history marker** ("No older messages (N total)") when the
+  loaded rows are all of them, and **auto-continue** paging while the
+  bottom stays in reach (a fast fling no longer needs one scroll nudge
+  per page). Gate green: root **1246 passed / 3 skipped**, web
+  **334/334**, svelte-check 0/0.
 
 ### 2026-12-11 (28) — P2 step 7 execution plan recorded (sub-steps 7a → 7b)
 
