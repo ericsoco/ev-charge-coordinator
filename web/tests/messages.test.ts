@@ -90,6 +90,29 @@ describe('Messages', () => {
     scroller.dispatchEvent(new Event('scroll'));
     await waitFor(() => expect(screen.getByText('title 1')).toBeDefined());
     expect(String(fetchMock.mock.calls[1][0])).toContain('before=2');
+    expect(screen.getByText(/No older messages/)).toBeDefined();
+  });
+
+  it('shows the paging spinner while an older page is in flight, then the end marker', async () => {
+    let resolveOlder!: (response: Response) => void;
+    const older = new Promise<Response>((resolve) => {
+      resolveOlder = resolve;
+    });
+    fetchMock
+      .mockResolvedValueOnce(ok(envelope([row(3), row(2)], { hasMore: true })))
+      .mockImplementationOnce(() => older);
+    const { container } = render(Messages);
+    await screen.findByText('title 3');
+    expect(screen.queryByText(/No older messages/)).toBeNull();
+
+    const scroller = container.querySelector('.fake-vlist')!;
+    scroller.dispatchEvent(new Event('scroll'));
+    await screen.findByText(/Loading older messages/);
+
+    resolveOlder(ok(envelope([row(1)], { hasMore: false })));
+    await waitFor(() => expect(screen.getByText('title 1')).toBeDefined());
+    await waitFor(() => expect(screen.queryByText(/Loading older messages/)).toBeNull());
+    expect(screen.getByText(/No older messages \(3 total\)/)).toBeDefined();
   });
 });
 
