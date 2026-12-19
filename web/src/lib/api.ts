@@ -61,6 +61,9 @@ export class AuthError extends Error {}
 async function apiGet<T>(path: string): Promise<T> {
   const token = getApiToken();
   const response = await fetch(path, {
+    // Never cache: a cached body (or a conditional 304, which !ok would
+    // throw on) masks fresh rows — every call goes to the network.
+    cache: 'no-store',
     headers: token === null ? {} : { Authorization: `Bearer ${token}` },
   });
   if (response.status === 401) throw new AuthError('API token missing or invalid');

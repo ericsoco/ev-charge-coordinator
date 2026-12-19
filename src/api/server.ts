@@ -74,6 +74,11 @@ function tokensMatch(presented: string, expected: string): boolean {
 
 function requireBearer(token: string): RequestHandler {
   return (req, res, next) => {
+    // Dynamic JSON must never be cacheable: express's default ETag invites
+    // conditional revalidation, and a 304 reaching the client would mask
+    // fresh rows (apiGet treats it as a failure). Static assets below keep
+    // their ETags — this header covers every authenticated /api response.
+    res.setHeader('Cache-Control', 'no-store');
     const header = req.headers.authorization;
     if (typeof header === 'string' && header.startsWith('Bearer ')) {
       if (tokensMatch(header.slice('Bearer '.length), token)) return next();

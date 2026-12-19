@@ -170,6 +170,13 @@ describe('bearer auth (every /api route)', () => {
       expect((await get(p, { token: null })).status, p).toBe(401);
     }
   });
+
+  it('marks every /api response no-store (express ETags otherwise invite 304s)', async () => {
+    const allowed = await get('/api/now');
+    expect(allowed.headers.get('cache-control')).toBe('no-store');
+    const denied = await get('/api/now', { token: null });
+    expect(denied.headers.get('cache-control')).toBe('no-store');
+  });
 });
 
 describe('CORS (Vite dev origin only)', () => {
