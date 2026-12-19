@@ -366,10 +366,15 @@
     height: 100%;
   }
 
-  /* The VList container is view-created DOM (unscoped). */
+  /* The VList container is view-created DOM (unscoped). Scroll anchoring
+     is OFF: virtua owns scroll stability, and Chrome's anchoring was
+     measured mutating this scroller behind our back (scrollTop=1500 →
+     1478 → 1464 with no JS writes — the pill-tap "8px overshoot then
+     snap"; exact at 1500 with none, verified over CDP). */
   .viewport > :global(div) {
     height: 100%;
     overflow-y: auto;
+    overflow-anchor: none;
     -webkit-overflow-scrolling: touch;
   }
 
