@@ -3833,6 +3833,44 @@ fudge drifted per nav mode: ~35px of dead space between list and footer bar,
   scroll) and 1000×800 rail (16px to bottom, rail shown).
 
 
+### 2026-12-20 (2) — Playwright layout e2e added to the gate (branch `test/playwright-e2e`)
+
+Closing the gap the empty-list regression exposed: jsdom has no layout
+engine, so height-chain bugs were invisible to every existing test (the
+source pins only encode contracts already known). User chose the strong
+option — Playwright in `npm run check` AND CI, plus a standalone script.
+
+- **Tooling:** `@playwright/test` added as a web-workspace devDependency
+  (first browser test tooling in the repo); Chromium downloaded via
+  `npx playwright install chromium`. `web/playwright.config.ts` starts its
+  own vite on **:5199** (never the usual :5173), portrait 430×932 default
+  (bottom-bar branch); CI reporter/retries keyed off `CI`.
+- **`web/e2e/messages-layout.spec.ts`** — hermetic (only `/api/now` and
+  `/api/messages` mocked; no daemon, no token):
+  - footer-bar + side-rail tests: scroller has real height with rows
+    rendered (the exact regression), uniform 16px gutter above the nav /
+    above the viewport bottom, panel fills to the bottom edge, rail
+    offset 96px, and the document does NOT scroll on Messages;
+  - a third test pins the other half of the definite-height contract:
+    3000px of injected content still document-scrolls (the Then tab's
+    paging behavior).
+- **Trap worth remembering:** a catch-all api route glob (`**` + `/api/`
+  + `**`) also matches vite's module import of `/src/api/types.ts` and
+  hands the app JSON where it needs JavaScript — the app silently never
+  mounts. Mock exact endpoints only.
+- **Validated by reverting the fix:** with `.shell` back to `min-height`,
+  both layout tests fail (no rows — the original symptom) AND
+  layout-contracts' static pin fails; restored → all green. Both layers
+  now guard the contract.
+- **Wiring:** root `npm run test:e2e`; `check` chain extended with it;
+  CI gains `npx playwright install --with-deps chromium` + e2e steps;
+  web tsconfig includes `e2e/**` + `playwright.config.ts` (svelte-check
+  typechecks them); Playwright artifacts gitignored; AGENTS.md command
+  docs updated (flagged to the user).
+- **Gate:** `npm run check` green — root **1247 passed / 2 skipped**,
+  svelte-check 0/0, web vitest **342**, e2e **3/3** (~2.5 s).
+
+
 ## Queued plan — self-hosted ntfy (2026-11-01; NOT started)
 
 Purpose: (1) kill the "anyone who learns the topic name can publish/read it"
