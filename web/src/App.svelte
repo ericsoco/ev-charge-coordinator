@@ -81,9 +81,15 @@
 </div>
 
 <style>
+  /* A DEFINITE viewport height — not min-height. Every descendant
+     percentage resolves only down a definite chain, and virtua's scroller
+     carries an inline height: 100% (plus contain: strict): with an
+     auto/min-height shell the chain reads indefinite, the Messages viewport
+     computes to 0, and the list renders no rows at all. Content taller than
+     the viewport (Then) overflows the shell and the document scrolls it. */
   .shell {
-    min-height: 100vh;
-    min-height: 100dvh;
+    height: 100vh;
+    height: 100dvh;
     display: flex;
     flex-direction: column;
   }
@@ -97,10 +103,11 @@
     display: flex;
     flex-direction: column;
     padding: var(--evcc-space-3, 16px);
-    /* Content clearance above the fixed bottom bar + home-indicator inset
-       (thumb zone): the bar's own height + one space-3 gutter, so a
-       viewport-filling child ends a uniform 16px above the nav. */
-    padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px) + var(--evcc-space-3, 16px));
+    /* Content clearance above the fixed bottom bar: the bar's own height
+       (noph-ui NavigationBar min-height 4rem — it scales with root font size
+       just like the bar) + the home-indicator inset + one space-3 gutter, so
+       a viewport-filling child ends a uniform 16px above the nav. */
+    padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px) + var(--evcc-space-3, 16px));
   }
 
   /* Shared auth gate (App-level, any deeplinked page raises it). */
