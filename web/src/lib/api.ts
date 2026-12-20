@@ -15,6 +15,9 @@ import type {
   NowResponse,
   NowSession,
   NowVehicle,
+  PushOkResponse,
+  PushPublicKeyResponse,
+  PushSubscribeRequest,
   SeriesMetricName,
   SeriesResult,
   SessionSummary,
@@ -30,6 +33,9 @@ export type {
   NowResponse,
   NowSession,
   NowVehicle,
+  PushOkResponse,
+  PushPublicKeyResponse,
+  PushSubscribeRequest,
   SeriesMetricName,
   SeriesResult,
   SessionSummary,
@@ -80,6 +86,23 @@ async function failureMessage(response: Response): Promise<string> {
   } catch {
     return base;
   }
+}
+
+/** POST JSON to a read-API route with the stored bearer token. Throws AuthError on 401. */
+async function apiPost<T>(path: string, body: unknown): Promise<T> {
+  const token = getApiToken();
+  const response = await fetch(path, {
+    method: 'POST',
+    cache: 'no-store',
+    headers: {
+      ...(token === null ? {} : { Authorization: `Bearer ${token}` }),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  if (response.status === 401) throw new AuthError('API token missing or invalid');
+  if (!response.ok) throw new Error(await failureMessage(response));
+  return (await response.json()) as T;
 }
 
 /** GET /api/now. */
@@ -141,4 +164,21 @@ export async function fetchMessages(
   if (after !== null && after !== undefined) query.set('after', String(after));
   const qs = query.toString();
   return apiGet<MessagesResponse>(qs === '' ? '/api/messages' : `/api/messages?${qs}`);
+}
+
+/** GET /api/push/public-key — the VAPID application server key. */
+export async function fetchPushPublicKey(): Promise<PushPublicKeyResponse> {
+  return apiGet<PushPublicKeyResponse>('/api/push/public-key');
+}
+
+/** POST /api/push/subscribe — endpoint-keyed upsert of this device's keys. */
+export async function postPushSubscribe(
+  subscription: PushSubscribeRequest
+): Promise<PushOkResponse> {
+  return apiPost<PushOkResponse>('/api/push/subscribe', subscription);
+}
+
+/** POST /api/push/unsubscribe — idempotent drop of this device's row. */
+export async function postPushUnsubscribe(endpoint: string): Promise<PushOkResponse> {
+  return apiPost<PushOkResponse>('/api/push/unsubscribe', { endpoint });
 }
