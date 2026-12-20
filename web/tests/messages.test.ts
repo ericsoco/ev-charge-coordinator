@@ -333,6 +333,37 @@ describe('Messages — trackpad wheel pull-to-refresh', () => {
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it('only arms the pull for a gesture that STARTS at the top', async () => {
+    fetchMock
+      .mockResolvedValueOnce(ok(envelope([row(2), row(1)])))
+      .mockResolvedValueOnce(ok(envelope([row(2), row(1)])));
+    const { container } = render(Messages);
+    await screen.findByText('title 2');
+    const scroller = container.querySelector('.fake-vlist')!;
+    const wrap = container.querySelector('.list-wrap')!;
+
+    // A scroll that BEGINS below the top and arrives at it mid-gesture must
+    // stay a plain scroll for its whole duration — no pull, no fetch.
+    scroller.scrollTop = 600;
+    scroller.dispatchEvent(new Event('scroll')); // atTop = false
+    await fireEvent.wheel(wrap, { deltaY: -120, bubbles: true, cancelable: true });
+    scroller.scrollTop = 0;
+    scroller.dispatchEvent(new Event('scroll')); // atTop = true mid-gesture
+    await fireEvent.wheel(wrap, { deltaY: -120, bubbles: true, cancelable: true });
+    await fireEvent.wheel(wrap, { deltaY: -120, bubbles: true, cancelable: true });
+    await new Promise((resolve) => setTimeout(resolve, 300)); // past the debounce
+    expect(container.querySelector('.pull-indicator.visible')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // A NEW gesture that starts already at the top still pulls.
+    await fireEvent.wheel(wrap, { deltaY: -200, bubbles: true, cancelable: true });
+    await waitFor(() =>
+      expect(container.querySelector('.pull-indicator.visible')).not.toBeNull()
+    );
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2), { timeout: 2000 });
+    expect(String(fetchMock.mock.calls[1][0])).toContain('after=');
+  });
 });
 
 describe('Messages — session test rows + auth', () => {

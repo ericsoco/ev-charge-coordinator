@@ -243,6 +243,7 @@
     };
     const onStart = (event: TouchEvent): void => {
       abortSmoothDrive(); // any touch on the list takes over from the drive
+      if (wheelBurst !== null) clearWheelBurst(); // …as does a touch gesture
       const touch = event.touches[0];
       if (touch === undefined || !atTop || ptrBusy) return;
       touchStartY = touch.clientY;
@@ -271,33 +272,51 @@
     // Trackpad/mouse pull: a wheel gesture toward the top WHILE at the top
     // has nothing else it can do — treat it as pull-to-refresh. (Touch
     // screens fire touch events above; desktops only ever fire wheel.)
+    //
+    // A wheel "burst" = one continuous gesture (ends after WHEEL_RELEASE_MS
+    // of quiet or on an opposite-direction event). The pull is armed by the
+    // burst's FIRST event only: a scroll that merely ARRIVES at the top
+    // started below it and must never become a pull, while a pull that
+    // begins already at the top arms for its whole duration.
+    let wheelBurst: { armed: boolean } | null = null;
     let wheelPull = 0;
     let wheelReleaseTimer: ReturnType<typeof setTimeout> | null = null;
-    const releaseWheel = (): void => {
-      const shouldRefresh = pullY >= PULL_THRESHOLD_PX;
+
+    const clearWheelBurst = (): void => {
+      if (wheelReleaseTimer !== null) clearTimeout(wheelReleaseTimer);
+      wheelReleaseTimer = null;
+      wheelBurst = null;
       wheelPull = 0;
       pullY = 0;
+    };
+    const endWheelBurst = (): void => {
+      const shouldRefresh = wheelBurst?.armed === true && pullY >= PULL_THRESHOLD_PX;
+      clearWheelBurst();
       if (shouldRefresh) void refreshPull();
+    };
+    const armWheelBurstTimer = (): void => {
+      if (wheelReleaseTimer !== null) clearTimeout(wheelReleaseTimer);
+      wheelReleaseTimer = setTimeout(endWheelBurst, WHEEL_RELEASE_MS);
     };
     const onWheel = (event: WheelEvent): void => {
       abortSmoothDrive(); // any wheel input takes over from the scroll drive
-      if (ptrBusy) return;
+      if (ptrBusy || pulling) return;
       if (event.deltaY >= 0) {
-        // scrolling away from the top aborts an in-progress pull (no refresh)
-        if (wheelPull > 0) {
-          if (wheelReleaseTimer !== null) clearTimeout(wheelReleaseTimer);
-          wheelReleaseTimer = null;
-          wheelPull = 0;
-          pullY = 0;
-        }
+        // scrolling away from the top ends an active burst (no refresh)
+        if (wheelBurst !== null) clearWheelBurst();
         return;
       }
-      if (!atTop) return;
+      if (wheelBurst === null) wheelBurst = { armed: atTop }; // arm ONCE, at start
+      if (!wheelBurst.armed) {
+        // This gesture began below the top — keep it a plain scroll even
+        // after arriving at the top; expire the burst quietly.
+        armWheelBurstTimer();
+        return;
+      }
       event.preventDefault(); // consume only the at-top pull-down
       wheelPull += -event.deltaY;
       pullY = Math.min(wheelPull * 0.5, 80);
-      if (wheelReleaseTimer !== null) clearTimeout(wheelReleaseTimer);
-      wheelReleaseTimer = setTimeout(releaseWheel, WHEEL_RELEASE_MS);
+      armWheelBurstTimer();
     };
 
     el.addEventListener('scroll', onScroll, { capture: true, passive: true });
@@ -307,7 +326,7 @@
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => {
       abortSmoothDrive();
-      if (wheelReleaseTimer !== null) clearTimeout(wheelReleaseTimer);
+      clearWheelBurst();
       el.removeEventListener('scroll', onScroll, { capture: true });
       el.removeEventListener('touchstart', onStart);
       el.removeEventListener('touchmove', onMove);
