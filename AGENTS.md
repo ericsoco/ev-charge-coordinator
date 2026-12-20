@@ -113,4 +113,4 @@ stage", "so both derive it identically"); sequencing lives in workplan.md.
 - Update workplan.md after every Act response to ensure other agents can pick up where you left off.
 - For the completed Phase 0–5 record, see docs/workplan-history.md (historical — reference only).
 - Do not edit TODO.md, the human user maintains this file.
-- When executing UX changes within a worktree, serve up the changes on a new localhost port so a human can validate in a browser without interfering with the content served on the main worktree.
+- When executing UX changes within a worktree other than main, serve up the changes on a new localhost port so a human can validate in a browser without interfering with the content served on the main worktree. Be sure to terminate the server when cleaning up the worktree.
