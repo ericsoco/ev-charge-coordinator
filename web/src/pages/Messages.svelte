@@ -23,6 +23,12 @@
   /** Prefetch older rows when the bottom is within this many px. */
   const NEAR_BOTTOM_PX = 400;
   const POLL_MS = 30_000;
+  /** Pill-tap scroll drive: virtua's instant scrollBy corrections cancel
+   * Chrome's smooth animation mid-flight — resume after this stall gap. */
+  const SMOOTH_STALL_MS = 200;
+  const SMOOTH_MAX_RESTARTS = 8;
+  /** Quiet gap after the last wheel event that counts as "released". */
+  const WHEEL_RELEASE_MS = 150;
 
   // Durable accumulator (closure, non-reactive) — rendered as a snapshot on
   // loader.state.data so refreshes re-render through the shared loader.
@@ -40,6 +46,9 @@
   // $state so the listener effect re-runs when bind:this lands the wrapper.
   let wrapEl = $state<HTMLDivElement | null>(null);
   let touchStartY = 0;
+  /** Active eased pill-tap scroll: re-issued while a correction cancels it. */
+  let smoothDrive: { scroller: HTMLElement; restarts: number } | null = null;
+  let smoothStallTimer: ReturnType<typeof setTimeout> | null = null;
   const expanded = $state<Record<number, boolean>>({});
 
   function snapshot(): MessagesResponse {
@@ -165,11 +174,55 @@
     }
   }
 
+  /**
+   * Pill-tap scroll drive. The animation must stay eased, but virtua
+   * issues instant `scrollBy` measurement corrections while it runs, and
+   * ANY instant scroll cancels Chrome's smooth animation (captured over
+   * CDP: freeze mid-flight + content snap). So: watch for the stall the
+   * cancellation leaves behind and re-issue the smooth scroll from the
+   * current position until we land at 0. Any user interaction on the
+   * list aborts the drive; a restart cap guarantees final alignment.
+   */
+  function armStallWatch(): void {
+    if (smoothStallTimer !== null) clearTimeout(smoothStallTimer);
+    smoothStallTimer = setTimeout(resumeSmoothDrive, SMOOTH_STALL_MS);
+  }
+
+  function resumeSmoothDrive(): void {
+    const drive = smoothDrive;
+    if (drive === null) return;
+    if (Math.abs(drive.scroller.scrollTop) <= 0.5) {
+      abortSmoothDrive();
+      return;
+    }
+    if (drive.restarts >= SMOOTH_MAX_RESTARTS) {
+      drive.scroller.scrollTo({ top: 0 }); // guaranteed final alignment
+      abortSmoothDrive();
+      return;
+    }
+    smoothDrive = { scroller: drive.scroller, restarts: drive.restarts + 1 };
+    drive.scroller.scrollTo({ top: 0, behavior: 'smooth' });
+    armStallWatch();
+  }
+
+  function abortSmoothDrive(): void {
+    smoothDrive = null;
+    if (smoothStallTimer !== null) {
+      clearTimeout(smoothStallTimer);
+      smoothStallTimer = null;
+    }
+  }
+
   function onPillTap(): void {
     pillCount = 0;
+    abortSmoothDrive();
     const scroller = wrapEl?.querySelector('.viewport > div') as HTMLElement | null;
+    if (scroller === null) return;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    scroller?.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+    scroller.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+    if (reduce) return;
+    smoothDrive = { scroller, restarts: 0 };
+    armStallWatch();
   }
 
   $effect(() => {
@@ -180,11 +233,16 @@
       if (target === null) return;
       atTop = target.scrollTop <= TOP_EPSILON_PX;
       if (atTop && pillCount > 0) pillCount = 0;
+      // A live eased animation keeps producing scroll events — each one
+      // pushes the stall deadline out, so only a real cancellation (events
+      // stop) triggers a resume.
+      if (smoothDrive !== null) armStallWatch();
       if (target.scrollHeight - (target.scrollTop + target.clientHeight) <= NEAR_BOTTOM_PX) {
         void loadOlder();
       }
     };
     const onStart = (event: TouchEvent): void => {
+      abortSmoothDrive(); // any touch on the list takes over from the drive
       const touch = event.touches[0];
       if (touch === undefined || !atTop || ptrBusy) return;
       touchStartY = touch.clientY;
@@ -209,15 +267,52 @@
       pullY = 0;
       if (shouldRefresh) void refreshPull();
     };
+
+    // Trackpad/mouse pull: a wheel gesture toward the top WHILE at the top
+    // has nothing else it can do — treat it as pull-to-refresh. (Touch
+    // screens fire touch events above; desktops only ever fire wheel.)
+    let wheelPull = 0;
+    let wheelReleaseTimer: ReturnType<typeof setTimeout> | null = null;
+    const releaseWheel = (): void => {
+      const shouldRefresh = pullY >= PULL_THRESHOLD_PX;
+      wheelPull = 0;
+      pullY = 0;
+      if (shouldRefresh) void refreshPull();
+    };
+    const onWheel = (event: WheelEvent): void => {
+      abortSmoothDrive(); // any wheel input takes over from the scroll drive
+      if (ptrBusy) return;
+      if (event.deltaY >= 0) {
+        // scrolling away from the top aborts an in-progress pull (no refresh)
+        if (wheelPull > 0) {
+          if (wheelReleaseTimer !== null) clearTimeout(wheelReleaseTimer);
+          wheelReleaseTimer = null;
+          wheelPull = 0;
+          pullY = 0;
+        }
+        return;
+      }
+      if (!atTop) return;
+      event.preventDefault(); // consume only the at-top pull-down
+      wheelPull += -event.deltaY;
+      pullY = Math.min(wheelPull * 0.5, 80);
+      if (wheelReleaseTimer !== null) clearTimeout(wheelReleaseTimer);
+      wheelReleaseTimer = setTimeout(releaseWheel, WHEEL_RELEASE_MS);
+    };
+
     el.addEventListener('scroll', onScroll, { capture: true, passive: true });
     el.addEventListener('touchstart', onStart, { passive: true });
     el.addEventListener('touchmove', onMove, { passive: false });
     el.addEventListener('touchend', onEnd);
+    el.addEventListener('wheel', onWheel, { passive: false });
     return () => {
+      abortSmoothDrive();
+      if (wheelReleaseTimer !== null) clearTimeout(wheelReleaseTimer);
       el.removeEventListener('scroll', onScroll, { capture: true });
       el.removeEventListener('touchstart', onStart);
       el.removeEventListener('touchmove', onMove);
       el.removeEventListener('touchend', onEnd);
+      el.removeEventListener('wheel', onWheel);
     };
   });
 
