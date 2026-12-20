@@ -3788,6 +3788,35 @@ navigation, landscape navbar).
   threshold, swipe strictness, landscape rail) pending user.
 
 
+### 2026-12-20 — Messages panel fill: flex layout replaces the 168px fudge (branch `fix/messages-panel-fill`)
+
+TODO 167 (and the 166 magic number it rode on): `<main class="panel">` was a
+content-sized block, so it stopped short of the viewport bottom, and
+`Messages.svelte` papered over the gap with `height: calc(100dvh - 168px)` —
+panel padding + title + bottom-bar clearance rolled into one magic number. The
+fudge drifted per nav mode: ~35px of dead space between list and footer bar,
+~100px above the bottom under the side rail (whose panel padding-bottom is just
+16px), and it shifted further with font scaling and safe-area insets.
+
+- **App.svelte:** `.shell` is now a flex column and `.panel` a flex column
+  with `flex: 1 1 auto` — the panel fills the viewport (or whatever the token
+  gate leaves of it). The nav-clearance `padding-bottom` is unchanged, so a
+  viewport-filling child ends a uniform `--evcc-space-3` (16px) above the
+  footer bar — and the rail branch's 16px `padding-bottom` gives the same
+  16px above the viewport bottom.
+- **Messages.svelte:** `.messages` swaps the `168px` calc for `flex: 1`
+  (keeping `min-height: 0`); `.list-wrap`'s existing flex bounds the scroller.
+  No viewport-unit arithmetic remains on the page.
+- **Tests:** two new pins in `web/tests/layout-contracts.test.ts` — the
+  shell/panel flex-column contract, and `.messages` sizing via `flex: 1` with
+  no viewport units or `calc()`.
+- **Gate:** `npm run check` green (build, lint, typecheck, root vitest,
+  vite build, svelte-check 0/0, web vitest incl. the 2 new pins).
+- **Validation:** dev server on http://localhost:5199 (fresh port for this
+  worktree); visual check of the Messages tab above the footer bar and at
+  rail widths (≥840px / landscape ≥600px) pending user.
+
+
 ## Queued plan — self-hosted ntfy (2026-11-01; NOT started)
 
 Purpose: (1) kill the "anyone who learns the topic name can publish/read it"
