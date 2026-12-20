@@ -66,10 +66,14 @@ and needs none.
 | GET | `/api/weather` | Hourly weather history for the weather bar |
 | GET | `/api/messages` | Cursor-paginated notification history + session test rows |
 | POST | `/api/messages/test` | Dispatch session-scoped test messages (`count`/`note`/`channels`) |
+| GET | `/api/push/public-key` | VAPID public key for `PushManager.subscribe()` |
+| POST | `/api/push/subscribe` | Store this device's push subscription (endpoint-keyed upsert) |
+| POST | `/api/push/unsubscribe` | Drop this device's push subscription (idempotent) |
 | GET | `/` | The built web app (`web/dist`) or a placeholder page |
 
 Anything else under `/api` — unknown paths **and** unregistered verbs
-(the sole POST is `/api/messages/test`) — is a JSON `404`
+(the registered POSTs are `/api/messages/test` and the two push
+subscription routes) — is a JSON `404`
 (`{"error":"no such endpoint: <METHOD> <path>"}`): the API has no
 control endpoints.
 
@@ -317,6 +321,37 @@ app-side rows live in memory for the daemon session only.
   `{ channel, ok, error? }` per requested channel — delivery failures
   report here, never in `daemon.log`.
 - Auth: the same bearer token as every other `/api` route.
+
+## Web Push
+
+Flow between this API, the web app, and the daemon's `webpush` fanout
+target:
+
+1. `GET /api/push/public-key` → `{ "publicKey": "…" }` — the VAPID keypair
+   is minted on first use into the credential store (`ensureVapidKeys()`),
+   same pattern as the bearer token.
+2. The app registers `/sw.js`, `Notification.requestPermission()` runs from
+   a direct user tap, then `PushManager.subscribe({ userVisibleOnly:
+   true, applicationServerKey })`.
+3. `POST /api/push/subscribe` with `{ endpoint, keys: { p256dh, auth } }`
+   → `{ "ok": true }` — an **upsert**: re-subscribing rotates the keys for
+   that endpoint, never duplicates it. Malformed bodies answer `400`.
+4. Every dispatched (gate-passing) event is pushed to all stored
+   subscriptions with the same `title`/`body` as `/api/messages`, TTL 1 h,
+   tagged per event type (a newer event of the same type supersedes the
+   displayed one); a `404`/`410` answer from the push service drops that
+   subscription from the store.
+5. `POST /api/push/unsubscribe` with `{ endpoint }` → `{ "ok": true }` —
+   idempotent (unknown endpoint still succeeds).
+
+Auth: the same bearer token as every other `/api` route.
+
+**iOS/iPadOS caveat:** Web Push on iOS/iPadOS requires **16.4+** and works
+only for the app **added to the Home Screen** (standalone PWA), with the
+permission prompt tied to a direct user gesture. The Messages tab detects
+that context and shows Add-to-Home-Screen guidance instead of the enable
+button — parity with desktop/Android is deliberately not promised for
+plain Safari tabs.
 
 ## Static serving
 
