@@ -163,6 +163,8 @@ AFTER ZOOX -- CONTINUE TASK:
 [ ] Need to design Then page container, to make information hierarchy clearer
 [ ] Design Now page
 [ ] Native style page swipe peek + scroll on page-to-page nav
+[ ] Remove `.messages` use of magic number `168px`, and magic numbers elsewhere in Messages.svelte CSS. The agent wrote "tuned in device QA" -- is there an expectation for me to do some specific QA?
+[ ] Padding on the <main class="panel"> element on Messages tab appears designed to accommodate the footer nav, but the container doesn't fill the viewport, it stops before the bottom. This results in wasted whitespace between the bottom of the scrolling list and the footer nav. Also, similar behavior exists across viewport sizes, and even when the footer nav is replaced with the side rail nav.
 
 ## Charts
 [ ] Simplify the legend to show only a single lineitem for grid export/import, and a single lineitem
