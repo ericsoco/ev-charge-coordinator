@@ -35,3 +35,5 @@ npm-debug.log*
 # Test
 coverage/
 .nyc_output/
+web/test-results/
+web/playwright-report/

@@ -45,5 +45,11 @@ jobs:
       - name: Web app (build + check)
         run: npm run check:web
 
+      - name: Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: E2E layout tests
+        run: npm run test:e2e
+
       - name: Python proxy compiles
         run: python -m py_compile python/franklin_proxy.py
