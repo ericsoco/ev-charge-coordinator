@@ -2,12 +2,15 @@
  * Source-level pins for layout/gesture CSS contracts that jsdom cannot
  * evaluate (media queries, touch-action): the bar↔rail swap must stay in
  * lockstep across App + Nav, the wide sys-readout must not re-enter the
- * landscape-rail content-box zone, and every chart container must opt into
- * vertical page scrolling (chartViewCore no longer cancels touchstart).
+ * landscape-rail content-box zone, every chart container must opt into
+ * vertical page scrolling (chartViewCore no longer cancels touchstart), and
+ * the panel must fill the viewport with Messages sizing against it rather
+ * than viewport-unit arithmetic.
  */
 import { describe, expect, it } from 'vitest';
 import appSource from '../src/App.svelte?raw';
 import navSource from '../src/components/Nav.svelte?raw';
+import messagesSource from '../src/pages/Messages.svelte?raw';
 import thenSource from '../src/pages/Then.svelte?raw';
 
 /** The component's `<style>` source (jsdom applies no styles from it). */
@@ -41,6 +44,28 @@ describe('landscape navigation rail', () => {
     expect(styleOf(thenSource)).toContain(
       '@media (min-width: 768px) and (orientation: portrait), (min-width: 840px)'
     );
+  });
+});
+
+describe('panel fill contract', () => {
+  it('App shell and panel are flex columns so the panel fills the viewport', () => {
+    // The panel used to be a content-sized block that stopped short of the
+    // bottom, and Messages compensated with a 168px viewport-unit fudge that
+    // drifted per nav mode (footer bar vs side rail).
+    const shell = ruleBody(styleOf(appSource), '.shell');
+    expect(shell).toMatch(/display:\s*flex/);
+    expect(shell).toMatch(/flex-direction:\s*column/);
+    const panel = ruleBody(styleOf(appSource), '.panel');
+    expect(panel).toMatch(/flex:\s*1/);
+    expect(panel).toMatch(/display:\s*flex/);
+    expect(panel).toMatch(/flex-direction:\s*column/);
+  });
+
+  it('Messages sizes against the panel, never against viewport units', () => {
+    const messages = ruleBody(styleOf(messagesSource), '.messages');
+    expect(messages).toMatch(/flex:\s*1/);
+    expect(messages).not.toMatch(/100d?vh/);
+    expect(messages).not.toMatch(/calc\(/);
   });
 });
 

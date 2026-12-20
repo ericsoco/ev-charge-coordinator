@@ -413,9 +413,10 @@
 </section>
 
 <style>
-  /* Single-column stack; the height bounds the list so IT scrolls (the
-     page itself stays put — required for virtualization + pull-to-refresh).
-     168 px ≈ panel padding + title + bottom nav; tuned in device QA. */
+  /* Single-column stack; flex-fills the panel, so the height bounds the list
+     (the page itself stays put — required for virtualization +
+     pull-to-refresh). The panel's own padding carries the nav clearance, so
+     no viewport-unit arithmetic lives here. */
   .messages {
     display: flex;
     flex-direction: column;
@@ -423,8 +424,8 @@
     width: 100%;
     max-width: 640px;
     margin: 0 auto;
+    flex: 1;
     min-height: 0;
-    height: calc(100dvh - 168px);
   }
 
   .title {
