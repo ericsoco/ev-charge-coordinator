@@ -311,3 +311,27 @@ describe('CredentialStore - read API bearer token', () => {
     expect(await reloaded.ensureApiToken()).toBe(token);
   });
 });
+
+describe('CredentialStore - Web Push VAPID keys', () => {
+  it('mints a keypair on first use and returns it thereafter', async () => {
+    const store = new mod.CredentialStore();
+    const keys = await store.ensureVapidKeys();
+    // web-push generates URL-safe base64: 87-char public / 43-char private.
+    expect(keys.publicKey).toMatch(/^[A-Za-z0-9_-]{87}$/);
+    expect(keys.privateKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(await store.ensureVapidKeys()).toEqual(keys);
+    // Persisted: a fresh instance (new process, next daemon start) agrees —
+    // the daemon's sends and GET /api/push/public-key must not diverge.
+    expect(await new mod.CredentialStore().ensureVapidKeys()).toEqual(keys);
+  });
+
+  it('merges alongside the API token (neither clobbers the other)', async () => {
+    const store = new mod.CredentialStore();
+    const token = await store.ensureApiToken();
+    const keys = await store.ensureVapidKeys();
+
+    const reloaded = new mod.CredentialStore();
+    expect(await reloaded.ensureApiToken()).toBe(token);
+    expect(await reloaded.ensureVapidKeys()).toEqual(keys);
+  });
+});
