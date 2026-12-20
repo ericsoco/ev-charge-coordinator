@@ -1236,6 +1236,36 @@ First half of the step-7 plan (above): six commits off the plan branch,
   Gate green: root **1247 passed / 2 skipped**, web **335/335**.
   Remaining device check: smooth-scroll *feel* after the fix (headless
   Chrome animates scroll too slowly to judge) → step 9.
+- **Follow-up 4 (live QA round 2 — both symptoms fixed + root-caused via
+  CDP):** (a) **Trackpad two-finger pull never fetched** (user's actual
+  gesture, confirmed) — PTR listened to touch events only. Added a wheel
+  path: at-top + `deltaY < 0` accumulates pull → 150 ms debounce release →
+  the same incremental `after=` refresh; wheel-down cancels; only the
+  at-top pull-down is consumed (normal scrolling untouched). CDP-verified:
+  indicator + `translateY(80px)` + exactly one `after=` GET. (b) **The
+  eased pill-tap "overshoots ~8px then snaps" outlived the anchoring fix.**
+  Captured over CDP: virtua's measurement corrections issue instant
+  `scrollBy(±8…18)` (`virtua_svelte.js:564`) *during*
+  `scrollTo({behavior:"smooth"})` — any instant scroll **cancels Chrome's
+  smooth animation** (deep replay froze permanently at 3463/3524). Fix in
+  two layers: a **resume drive** (200 ms stall watch re-armed by every
+  scroll event → re-issues the smooth scroll until it lands; user touch/
+  wheel aborts; 8-restart cap ends in instant alignment as a backstop) and
+  — the actual source — **why corrections fired**: rows were bimodal:
+  emoji titles (`"[evcc] ⚠️"`) inflate the line box (title 26 vs 18 px →
+  row 88 vs 80 px; measured per-element), and every mode switch is a
+  virtua correction. A **fixed title line box** (`height/line-height:
+  1.6em` + nowrap/ellipsis) made all rows a uniform 87.59 px. Result,
+  deep-tap replay before → after: corrections **9 → 0**, smooth-scroll
+  calls **9 → 1**, visible bumps **7 → 0** — one uninterrupted ease
+  3482 → 0 in ~1.1 s. `itemSize`/`scrollToIndex` experiments **not
+  adopted** (corrections eliminated at the source; one `itemSize` cannot
+  model real variance and risks estimator error); custom rAF scrubbing
+  stays rejected (it would overwrite virtua's alignment compensation and
+  *guarantee* visible jumps). Tests +4 (drive resume/abort, wheel
+  threshold/cancel): gate green — root **1246 passed / 3 skipped**, web
+  **339/339**, svelte-check 0/0. Commits `2314db0`, `790c128`,
+  `a29069e`.
 
 ### 2026-12-11 (28) — P2 step 7 execution plan recorded (sub-steps 7a → 7b)
 
