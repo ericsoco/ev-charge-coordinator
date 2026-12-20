@@ -3815,6 +3815,22 @@ fudge drifted per nav mode: ~35px of dead space between list and footer bar,
 - **Validation:** dev server on http://localhost:5199 (fresh port for this
   worktree); visual check of the Messages tab above the footer bar and at
   rail widths (≥840px / landscape ≥600px) pending user.
+- **Follow-up, same day (empty-list regression found in browser QA):** the
+  flex rewrite alone rendered NO rows — `.viewport`'s `height: 100%`
+  computed to **0px**. Percentage heights resolve only down a DEFINITE
+  chain; `.shell` was auto height + `min-height`, and virtua's scroller
+  carries an inline `height: 100%` + `contain: strict`, so against the
+  indefinite chain it landed at 0 and virtua rendered zero rows (jsdom tests
+  can't see this — no layout). Root fix: `.shell` now sets a definite
+  `height: 100vh/100dvh`; content taller than the viewport overflows it and
+  the document scrolls (verified: Then's 1242px page still scrolls, Now
+  fills exactly). The definite-height requirement is pinned in
+  layout-contracts.test.ts. Also corrected the bar clearance: noph-ui's
+  NavigationBar is `min-height: 4rem` (64px), not the assumed 80px — the
+  calc now uses `4rem`, yielding the intended uniform 16px gap above the
+  bar (matching the rail's 16px). Verified over CDP against the :5173 dev
+  server at 500×845 portrait (16px gap, 714px scroller, 11 rows, no page
+  scroll) and 1000×800 rail (16px to bottom, rail shown).
 
 
 ## Queued plan — self-hosted ntfy (2026-11-01; NOT started)
