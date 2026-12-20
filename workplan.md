@@ -1266,6 +1266,26 @@ First half of the step-7 plan (above): six commits off the plan branch,
   threshold/cancel): gate green — root **1246 passed / 3 skipped**, web
   **339/339**, svelte-check 0/0. Commits `2314db0`, `790c128`,
   `a29069e`.
+- **Follow-up 5 (live QA round 3 — arrival-scroll false fetch):** a
+  trackpad scroll that *started below* the top and arrived at it fetched
+  anyway — the wheel handler re-checked `atTop` on EVERY event, so once
+  the scroll hit the top mid-gesture (momentum included) the remainder of
+  the gesture registered as a pull. Fixed by **arming the burst once, at
+  its first event**: a wheel burst (one continuous gesture; ends after
+  `WHEEL_RELEASE_MS` of quiet or an opposite-direction event) only pulls
+  if it BEGAN at the top; a burst that began below stays a plain scroll
+  for its whole duration even after arriving (timer keeps it alive, no
+  `preventDefault`), and touch/cleanup now also clear burst state. Touch
+  is inherently per-gesture (`touchstart` gate) → mobile untouched, per
+  the report. Verified two ways: a jsdom regression test (scroll→600 →
+  wheels → arrival→0 → wheels → no indicator/no fetch; then a fresh
+  top-started gesture does fetch) and **real Chrome over CDP**: PHASE 1
+  arrival-scroll → indicator never shown, 0 requests; PHASE 2 pull-at-top
+  → indicator + exactly one `after=` GET. Gate green: root **1246
+  passed / 3 skipped**, web **340/340**, svelte-check 0/0. Commit
+  `dbf086b`. Boundary note: gesture = wheel events with <150 ms gaps; a
+  mouse wheel notched slowly at the top (gap >150 ms) starts a NEW burst
+  — which began at the top, so per the user's own rule it may pull.
 
 ### 2026-12-11 (28) — P2 step 7 execution plan recorded (sub-steps 7a → 7b)
 
