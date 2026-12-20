@@ -24,13 +24,14 @@ TypeScript/Node.js application that coordinates EV charging with home solar batt
 ```bash
 npm ci                # Install dependencies (lockfile-exact; includes the web/ workspace)
 npm run build         # Compile TypeScript
-npm run check         # build + lint + typecheck + unit tests + web app (gate for any change)
+npm run check         # build + lint + typecheck + unit tests + web app + e2e (gate for any change)
 npm run test          # unit tests only (vitest); live tests need RUN_LIVE_TESTS=1
 npm run lint          # ESLint
 npm run typecheck     # tsc --noEmit over src + tests
 npm run dev           # Run with tsx (dev mode)
 npm run dev:web       # Vite dev server for web/ (proxies /api → 127.0.0.1:3002)
 npm run check:web     # web/ workspace: vite build + svelte-check + its unit tests
+npm run test:e2e      # web/ Playwright layout e2e (starts its own vite on :5199, API mocked)
 npm run config:open   # open ~/.ev-charge-coordinator/config.json in the default editor
 npm run daemon-config:open  # open ~/.ev-charge-coordinator/daemon-config.json
 npm run start         # Run the interactive CLI (compiled)
@@ -62,10 +63,13 @@ python3 -m venv .venv && .venv/bin/pip install -r python/requirements.txt  # Pyt
 - **FranklinWH**: Uses `franklinwh` Python package, auth via username/password/gateway_id
 
 ## Testing
-- Run `npm run check` before landing any change (build + lint + typecheck + unit tests + web app)
-- CI (`.github/workflows/ci.yml`) runs the same gate on Node 24 and 26, plus
+- Run `npm run check` before landing any change (build + lint + typecheck + unit tests + web app + e2e)
+- CI (`.github/workflows/ci.yml`) runs the same gate on Node 24 and 26 — including the
+  Playwright layout e2e (`npx playwright install --with-deps chromium` first) — plus
   `python -m py_compile python/franklin_proxy.py`
 - Tests hitting the real FranklinWH / Tesla APIs are gated behind `RUN_LIVE_TESTS=1`
+- Layout behavior that jsdom can't see (media queries, height chains, virtualized
+  lists) is covered by `web/e2e/` — real-browser Playwright tests with a mocked API
 - Run `node dist/index.js --help` to verify CLI
 - Run `FRANKLIN_PROXY_TOKEN=dev python3 python/franklin_proxy.py` to test proxy startup (the proxy refuses to boot without a token)
 - Run `npm run test` to run tests with vitest
