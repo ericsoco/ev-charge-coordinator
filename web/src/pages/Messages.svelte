@@ -573,6 +573,16 @@
     display: block;
     font-weight: 600;
     font-size: 1rem;
+    /* Fixed line box. Emoji-bearing titles ("[evcc] ⚠️") inflate the
+       "normal" line box by ~8px, making rows bimodal (80 vs 88 measured) —
+       every mode switch is a virtua measurement correction, and each
+       correction's instant scrollBy cancels the pill-tap eased animation.
+       A fixed box also stops long titles from wrapping (same variance). */
+    height: 1.6em;
+    line-height: 1.6em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .row-body {
