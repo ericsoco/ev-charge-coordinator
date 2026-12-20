@@ -21,4 +21,12 @@ SIL Open Font License 1.1 (font) / MIT (CSS, LESS, and SASS)
   https://opensource.org/licenses/mit-license.html. The WMO code → icon
   mapping is replicated from open-meteo/open-meteo-website PR #1144 (MIT).
 
+Mozilla Public License, Version 2.0
+- web-push (https://github.com/web-push-libs/web-push) — VAPID key
+  generation and Web Push delivery for the daemon's web-push notifier,
+  added 2026-12. Copyright the web-push contributors. Licensed under the
+  MPL 2.0 (https://www.mozilla.org/en-US/MPL/2.0/); the copyleft applies
+  to the web-push files themselves, not to this project's MIT-licensed
+  code.
+
 Non-MIT attributions are appended here as dependencies land.
