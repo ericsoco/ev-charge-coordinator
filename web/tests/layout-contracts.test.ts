@@ -55,6 +55,11 @@ describe('panel fill contract', () => {
     const shell = ruleBody(styleOf(appSource), '.shell');
     expect(shell).toMatch(/display:\s*flex/);
     expect(shell).toMatch(/flex-direction:\s*column/);
+    // The shell height must be DEFINITE (100dvh, not min-height): virtua's
+    // scroller carries an inline height:100%, and an auto/min-height chain
+    // resolves it against an indefinite ancestor — 0px, zero rows rendered.
+    // ([^-\s] guards the match against `min-height: 100dvh`.)
+    expect(shell).toMatch(/(?:^|[\s;{])height:\s*100dvh/);
     const panel = ruleBody(styleOf(appSource), '.panel');
     expect(panel).toMatch(/flex:\s*1/);
     expect(panel).toMatch(/display:\s*flex/);
