@@ -32,6 +32,7 @@ import * as weather from '../../src/store/WeatherForecastStore.js';
 import * as weatherHistory from '../../src/store/WeatherHistoryStore.js';
 import * as decisions from '../../src/store/DecisionStore.js';
 import * as notifications from '../../src/store/NotificationStore.js';
+import * as pushSubs from '../../src/store/PushSubscriptionStore.js';
 import type {
   DecisionRow,
   EventRow,
@@ -204,6 +205,9 @@ describe('read pin (repository SELECTs ↔ interface keys)', () => {
     notifications.insertNotification(db, {
       tsMs: 1, type: 'test', title: 'pin', body: 'pin body',
     });
+    pushSubs.upsertSubscription(db, {
+      endpoint: 'https://push.example/pin', p256dh: 'k', auth: 'a', createdTsMs: 1,
+    });
 
     const reads: [string, object | null][] = [
       ['home_battery_samples', homeBattery.latestSample(db)],
@@ -215,13 +219,13 @@ describe('read pin (repository SELECTs ↔ interface keys)', () => {
       ['weather_history', weatherHistory.readRange(db, 0, 2)[0] ?? null],
       ['decisions', decisions.decisionForSession(db, 1)],
       ['notifications', notifications.recentNotifications(db, { limit: 1 }).rows[0] ?? null],
+      ['push_subscriptions', pushSubs.listSubscriptions(db)[0] ?? null],
     ];
     for (const [table, row] of reads) {
       expect(row, table).not.toBeNull();
       expect(sortedKeys(row!), table).toEqual([...FIXTURES[table]]);
     }
     // events has no repository reader yet — covered by the pins above.
-    // push_subscriptions gains its reader (and pin) with the Web Push wiring.
   });
 });
 
