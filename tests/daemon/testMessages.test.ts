@@ -8,7 +8,7 @@ import {
   SESSION_TEST_CAP,
   createTestMessagesDispatcher,
 } from '../../src/daemon/testMessages.js';
-import type { NotifierConfigEntry } from '../../src/notifiers/types.js';
+import type { NotificationEvent, NotifierConfigEntry } from '../../src/notifiers/types.js';
 
 describe('createTestMessagesDispatcher', () => {
   it('buffers app rows newest-first with negative ids and reports the leg', async () => {
@@ -99,5 +99,40 @@ describe('createTestMessagesDispatcher', () => {
     });
     const response = await dispatcher.dispatch({ count: 1, note: null, channels: ['ntfy'] });
     expect(response).toEqual({ ok: true, buffered: 0, legs: [] });
+  });
+
+  it('delivers the push leg through the injected webpush target when wired', async () => {
+    const sent: NotificationEvent[] = [];
+    const dispatcher = createTestMessagesDispatcher({
+      entries: [],
+      webPush: {
+        notify: async (event) => {
+          sent.push(event);
+        },
+      },
+      nowMs: () => 9_000,
+    });
+    const response = await dispatcher.dispatch({ count: 2, note: 'push', channels: ['push'] });
+    expect(response).toEqual({ ok: true, buffered: 0, legs: [{ channel: 'push', ok: true }] });
+    expect(sent.map((event) => event.type)).toEqual(['test', 'test']);
+    expect(dispatcher.buffer).toEqual([]);
+  });
+
+  it('reports a webpush failure as a leg error, never a throw', async () => {
+    const dispatcher = createTestMessagesDispatcher({
+      entries: [],
+      webPush: {
+        notify: async () => {
+          throw new Error('push service down');
+        },
+      },
+    });
+    const response = await dispatcher.dispatch({ count: 1, note: null, channels: ['push'] });
+    expect(response.ok).toBe(false);
+    expect(response.legs[0]).toEqual({
+      channel: 'push',
+      ok: false,
+      error: '[notify] webpush failed: push service down',
+    });
   });
 });

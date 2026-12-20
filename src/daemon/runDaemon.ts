@@ -26,11 +26,18 @@ import { createReTargeter, type ReTargeter } from './reTarget.js';
 import { createHandoverStage } from './handover.js';
 import { createTestMessagesDispatcher } from './testMessages.js';
 import { formatLocalTimestamp } from '../utils/time.js';
-import { buildNotifiers, notifierRequiresSecret, type NotifierSecrets } from '../notifiers/build.js';
+import {
+  buildNotifiers,
+  createPushGate,
+  notifierRequiresSecret,
+  type NotifierSecrets,
+} from '../notifiers/build.js';
 import { createNotifierFanout } from '../notifiers/fanout.js';
 import { createNotificationRecorder } from '../notifiers/record.js';
+import { createWebPushNotifier } from '../notifiers/webPush.js';
 import { createFailureThrottle } from '../notifiers/throttle.js';
-import type { Notifier } from '../notifiers/types.js';
+import type { NamedNotifier, Notifier } from '../notifiers/types.js';
+import * as pushStore from '../store/PushSubscriptionStore.js';
 import { createWeatherSampler, type FetchForecast } from './WeatherSampler.js';
 import { createWeatherHistoryTask } from './WeatherHistory.js';
 import { DEFAULT_WEATHER_POLICY } from '../utils/weather.js';
@@ -107,6 +114,28 @@ interface Prepared {
 const RETENTION_TASK_MS = 86_400_000;
 
 /**
+ * The app's own push channel: always-on (independent of the notifiers
+ * config — no subscriptions is a silent no-op, VAPID keys mint on the
+ * first real send) and curated by the push gate, exactly like ntfy/Slack.
+ * Unwrapping the gate is the one-line change to push the full stream.
+ */
+function webPushTarget(db: DatabaseSync, log: (message: string) => void): NamedNotifier {
+  return {
+    name: 'webpush',
+    notifier: createPushGate(
+      createWebPushNotifier({
+        getVapid: () => credentialStore.ensureVapidKeys(),
+        listSubscriptions: () => pushStore.listSubscriptions(db),
+        removeSubscription: (endpoint) => {
+          pushStore.removeSubscription(db, endpoint);
+        },
+        log,
+      })
+    ),
+  };
+}
+
+/**
  * The daemon's notification sink: a caller override (tests), else one fanout
  * built from config.notifiers + credential-store secrets. The secret read is
  * lazy — log-only configs never touch the credential store — and fails soft:
@@ -134,11 +163,9 @@ async function resolveNotifier(
   // written even when notifiers is [] (the config gates delivery clients,
   // not the history). Attached daemon-side only — CLI test sends never
   // reach the store (session-scoped test messages ride the API instead).
-  return createNotifierFanout(
-    buildNotifiers({ entries: options.config.notifiers, secrets, log }),
-    log,
-    createNotificationRecorder(db)
-  );
+  const targets = buildNotifiers({ entries: options.config.notifiers, secrets, log });
+  targets.push(webPushTarget(db, log));
+  return createNotifierFanout(targets, log, createNotificationRecorder(db));
 }
 
 async function prepare(options: RunDaemonOptions): Promise<Prepared> {
@@ -484,6 +511,7 @@ export async function startDaemon(options: RunDaemonOptions): Promise<DaemonHand
         ...(options.config.notifiers.some(notifierRequiresSecret)
           ? { getSecrets: () => credentialStore.getNotifierSecrets() }
           : {}),
+        webPush: webPushTarget(prepared.db, log).notifier,
         nowMs,
       });
       prepared.api = await startApiServer({

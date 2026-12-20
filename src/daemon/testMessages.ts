@@ -10,7 +10,7 @@
 import { buildNotifiers, type NotifierSecrets } from '../notifiers/build.js';
 import { createNotifierFanout } from '../notifiers/fanout.js';
 import { formatNotificationEvent, notificationTitle } from '../notifiers/format.js';
-import type { NotificationEvent, NotifierConfigEntry } from '../notifiers/types.js';
+import type { NotificationEvent, Notifier, NotifierConfigEntry } from '../notifiers/types.js';
 import type {
   ApiMessage,
   TestLegResult,
@@ -25,6 +25,12 @@ export interface TestMessagesDeps {
   entries: readonly NotifierConfigEntry[];
   /** Lazy secret read (ntfy/Slack), resolved once on first dispatch. */
   getSecrets?: () => Promise<NotifierSecrets | undefined>;
+  /**
+   * The daemon's gate-wrapped webpush target. Absent → the `push` leg is
+   * omitted (same semantics as an unconfigured channel); present → it is
+   * always available, independent of the notifiers config.
+   */
+  webPush?: Notifier;
   /** Injectable for tests; forwarded to the HTTP clients. */
   fetchImpl?: typeof fetch;
   nowMs?: () => number;
@@ -78,6 +84,9 @@ export function createTestMessagesDispatcher(
           .filter((target) => target.name !== 'log')
           .map((target) => [target.name, target])
       );
+      // The daemon's webpush target (already gate-wrapped) — one channel,
+      // always available, independent of the notifiers config.
+      if (deps.webPush !== undefined) targets.set('push', { name: 'webpush', notifier: deps.webPush });
       const legs: TestLegResult[] = [];
       let buffered = 0;
       for (const channel of request.channels) {
