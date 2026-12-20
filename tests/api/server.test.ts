@@ -1,8 +1,9 @@
 /**
  * Read-API HTTP surface: bearer auth on every /api route, dev-origin CORS,
- * /api/now + /api/series + /api/sessions + /api/messages shapes, JSON 404s
- * (no control endpoints), static/placeholder serving, and lifecycle.
- * Offline: temp store, ephemeral port (0), injected token + clock.
+ * /api/now + /api/series + /api/sessions + /api/messages shapes, the Web
+ * Push subscription routes, JSON 404s (no control endpoints),
+ * static/placeholder serving, and lifecycle. Offline: temp store, ephemeral
+ * port (0), injected token + clock.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as fs from 'fs';
@@ -11,6 +12,7 @@ import * as path from 'path';
 import type { DatabaseSync } from 'node:sqlite';
 import { openStore } from '../../src/store/database.js';
 import * as notificationStore from '../../src/store/NotificationStore.js';
+import * as pushSubs from '../../src/store/PushSubscriptionStore.js';
 import * as homeBattery from '../../src/store/HomeBatteryStore.js';
 import * as evStore from '../../src/store/EvStore.js';
 import * as sessionStore from '../../src/store/SessionStore.js';
@@ -166,6 +168,7 @@ describe('bearer auth (every /api route)', () => {
       '/api/sessions',
       '/api/weather?from=1&to=2',
       '/api/messages',
+      '/api/push/public-key',
     ]) {
       expect((await get(p, { token: null })).status, p).toBe(401);
     }
@@ -592,6 +595,117 @@ describe('POST /api/messages/test', () => {
       const res = await post(base, {});
       expect(res.status).toBe(503);
       expect((await json(res)).error).toContain('dispatcher');
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+describe('Web Push subscription routes', () => {
+  /** Dedicated server: the VAPID provider is injected so no test ever
+   *  mints keys into the real credential store. */
+  async function startPushServer(): Promise<{ base: string; server: ApiServerHandle }> {
+    const server = await startApiServer({
+      db,
+      token: TOKEN,
+      port: 0,
+      webDistDir: path.join(dir, 'no-web-dist'),
+      nowMs: () => NOW,
+      vapidKeys: async () => ({ publicKey: 'test-public-key', privateKey: 'test-private-key' }),
+    });
+    return { base: `http://127.0.0.1:${server.port}`, server };
+  }
+
+  function post(
+    base: string,
+    pathname: string,
+    body: unknown,
+    opts: { token?: string | null; raw?: string } = {}
+  ): Promise<Response> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (opts.token !== null) headers.Authorization = `Bearer ${opts.token ?? TOKEN}`;
+    return fetch(`${base}${pathname}`, {
+      method: 'POST',
+      headers,
+      body: opts.raw ?? JSON.stringify(body),
+    });
+  }
+
+  it('serves the injected VAPID public key', async () => {
+    const { base, server } = await startPushServer();
+    try {
+      const res = await fetch(`${base}/api/push/public-key`, {
+        headers: { Authorization: `Bearer ${TOKEN}` },
+      });
+      expect(res.status).toBe(200);
+      expect(await json(res)).toEqual({ publicKey: 'test-public-key' });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('subscribes, upserts keys, and unsubscribes idempotently', async () => {
+    const { base, server } = await startPushServer();
+    try {
+      const first = await post(base, '/api/push/subscribe', {
+        endpoint: 'https://push.test/sub-1',
+        keys: { p256dh: 'k1', auth: 'a1' },
+      });
+      expect(first.status).toBe(200);
+      expect(await json(first)).toEqual({ ok: true });
+
+      // Re-subscribe: keys rotate for the same endpoint, row count stays 1,
+      // created_ts_ms keeps its first write (injected clock is constant here,
+      // so assert shape rather than rotation of the timestamp).
+      await post(base, '/api/push/subscribe', {
+        endpoint: 'https://push.test/sub-1',
+        keys: { p256dh: 'k2', auth: 'a2' },
+      });
+      const rows = pushSubs.listSubscriptions(db);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ endpoint: 'https://push.test/sub-1', p256dh: 'k2', auth: 'a2' });
+
+      const unsub = await post(base, '/api/push/unsubscribe', { endpoint: 'https://push.test/sub-1' });
+      expect(unsub.status).toBe(200);
+      expect(await json(unsub)).toEqual({ ok: true });
+      expect(pushSubs.listSubscriptions(db)).toHaveLength(0);
+
+      const again = await post(base, '/api/push/unsubscribe', { endpoint: 'https://push.test/sub-1' });
+      expect(again.status).toBe(200);
+      expect(await json(again)).toEqual({ ok: true });
+    } finally {
+      pushSubs.removeSubscription(db, 'https://push.test/sub-1');
+      await server.close();
+    }
+  });
+
+  it('rejects malformed subscribe/unsubscribe bodies with 400', async () => {
+    const { base, server } = await startPushServer();
+    try {
+      expect((await post(base, '/api/push/subscribe', { endpoint: 'x' })).status).toBe(400);
+      expect((await post(base, '/api/push/subscribe', {})).status).toBe(400);
+      expect(
+        (
+          await post(base, '/api/push/subscribe', {
+            endpoint: 'x',
+            keys: { p256dh: '', auth: 'a' },
+          })
+        ).status
+      ).toBe(400);
+      expect((await post(base, '/api/push/unsubscribe', {})).status).toBe(400);
+      expect(pushSubs.listSubscriptions(db)).toHaveLength(0);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('answers a malformed JSON body as JSON, not HTML', async () => {
+    const { base, server } = await startPushServer();
+    try {
+      const res = await post(base, '/api/push/subscribe', undefined, { raw: '{"endpoint":' });
+      expect(res.status).toBe(400);
+      expect((await json(res)).error).toContain('valid JSON');
+      expect(res.headers.get('content-type')).toContain('application/json');
     } finally {
       await server.close();
     }

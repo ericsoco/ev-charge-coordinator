@@ -20,6 +20,7 @@ import express, {
 } from 'express';
 import { credentialStore } from '../utils/credentials.js';
 import { HOME_SITE } from '../store/types.js';
+import * as pushSubs from '../store/PushSubscriptionStore.js';
 import { ApiError } from './ApiError.js';
 import {
   parseTestRequest,
@@ -31,6 +32,7 @@ import {
 import { parseSeriesParams, querySeries } from './series.js';
 import type {
   ApiMessage,
+  PushSubscribeRequest,
   TestMessagesRequest,
   TestMessagesResponse,
 } from './types.js';
@@ -184,11 +186,17 @@ export interface ApiAppOptions {
    * Absent → POST /api/messages/test answers 503.
    */
   dispatchTest?: (request: TestMessagesRequest) => Promise<TestMessagesResponse>;
+  /**
+   * VAPID keypair provider for GET /api/push/public-key. Defaults to the
+   * credential store (mint-on-first-use); tests inject.
+   */
+  vapidKeys?: () => Promise<{ publicKey: string; privateKey: string }>;
 }
 
 export function createApiApp(options: ApiAppOptions): Application {
   const app = express();
   const nowMs = options.nowMs ?? Date.now;
+  const vapidKeys = options.vapidKeys ?? (() => credentialStore.ensureVapidKeys());
 
   // Design §7: the wrapped actuator waits here for the start/stop fast-follow;
   // No control routes are registered (GET-only reads below).
@@ -249,9 +257,53 @@ export function createApiApp(options: ApiAppOptions): Application {
     })
   );
 
+  // Web Push plumbing: key distribution + subscription storage (the daemon's
+  // webpush fanout target consumes what these write).
+  app.get(
+    '/api/push/public-key',
+    routeAsync(async (_req, res) => {
+      const { publicKey } = await vapidKeys();
+      res.json({ publicKey });
+    })
+  );
+
+  app.post(
+    '/api/push/subscribe',
+    jsonBody,
+    route((req, res) => {
+      const body = req.body as Partial<PushSubscribeRequest> | undefined;
+      const endpoint = typeof body?.endpoint === 'string' ? body.endpoint : '';
+      const p256dh = typeof body?.keys?.p256dh === 'string' ? body.keys.p256dh : '';
+      const auth = typeof body?.keys?.auth === 'string' ? body.keys.auth : '';
+      if (endpoint === '' || p256dh === '' || auth === '') {
+        throw new ApiError(
+          400,
+          'body must be { endpoint, keys: { p256dh, auth } } with non-empty strings'
+        );
+      }
+      // Upsert: a device re-subscribing rotates its keys, never duplicates.
+      pushSubs.upsertSubscription(options.db, { endpoint, p256dh, auth, createdTsMs: nowMs() });
+      res.json({ ok: true });
+    })
+  );
+
+  app.post(
+    '/api/push/unsubscribe',
+    jsonBody,
+    route((req, res) => {
+      const body = req.body as { endpoint?: unknown } | undefined;
+      if (typeof body?.endpoint !== 'string' || body.endpoint === '') {
+        throw new ApiError(400, 'body must be { endpoint }');
+      }
+      // Idempotent: dropping an unknown endpoint still answers ok.
+      pushSubs.removeSubscription(options.db, body.endpoint);
+      res.json({ ok: true });
+    })
+  );
+
   // JSON 404 for anything else under /api — unknown paths AND verbs with
   // no route (POST /api/now lands here: the API has no control endpoints;
-  // the sole registered POST is /api/messages/test above).
+  // the registered POSTs are /api/messages/test and the push routes above).
   app.use('/api', (req, res) => {
     res.status(404).json({ error: `no such endpoint: ${req.method} ${req.baseUrl}${req.path}` });
   });

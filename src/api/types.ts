@@ -221,3 +221,24 @@ export interface TestMessagesResponse {
   buffered: number;
   legs: TestLegResult[];
 }
+
+/** Mirror of GET /api/push/public-key — the VAPID application server key. */
+export interface PushPublicKeyResponse {
+  publicKey: string;
+}
+
+/** POST /api/push/subscribe body (the stored PushSubscriptionJSON subset). */
+export interface PushSubscribeRequest {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+}
+
+/** POST /api/push/unsubscribe body. */
+export interface PushUnsubscribeRequest {
+  endpoint: string;
+}
+
+/** Mirror of POST /api/push/subscribe and /api/push/unsubscribe. */
+export interface PushOkResponse {
+  ok: true;
+}
