@@ -50,6 +50,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   fetchMock.mockReset();
 });
 
@@ -180,6 +181,60 @@ describe('Messages — "N new" pill', () => {
   });
 });
 
+describe('Messages — pill-tap scroll drive (eased animation survives corrections)', () => {
+  /** Pill visible after one arrival-while-scrolled cycle. */
+  async function pillReady(): Promise<HTMLElement> {
+    fetchMock
+      .mockResolvedValueOnce(ok(envelope([row(2), row(1)])))
+      .mockResolvedValueOnce(ok(envelope([row(4), row(3), row(2), row(1)])));
+    const { container } = render(Messages);
+    await screen.findByText('title 2');
+    const scroller = container.querySelector('.fake-vlist')!;
+    scroller.scrollTop = 200;
+    scroller.dispatchEvent(new Event('scroll'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => expect(screen.getByText(/2 new/)).toBeDefined());
+    return container;
+  }
+
+  it('re-issues the smooth scroll after a virtua correction stalls it', async () => {
+    const container = await pillReady();
+    const scrollTo = vi.spyOn(Element.prototype, 'scrollTo');
+    await fireEvent.click(screen.getByText(/2 new/));
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo.mock.calls[0][0]).toEqual({ top: 0, behavior: 'smooth' });
+
+    // jsdom never animates: park the scroller mid-flight with no further
+    // scroll events — exactly the state a cancelling correction leaves.
+    const scroller = container.querySelector('.fake-vlist')!;
+    scroller.scrollTop = 500;
+    await waitFor(() => expect(scrollTo.mock.calls.length).toBeGreaterThan(1), {
+      timeout: 2500,
+    });
+    expect(scrollTo.mock.calls[1][0]).toEqual({ top: 0, behavior: 'smooth' });
+
+    // Landing ends the drive: once scrollTop reads 0, no more re-issues.
+    scroller.scrollTop = 0;
+    const settled = scrollTo.mock.calls.length;
+    await new Promise((r) => setTimeout(r, 350));
+    expect(scrollTo.mock.calls.length).toBeLessThanOrEqual(settled + 1);
+  });
+
+  it('aborts the drive when the user touches the list', async () => {
+    const container = await pillReady();
+    const scrollTo = vi.spyOn(Element.prototype, 'scrollTo');
+    await fireEvent.click(screen.getByText(/2 new/));
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+
+    container.querySelector('.fake-vlist')!.scrollTop = 500;
+    await fireEvent.touchStart(container.querySelector('.list-wrap')!, {
+      touches: [{ clientY: 100, clientX: 10 }],
+    });
+    await new Promise((r) => setTimeout(r, 350));
+    expect(scrollTo).toHaveBeenCalledTimes(1); // never re-issued
+  });
+});
+
 describe('Messages — pull-to-refresh', () => {
   it('ignores a short pull, refreshes past the threshold, and carries the swipe-ignore marker', async () => {
     fetchMock
@@ -225,6 +280,58 @@ describe('Messages — pull-to-refresh', () => {
     await fireEvent.touchStart(wrap, { touches: [{ clientY: 100, clientX: 10 }] });
     await fireEvent.touchMove(wrap, { touches: [{ clientY: 300, clientX: 10 }] });
     expect(container.querySelector('.pull-indicator.visible')).toBeNull();
+  });
+});
+
+describe('Messages — trackpad wheel pull-to-refresh', () => {
+  it('a two-finger pull at the top triggers the incremental refresh', async () => {
+    fetchMock
+      .mockResolvedValueOnce(ok(envelope([row(2), row(1)])))
+      .mockResolvedValueOnce(ok(envelope([row(3), row(2), row(1)])));
+    const { container } = render(Messages);
+    await screen.findByText('title 2');
+    const wrap = container.querySelector('.list-wrap')!;
+
+    await fireEvent.wheel(wrap, { deltaY: -120, bubbles: true, cancelable: true });
+    await waitFor(() =>
+      expect(container.querySelector('.pull-indicator.visible')).not.toBeNull()
+    );
+    // debounced release (150 ms) -> refresh, and it must be incremental
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2), { timeout: 2000 });
+    expect(String(fetchMock.mock.calls[1][0])).toContain('after=');
+    await waitFor(() =>
+      expect(container.querySelector('.pull-indicator.visible')).toBeNull()
+    );
+  });
+
+  it('a shallow pull releases without refreshing, and wheel-down cancels', async () => {
+    fetchMock.mockResolvedValueOnce(ok(envelope([row(2), row(1)])));
+    const { container } = render(Messages);
+    await screen.findByText('title 2');
+    const wrap = container.querySelector('.list-wrap')!;
+
+    // dy 40 → pullY 20 < 48: indicator shows, release does NOT refresh.
+    await fireEvent.wheel(wrap, { deltaY: -40, bubbles: true, cancelable: true });
+    await waitFor(() =>
+      expect(container.querySelector('.pull-indicator.visible')).not.toBeNull()
+    );
+    await waitFor(() =>
+      expect(container.querySelector('.pull-indicator.visible')).toBeNull(),
+      { timeout: 2000 }
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // A wheel-down mid-pull aborts the gesture without refreshing.
+    await fireEvent.wheel(wrap, { deltaY: -200, bubbles: true, cancelable: true });
+    await waitFor(() =>
+      expect(container.querySelector('.pull-indicator.visible')).not.toBeNull()
+    );
+    await fireEvent.wheel(wrap, { deltaY: 60, bubbles: true, cancelable: true });
+    await waitFor(() =>
+      expect(container.querySelector('.pull-indicator.visible')).toBeNull(),
+      { timeout: 2000 }
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 
