@@ -115,8 +115,10 @@
 > step 5b complete (session charging spans, 2026-12-02). Step 6 COMPLETE
 > (6a system monitor + linked zoom on 2026-12-02, 6b weather history path +
 > 6c weather bar overlay on 2026-12-03/04). Step 7 plan recorded 2026-12-11 —
-> **7a COMPLETE (Messages history + session test messages, 2026-12-11); next:
-> 7b (Web Push). See "Step 7 execution plan" below.**
+> **7a COMPLETE (Messages history + session test messages, 2026-12-11);
+> 7b COMPLETE (Web Push, 2026-12-20, branch `p2/step7b-web-push` — live device
+> QA pending); next: step 8 (history depth). See "Step 7 execution plan"
+> below.**
 > Design basis:
 > [requirements.md](./docs/requirements.md) 2026.Nov.07 entry, [design.md](./docs/design.md)
 > §3.9/§7 seams + §8, [charts-research.md](./docs/charts-research.md). Same discipline as
@@ -227,7 +229,7 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
    constraints before promising parity.
    *(Execution plan recorded 2026-12-11 — split into sub-steps 7a history /
    7b Web Push; see "Step 7 execution plan" below. **7a complete
-   2026-12-11** — Log entry 29.)*
+   2026-12-11 — Log entry 29; 7b complete 2026-12-20 — Log entry 30.**)*
 8. **History depth** — retention + rollups + Franklin home-side backfill feeding the
    1-year zoom (the EV BSoC line starts at our own sampling — "if available" per the
    requirement). Absorbs Open item 5.
@@ -654,6 +656,10 @@ own history; accepted).
   replacing the 2026-11-14 stub.
 
 #### Sub-step 7b — Web Push (branch `p2/step7b-web-push`)
+
+**COMPLETE 2026-12-20 — seven commits off main, Log entry 30 (live device QA
+pending: real push to a phone + iOS home-screen flow → step 9).** Plan as
+recorded:
 
 - **Server:** `web-push` (MPL-2.0 → `NOTICE` entry); VAPID keypair
   mint-on-first-use persisted via `credentials.ts` (re-splice + comment
@@ -1130,6 +1136,76 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 ## Log
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
+
+### 2026-12-20 (30) — P2 step 7b complete: Web Push (branch `p2/step7b-web-push`)
+
+Second half of the step-7 plan (above): seven commits off main, `npm run
+check` green after each — final gate: root **1264 passed / 2 skipped**,
+web **358/358**, svelte-check 0/0, Playwright e2e **3/3** (exit 0).
+
+- **Store/credentials:** `PushSubscriptionStore` (endpoint-keyed upsert
+  rotating keys, idempotent remove, list) + the `push_subscriptions`
+  schema **read pin** the 7a manifest comment deferred to this wiring;
+  `ensureVapidKeys()` mints the VAPID pair once into the credential
+  store (lazy `import('web-push')`, persisted like `ensureApiToken` —
+  daemon sends and `GET /api/push/public-key` agree across restarts).
+- **API:** `GET /api/push/public-key` (async `routeAsync` — a keychain
+  rejection maps to 500, never a hung request), `POST
+  /api/push/subscribe` (400 on malformed, UNIQUE-endpoint upsert),
+  `POST /api/push/unsubscribe` (idempotent) — all bearer + `jsonBody`
+  per-route (main's parser, not the old branch's global
+  `express.json()`), inheriting `Cache-Control: no-store`;
+  `docs/api.md` gains the endpoints-table rows + a Web Push section with
+  the iOS 16.4+ home-screen-only caveat.
+- **Fanout:** `notifiers/webPush.ts` (old-branch reuse, title/body =
+  `notificationTitle()`/`formatNotificationEvent()` as-is, TTL 1 h,
+  per-event `tag`, 404/410 → row dropped, other failures logged
+  per-subscription) — attached in `resolveNotifier` via a shared
+  `webPushTarget()` helper **wrapped in `createPushGate`** (curated
+  stream, identical to ntfy/Slack; unwrap = one line), always-on and
+  independent of `notifiers` config (empty store → no keychain read, the
+  common case). The test dispatcher gains a `webPush` dep; the `push`
+  leg is the one-line composition the plan promised — wired in
+  `startDaemon`. **Scope note:** the CLI's daemon-down fallback still
+  treats `push` as a daemon-only leg (7a's `daemonLegs` + "needs the
+  running daemon" message is untouched); the plan's context table reads
+  "yes" for that row, but the plan's later, more specific line ("one
+  line in the dispatcher composition") governs — revisit only if the
+  human wants direct-dispatch push.
+- **Web:** `lib/push.ts` (old-branch `PushPlatform` seam as-is:
+  `insecure`/`unsupported`/`needs-install`/`supported` matrix, enable
+  strictly from a click), `apiPost` + the three push calls, and the
+  enable card on the Messages tab (noph `Card`, denied/dismissed/failed
+  copy, iOS Add-to-Home-Screen + insecure-origin guidance instead of a
+  button). jsdom shows the insecure hint honestly (its
+  `isSecureContext` is undefined); the card's component suite lives in a
+  new `messagesPush.test.ts` with a per-file `vi.mock('../src/lib/push')`
+  so the fakery never leaks into the existing messages suite.
+- **PWA assets:** `sw.js` (push → `showNotification` with per-type tag;
+  click → focus-or-open), `manifest.webmanifest`, three icons +
+  dependency-free `generate-icons.mjs` (`npm run icons --workspace=
+  evcc-web`, verified idempotent), `index.html` gains theme-color /
+  manifest / apple-touch links. SW registers only inside `enablePush` —
+  no mount-time registration, so the e2e's exact-endpoint mocks stay
+  hermetic.
+- **Bundle delta (7b):** `web/dist/assets/index.js` 236,292 → 242,257
+  raw, **79,515 → 81,492 gz (+1,977 gz ≈ +2.0 kB)** for the push card +
+  push lib + API wrappers (PWA assets are outside the bundle).
+- **New/extended suites:** webPush (payload/VAPID/TTL/no-subscription
+  no-op/404-drop/keychain-propagation) + gate curation (log-only events
+  never send; test/decision/completion do), push-subscription store,
+  credentials VAPID mint-once, server push routes (injected VAPID so no
+  test ever mints into the real credential store; auth matrix gained
+  the public-key path), dispatcher push leg (wired/omitted/failure),
+  `pushSupport` matrix + fake-platform flows, Messages card component
+  (enable-from-click, denied copy, turn-off ordering, iOS/insecure
+  guidance).
+- **Live validation pending (user):** rebuild + restart the daemon from
+  this branch, open the app over Tailscale/https (secure context),
+  enable push from the Messages card, `evcc notify test --count 1` →
+  notification arrives while the app is closed; iOS requires
+  Add-to-Home-Screen first (16.4+). PR #89 stays open as reference
+  until the human closes it.
 
 ### 2026-12-11 (29) — P2 step 7a complete: Messages history + session test messages (branch `p2/step7a-messages-history`)
 
