@@ -84,11 +84,22 @@
   .shell {
     min-height: 100vh;
     min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
   }
 
+  /* Flex column so the panel fills the viewport (or whatever the token gate
+     leaves of it) instead of ending at its content, and so a height-bound
+     page (Messages) can fill the remaining space without viewport-unit
+     arithmetic. */
   .panel {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
     padding: var(--evcc-space-3, 16px);
-    /* Clears the fixed bottom bar + home-indicator inset (thumb zone). */
+    /* Content clearance above the fixed bottom bar + home-indicator inset
+       (thumb zone): the bar's own height + one space-3 gutter, so a
+       viewport-filling child ends a uniform 16px above the nav. */
     padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px) + var(--evcc-space-3, 16px));
   }
 
