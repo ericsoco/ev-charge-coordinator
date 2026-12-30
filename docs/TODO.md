@@ -160,9 +160,12 @@ AFTER ZOOX -- CONTINUE TASK:
 [X] Add a mobile native-style bounce to pans at the edge of the overall domain
 
 ## App overall
-[ ] Need to design Then page container, to make information hierarchy clearer
-[ ] Design Now page
 [ ] Native style page swipe peek + scroll on page-to-page nav
+[ ] Design Now page
+[ ] Add start/stop charging controls to Now page
+[ ] Add refresh button to Now page
+[ ] Add settings icon and replace "Push notifications" banner+toggle at top of Messages tab
+[ ] Need to design Then page container, to make information hierarchy clearer
 [ ] Remove `.messages` use of magic number `168px`, and magic numbers elsewhere in Messages.svelte CSS. The agent wrote "tuned in device QA" -- is there an expectation for me to do some specific QA?
 [X] Padding on the <main class="panel"> element on Messages tab appears designed to accommodate the footer nav, but the container doesn't fill the viewport, it stops before the bottom. This results in wasted whitespace between the bottom of the scrolling list and the footer nav. Also, similar behavior exists across viewport sizes, and even when the footer nav is replaced with the side rail nav.
 
