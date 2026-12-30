@@ -233,6 +233,8 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
 8. **History depth** — retention + rollups + Franklin home-side backfill feeding the
    1-year zoom (the EV BSoC line starts at our own sampling — "if available" per the
    requirement). Absorbs Open item 5.
+   *(Execution plan recorded 2026-12-30 — sub-steps 8a/8b; see "Step 8 execution
+   plan" below.)*
 9. **Live validation + docs** — cross-device QA (portrait/landscape/desktop,
    gestures), load/interaction perf budget (requirements 1b priorities), README
    "Graphical UX" section, closing Log entry.
@@ -704,6 +706,138 @@ recorded:
 - **Spinner refactor** must not perturb the chart harness (visual
   identical; one class rename swept with its tests).
 
+### Step 8 execution plan (recorded 2026-12-30; sub-steps 8a → 8b)
+
+Full plan for step 8 (History depth: retention + rollups + Franklin home-side
+backfill feeding the 1-year zoom), recorded before execution so the sub-steps
+can be picked up cold. One branch per sub-step (each independently landable),
+`npm run check` before every commit, a dated Log entry per sub-step. Absorbs
+Open item 5 (Franklin cloud-history backfill). **No web-app changes expected** —
+the 365 d chart domain (`MAX_SPAN_MS`) and auto-bucketing already exist; this
+step is store + daemon + API.
+
+#### Recon (verified 2026-12-30)
+
+- **Raw retention today:** `retentionDays` default 90 (`daemonConfig.ts`),
+  pruned daily (`retention-prune` task) from `home_battery_samples` /
+  `home_energy_counters` / `ev_samples`; sessions/events/decisions/
+  notifications never pruned.
+- **Series read path:** `querySeries` aggregates raw tables per request —
+  per-bucket `AVG` for `ev_soc`/`battery_soc`, trapezoid kWh (15-min gap cap)
+  for the six energy metrics. The auto-bucket ladder tops out at 1 d, so a
+  1-year window is ~365 daily buckets per series; `AUTO_MAX_POINTS` 400 bounds
+  every response. GROUP BY over a year of raw rows × 8 metrics is the latency
+  problem rollups solve.
+- **Chart domain:** `web MAX_SPAN_MS` = 365 d (requirement 2b: minimum zoom
+  shows one year "if available, and if performant"); server range cap ~3 y.
+- **Franklin history surface** (spike 2026-11-06, 10/10 probes code 200):
+  `getFhpElectricData` type 3 (`startDate` = 1st of month) returns per-day
+  arrays keyed by `deviceTimeArray` — `kwhSu` (solar), `kwhUtiIn`/`kwhUtiOut`
+  (grid import/export), `kwhFhpChg`/`kwhFhpDi` (battery charge/discharge),
+  `kwhLoad` (home load) — a 1:1 map onto the six integrate metrics, back to
+  commissioning (~2025). ≈ 1 GET per month of history. 5-min SoC detail exists
+  (`getFhpPowerByDay` `socArray`, 1 GET/day) — not needed for energy backfill.
+- **Migration numbers 001–008 taken** → the rollup table takes **009**
+  provisionally (allocated at merge time per AGENTS).
+
+#### Decisions (all user, 2026-12-30 unless noted)
+
+1. **Raw retention: `retentionDays` default 90 → 400.** Covers the 365 d chart
+   domain plus margin; knob semantics unchanged (raw-sample prune horizon).
+   Deploy note: existing `daemon-config.json` files were written from the old
+   template and carry `"retentionDays": 90` explicitly — the reconcile pass
+   never overrides present values, so the raise reaches live stores only via a
+   hand edit (`npm run daemon-config:open`). README row updated.
+2. **Hourly rollups, all 8 metrics, one long-format table** (migration 009):
+   `series_rollups(site_id, metric, source, bucket_start_ms, bucket_ms, value,
+   sample_count, UNIQUE(site_id, metric, source, bucket_start_ms))` — `value`
+   = kWh for integrate metrics, % for avg; `sample_count` = rows behind an avg
+   (re-bucketing weight). `bucket_ms` = 3_600_000 for sampled rollups,
+   86_400_000 for Franklin day rows.
+3. **Rollups computed from raw by `querySeries` itself** — the rollup builder
+   runs the same per-hour query (`bucketMs = 3_600_000`) the API would serve,
+   via an extracted `queryRawSeries` used by both. One integration definition
+   forever (gap cap, clamps, sign rules ride along).
+4. **Read path (`querySeries`):** `bucketMs < 3_600_000` → raw only (unchanged
+   path; raw now spans 400 d); `bucketMs ≥ 3_600_000` → rollups + a raw tail
+   (samples newer than the last completed rolled-up hour, on the fly) +
+   Franklin rows. Re-bucketing: integrate = SUM over contained rows; avg =
+   `SUM(value·sample_count)/SUM(sample_count)`.
+5. **Franklin rows live in the same table** (`source = 'franklin'`,
+   `bucket_ms` = 1 d) — one query surface. Per output bucket, **sample-sourced
+   rows win** over Franklin rows when both land in it (boundary-day overlap);
+   within-source rows sum/average normally.
+6. **Sub-native split:** a source row coarser than the requested bucket spreads
+   evenly across the target buckets it covers (preserves energy totals; keeps
+   kWh-per-bucket honest for the sys chart). Only Franklin's daily rows hit
+   this in practice (they serve the pre-sampling era).
+7. **SoC lines start at our own sampling** — EV *and* home BSoC. Backfill is
+   energy-only (the requirement's "if available"); Franklin's per-day
+   `socArray` backfill stays out of scope.
+8. **`AUTO_MAX_POINTS` stays 400** — raising it re-opens the SVG render-cost
+   question the D3 migration closed (Phase A decision 3).
+9. **Migration numbering:** 009 provisional — renumber at merge if another
+   branch stamps 009 first (AGENTS migration rule).
+
+#### Sub-step 8a — hourly rollups + retention raise (branch `p2/step8a-history-rollups`)
+
+1. Migration `009-series-rollups.ts` + `schema.ts` manifest + pin fixtures +
+   `database.test` table list (the manifest package deal). Row types +
+   `SeriesRollupStore.ts` (`upsertRollups`, `readRollups(range, metric)`).
+2. Extract `queryRawSeries` (today's raw SQL) out of `querySeries`; the rollup
+   builder (`src/daemon/SeriesRollups.ts`) computes every completed hour that
+   has raw samples but no rollup rows (idempotent upserts; boot backfill over
+   existing raw = one pass ≈ 400 d × 24 h × 8 metrics ≈ 77k rows), then hourly
+   thereafter (task beside `retention-prune`).
+3. `querySeries` dual path per decision 4 (+6); empty buckets still omitted.
+4. `retentionDays` default 90 → 400 (`DEFAULT_DAEMON_CONFIG`, README row).
+5. Tests: rollup builder (hour boundaries, gap cap inside hours, clamps match
+   raw path), re-bucketing (sum vs weighted mean), raw-tail stitch, sub-native
+   split, raw-vs-rollup parity (same window at bucket ≥ 1 h agrees within
+   trapezoid-boundary tolerance), prune/rollup ordering safety (prune cutoff =
+   min(retention, last rolled-up hour) so raw is never deleted un-rolled).
+
+Gate → commit `feat(store): hourly series rollups + 400-day raw retention` →
+Log.
+
+#### Sub-step 8b — Franklin home-side backfill (branch `p2/step8b-franklin-backfill`)
+
+1. Proxy route `GET /history/electric?startDate=YYYY-MM-DD` in
+   `python/franklin_proxy.py` — rides the spike's path (`_client._get` on
+   `api-energy/electric/getFhpElectricData`, `type=3`) and returns the day
+   arrays as-is (envelope unwrapped like the other routes); `py_compile` in CI
+   covers syntax.
+2. `FranklinWHService.getMonthlyEnergyHistory(startDate)` → typed daily rows
+   (map `kwhSu/kwhUtiIn/kwhUtiOut/kwhFhpChg/kwhFhpDi/kwhLoad` →
+   `solar/grid_import/grid_export/battery_charge/battery_discharge/home_load`;
+   null-array days dropped).
+3. Daemon task `FranklinHistoryBackfill` (boot + every 24 h beside
+   `WeatherHistory`): walk month starts back from `now − 1 d` to `now − 400 d`,
+   upsert `source='franklin'` rows (`bucket_ms` = 1 d, `bucket_start_ms` =
+   local-midnight epoch like the spike's `deviceTimeArray`), idempotent;
+   no-home/no-auth → skip with one-time notice (sampler pattern).
+4. Query precedence + sub-native split from decisions 5–6 land with this
+   sub-step (they only matter once Franklin rows exist).
+5. Tests: proxy-smoke additions (token + envelope), service mapping (parallel
+   arrays → rows, null-day skip), backfill chunking/idempotence, precedence
+   (sample row beats franklin in one bucket), split-evenly math.
+
+Gate → commit `feat(api): Franklin home-side energy backfill for deep history`
+→ Log.
+
+#### Step-8 risks / open items
+
+- **Existing configs keep 90 d** (decision 1 deploy note) — the deep tail is
+  rollup-only until hand-edited; README documents the one-line change.
+- **Trapezoid boundary drift** raw-vs-rollup (±1 pair at hour edges) — parity
+  test tolerance, not equality.
+- **Franklin daily rows at sub-day buckets** look sparse (1 point/day) —
+  correct by construction; the gap-dash rendering already handles sparseness.
+- **Storage growth:** +400 d raw ≈ order 1M rows total (charts-research budget
+  holds); rollups ≈ 77k rows/yr. Measure at 8a's gate and record.
+- **`sessions[].charging.energyKwh`** stays computable ~4.4× longer with 400 d
+  raw (side effect, no change needed).
+
 ### Fast-follows (queued, not started)
 
 - **Start/stop actuation from the app** — endpoints + consent semantics on the seam
@@ -1136,6 +1270,24 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 ## Log
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
+
+### 2026-12-30 (32) — P2 step 8 execution plan recorded (sub-steps 8a → 8b)
+
+Plan written before execution (branch `docs/step8-history-depth-plan`, docs
+only), at the user's request — same pattern as the step-7 plan so the
+sub-steps can be picked up cold. **Step 8 = History depth**: hourly series
+rollups + `retentionDays` 90 → 400 (raw depth for fine zooms) + Franklin
+home-side energy backfill feeding the 1-year zoom; absorbs Open item 5.
+Key decisions (all user, 2026-12-30): rollups for all 8 metrics in one
+long-format table (`series_rollups`, migration 009 provisional) computed via
+the same `queryRawSeries` the API serves; `querySeries` dual path — raw below
+1 h buckets, rollups + raw tail + Franklin day rows at/above; sample-sourced
+rows beat Franklin rows per bucket; sub-native rows split evenly; SoC lines
+start at our own sampling (energy backfill only); `AUTO_MAX_POINTS` stays 400.
+Deploy note flagged: existing `daemon-config.json` files pin
+`"retentionDays": 90` explicitly and need a hand edit. Full plan: **Step 8
+execution plan** above.
+
 ### 2026-12-30 (31) — 7b live QA: push never delivered → BadJwtToken root cause + honest-leg fix (branch `p2/step7b-web-push`)
 
 Live device QA of 7b found zero push delivery even though `notify test
