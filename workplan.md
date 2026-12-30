@@ -116,9 +116,9 @@
 > (6a system monitor + linked zoom on 2026-12-02, 6b weather history path +
 > 6c weather bar overlay on 2026-12-03/04). Step 7 plan recorded 2026-12-11 —
 > **7a COMPLETE (Messages history + session test messages, 2026-12-11);
-> 7b COMPLETE (Web Push, 2026-12-20, branch `p2/step7b-web-push` — live device
-> QA pending); next: step 8 (history depth). See "Step 7 execution plan"
-> below.**
+> 7b COMPLETE (Web Push, 2026-12-20; live QA found + fixed APNs
+> BadJwtToken on 2026-12-30 — Log 31, device retest pending); next:
+> step 8 (history depth). See "Step 7 execution plan" below.**
 > Design basis:
 > [requirements.md](./docs/requirements.md) 2026.Nov.07 entry, [design.md](./docs/design.md)
 > §3.9/§7 seams + §8, [charts-research.md](./docs/charts-research.md). Same discipline as
@@ -1136,6 +1136,47 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 ## Log
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
+### 2026-12-30 (31) — 7b live QA: push never delivered → BadJwtToken root cause + honest-leg fix (branch `p2/step7b-web-push`)
+
+Live device QA of 7b found zero push delivery even though `notify test
+--only push` reported success. Diagnosis + fixes; gate green after each:
+root **1265 passed / 3 skipped** (third skip environmental — the live
+`tesla-http-proxy` holds :4443), web **358/358**, svelte-check 0/0, e2e
+3/3.
+
+- **Root cause — VAPID subject `mailto:evcc@localhost`:** every send hit
+  APNs `403 {"reason":"BadJwtToken"}` (three attempts in daemon.log, all
+  carrying web-push's codeless "Received unexpected response code").
+  web-push's own localhost guard never fires for mailto subjects —
+  WHATWG `URL` parses no hostname out of a `mailto:` URI — so the failure
+  stays silent until APNs. A/B on the live subscription, same keys and
+  payload: localhost → 403, `https://app.transmote.com` → **201** (diag
+  push received on device). Subject pinned to `https://app.transmote.com`
+  (user, 2026-12-30); subscriptions bind to the keypair, not the
+  subject — no device re-subscribe needed. Regression pin:
+  `VAPID_SUBJECT` must start `https://` and never contain `localhost`.
+- **False `✓ push` leg:** the client swallowed send errors (log-only), so
+  the test dispatcher's fanout never saw a failure and the CLI reported
+  green while nothing delivered. Failures now rethrow after every
+  subscription was attempted — the daemon fanout isolates + logs the
+  rejection (same log line, now enriched), and `notify test --only push`
+  reports `✗` with the reason.
+- **Diagnosable errors:** `describeSendFailure` carries status code +
+  push-service body — `Received unexpected response code (403):
+  {"reason":"BadJwtToken"}` instead of web-push's codeless message.
+- **Checks that came back clean:** stored VAPID pair coherent (public ==
+  f(private)); subscription row present (Apple endpoint — iOS home-screen
+  PWA); daemon + web both the branch build.
+- **Decision (user, 2026-12-30): skip `/.well-known/security.txt`
+  (Option C).** Verified during diagnosis: push providers do not fetch it
+  (APNs accepted with no file), RFC 9116 security.txt is for
+  vulnerability contact and is inherently robot-visible, and honest.txt
+  is likewise optional. Revisit only if an external security-contact
+  channel becomes wanted.
+- **Retest pending (user):** `evcc daemon restart` (dist already rebuilt),
+  then `evcc notify test --note testing-push --only push` — delivery in
+  ~1–5 s plus an honest leg result either way. The home-screen badge
+  follows delivered notifications (system-managed; no separate API).
 
 ### 2026-12-20 (30) — P2 step 7b complete: Web Push (branch `p2/step7b-web-push`)
 
