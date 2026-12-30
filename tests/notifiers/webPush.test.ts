@@ -88,7 +88,7 @@ describe('createWebPushNotifier', () => {
     expect(options.sendImpl).not.toHaveBeenCalled();
   });
 
-  it('drops a subscription the push service reports gone (404/410)', async () => {
+  it('drops a subscription the push service reports gone (404/410), then surfaces it', async () => {
     const gone = Object.assign(new Error('Gone'), { statusCode: 410 });
     const { options, notifier } = makeNotifier({
       sendImpl: vi.fn(async () => {
@@ -96,23 +96,49 @@ describe('createWebPushNotifier', () => {
       }),
     });
 
-    await expect(notifier.notify(EVENT)).resolves.toBeUndefined();
+    await expect(notifier.notify(EVENT)).rejects.toThrow('Gone (410)');
 
     expect(options.removeSubscription).toHaveBeenCalledWith(SUB.endpoint);
     expect(options.log).toHaveBeenCalledWith('[notify] webpush dropped expired subscription (410)');
   });
 
-  it('logs other send failures without removing the subscription', async () => {
+  it('rethrows send failures enriched with code and push-service body', async () => {
     const { options, notifier } = makeNotifier({
       sendImpl: vi.fn(async () => {
-        throw new Error('push 500');
+        throw Object.assign(new Error('Received unexpected response code'), {
+          statusCode: 403,
+          body: '{"reason":"BadJwtToken"}',
+        });
       }),
     });
 
-    await expect(notifier.notify(EVENT)).resolves.toBeUndefined();
+    await expect(notifier.notify(EVENT)).rejects.toThrow(
+      'Received unexpected response code (403): {"reason":"BadJwtToken"}'
+    );
 
     expect(options.removeSubscription).not.toHaveBeenCalled();
-    expect(options.log).toHaveBeenCalledWith('[notify] webpush failed: push 500');
+    // The log line is the fanout's job now — it logs the rejection.
+    expect(options.log).not.toHaveBeenCalled();
+  });
+
+  it('attempts every subscription before throwing the first failure', async () => {
+    const second: PushSubscriptionRow = { ...SUB, id: 2, endpoint: 'https://push.example/b' };
+    const attempted: string[] = [];
+    const { notifier } = makeNotifier({
+      listSubscriptions: () => [SUB, second],
+      sendImpl: vi.fn(async (subscription) => {
+        attempted.push(subscription.endpoint);
+        if (subscription.endpoint === SUB.endpoint) throw new Error('first blew up');
+      }),
+    });
+
+    await expect(notifier.notify(EVENT)).rejects.toThrow('first blew up');
+    expect(attempted).toEqual([SUB.endpoint, second.endpoint]);
+  });
+
+  it('the VAPID subject is never localhost (APNs answers 403 BadJwtToken)', () => {
+    expect(VAPID_SUBJECT.startsWith('https://')).toBe(true);
+    expect(VAPID_SUBJECT.toLowerCase()).not.toContain('localhost');
   });
 
   it('propagates a VAPID-keychain failure for the fanout to isolate', async () => {
