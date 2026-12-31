@@ -708,11 +708,12 @@ recorded:
 
 ### Step 8 execution plan (recorded 2026-12-30; sub-steps 8a → 8b)
 
-Full plan for step 8 (History depth: retention + rollups + Franklin home-side
+Full plan for step 8 (History depth: retention + rollups + home-side energy
 backfill feeding the 1-year zoom), recorded before execution so the sub-steps
 can be picked up cold. One branch per sub-step (each independently landable),
 `npm run check` before every commit, a dated Log entry per sub-step. Absorbs
-Open item 5 (Franklin cloud-history backfill). **No web-app changes expected** —
+Open item 5 (cloud-history backfill; Franklin adapter is the first
+implementation of a vendor-neutral seam). **No web-app changes expected** —
 the 365 d chart domain (`MAX_SPAN_MS`) and auto-bucketing already exist; this
 step is store + daemon + API.
 
@@ -749,11 +750,15 @@ step is store + daemon + API.
    never overrides present values, so the raise reaches live stores only via a
    hand edit (`npm run daemon-config:open`). README row updated.
 2. **Hourly rollups, all 8 metrics, one long-format table** (migration 009):
-   `series_rollups(site_id, metric, source, bucket_start_ms, bucket_ms, value,
-   sample_count, UNIQUE(site_id, metric, source, bucket_start_ms))` — `value`
-   = kWh for integrate metrics, % for avg; `sample_count` = rows behind an avg
-   (re-bucketing weight). `bucket_ms` = 3_600_000 for sampled rollups,
-   86_400_000 for Franklin day rows.
+   `series_rollups(site_id, metric, source, provider, bucket_start_ms,
+   bucket_ms, value, sample_count, UNIQUE(site_id, metric, source, provider,
+   bucket_start_ms))` — `value` = kWh for integrate metrics, % for avg;
+   `sample_count` = rows behind an avg (re-bucketing weight). `bucket_ms` =
+   3_600_000 for sampled rollups, 86_400_000 for backfill day rows.
+   **`source` is a provenance class, not a vendor**: `'sample'` (our own
+   sensors) vs `'backfill'` (vendor cloud history); `provider` is the vendor
+   tag (e.g. `'franklinwh'`, adapter's `getName()`), pure provenance. The
+   query path keys on `source` only — vendor names never enter read logic.
 3. **Rollups computed from raw by `querySeries` itself** — the rollup builder
    runs the same per-hour query (`bucketMs = 3_600_000`) the API would serve,
    via an extracted `queryRawSeries` used by both. One integration definition
@@ -761,15 +766,16 @@ step is store + daemon + API.
 4. **Read path (`querySeries`):** `bucketMs < 3_600_000` → raw only (unchanged
    path; raw now spans 400 d); `bucketMs ≥ 3_600_000` → rollups + a raw tail
    (samples newer than the last completed rolled-up hour, on the fly) +
-   Franklin rows. Re-bucketing: integrate = SUM over contained rows; avg =
+   backfill rows. Re-bucketing: integrate = SUM over contained rows; avg =
    `SUM(value·sample_count)/SUM(sample_count)`.
-5. **Franklin rows live in the same table** (`source = 'franklin'`,
-   `bucket_ms` = 1 d) — one query surface. Per output bucket, **sample-sourced
-   rows win** over Franklin rows when both land in it (boundary-day overlap);
-   within-source rows sum/average normally.
+5. **Backfill rows live in the same table** (`source = 'backfill'`,
+   `bucket_ms` = 1 d) — one query surface. Per output bucket, **`sample` rows
+   win** over `backfill` rows when both land in it (boundary-day overlap);
+   within-source rows sum/average normally. Precedence keys on the provenance
+   class, so a second vendor's backfill needs zero query changes.
 6. **Sub-native split:** a source row coarser than the requested bucket spreads
    evenly across the target buckets it covers (preserves energy totals; keeps
-   kWh-per-bucket honest for the sys chart). Only Franklin's daily rows hit
+   kWh-per-bucket honest for the sys chart). Only backfill day rows hit
    this in practice (they serve the pre-sampling era).
 7. **SoC lines start at our own sampling** — EV *and* home BSoC. Backfill is
    energy-only (the requirement's "if available"); Franklin's per-day
@@ -800,30 +806,38 @@ step is store + daemon + API.
 Gate → commit `feat(store): hourly series rollups + 400-day raw retention` →
 Log.
 
-#### Sub-step 8b — Franklin home-side backfill (branch `p2/step8b-franklin-backfill`)
+#### Sub-step 8b — history backfill seam + Franklin adapter (branch `p2/step8b-history-backfill`)
 
 1. Proxy route `GET /history/electric?startDate=YYYY-MM-DD` in
    `python/franklin_proxy.py` — rides the spike's path (`_client._get` on
    `api-energy/electric/getFhpElectricData`, `type=3`) and returns the day
    arrays as-is (envelope unwrapped like the other routes); `py_compile` in CI
    covers syntax.
-2. `FranklinWHService.getMonthlyEnergyHistory(startDate)` → typed daily rows
-   (map `kwhSu/kwhUtiIn/kwhUtiOut/kwhFhpChg/kwhFhpDi/kwhLoad` →
-   `solar/grid_import/grid_export/battery_charge/battery_discharge/home_load`;
-   null-array days dropped).
-3. Daemon task `FranklinHistoryBackfill` (boot + every 24 h beside
-   `WeatherHistory`): walk month starts back from `now − 1 d` to `now − 400 d`,
-   upsert `source='franklin'` rows (`bucket_ms` = 1 d, `bucket_start_ms` =
-   local-midnight epoch like the spike's `deviceTimeArray`), idempotent;
-   no-home/no-auth → skip with one-time notice (sampler pattern).
+2. **Neutral history seam** (the `EVService.getChargingSchedule?()` pattern):
+   `src/types/battery.ts` gains `DailyEnergyRow` (vendor-neutral day-energy
+   DTO: `dayStartTsMs` + the six energy metrics as kWh) and optional
+   `BatteryService.getDailyEnergyHistory?(fromDate, toDate)` — date-range
+   shaped so no vendor wire quirk (Franklin's month-start `startDate`) leaks
+   upward. `FranklinWHService` implements it: proxy call + the vendor mapping
+   `kwhSu/kwhUtiIn/kwhUtiOut/kwhFhpChg/kwhFhpDi/kwhLoad` → the DTO's
+   `solar/gridImport/gridExport/batteryCharge/batteryDischarge/homeLoad`
+   (null-array days dropped; month-chunked internally). A second battery
+   vendor = implement the seam; nothing downstream changes.
+3. Daemon task `HistoryBackfill` (boot + every 24 h beside `WeatherHistory`,
+   consuming the **service seam, not the vendor**): walk back from `now − 1 d`
+   to `now − 400 d`, upsert `source='backfill'` rows (`provider` = adapter
+   `getName()`, `bucket_ms` = 1 d, `bucket_start_ms` = local-midnight epoch),
+   idempotent; no seam / no-home / no-auth → skip with one-time notice
+   (sampler pattern).
 4. Query precedence + sub-native split from decisions 5–6 land with this
-   sub-step (they only matter once Franklin rows exist).
-5. Tests: proxy-smoke additions (token + envelope), service mapping (parallel
-   arrays → rows, null-day skip), backfill chunking/idempotence, precedence
-   (sample row beats franklin in one bucket), split-evenly math.
+   sub-step (they only matter once backfill rows exist).
+5. Tests: seam contract (`DailyEnergyRow` mapping, range shape), proxy-smoke
+   additions (token + envelope), Franklin adapter (parallel arrays → rows,
+   null-day skip, internal month-chunking), backfill idempotence, precedence
+   (`sample` row beats `backfill` in one bucket), split-evenly math.
 
-Gate → commit `feat(api): Franklin home-side energy backfill for deep history`
-→ Log.
+Gate → commit `feat(api): vendor-neutral home-side energy backfill for deep
+history` → Log.
 
 #### Step-8 risks / open items
 
@@ -831,7 +845,7 @@ Gate → commit `feat(api): Franklin home-side energy backfill for deep history`
   rollup-only until hand-edited; README documents the one-line change.
 - **Trapezoid boundary drift** raw-vs-rollup (±1 pair at hour edges) — parity
   test tolerance, not equality.
-- **Franklin daily rows at sub-day buckets** look sparse (1 point/day) —
+- **Backfill day rows at sub-day buckets** look sparse (1 point/day) —
   correct by construction; the gap-dash rendering already handles sparseness.
 - **Storage growth:** +400 d raw ≈ order 1M rows total (charts-research budget
   holds); rollups ≈ 77k rows/yr. Measure at 8a's gate and record.
@@ -1281,9 +1295,16 @@ home-side energy backfill feeding the 1-year zoom; absorbs Open item 5.
 Key decisions (all user, 2026-12-30): rollups for all 8 metrics in one
 long-format table (`series_rollups`, migration 009 provisional) computed via
 the same `queryRawSeries` the API serves; `querySeries` dual path — raw below
-1 h buckets, rollups + raw tail + Franklin day rows at/above; sample-sourced
-rows beat Franklin rows per bucket; sub-native rows split evenly; SoC lines
-start at our own sampling (energy backfill only); `AUTO_MAX_POINTS` stays 400.
+1 h buckets, rollups + raw tail + backfill day rows at/above; `sample` rows
+beat `backfill` rows per bucket (provenance class, never a vendor name);
+sub-native rows split evenly; SoC lines start at our own sampling (energy
+backfill only); `AUTO_MAX_POINTS` stays 400. **Abstraction review (same day):
+vendor identity confined to the adapter** — `DailyEnergyRow` +
+optional `BatteryService.getDailyEnergyHistory?()` (the
+`EVService.getChargingSchedule?()` pattern), `provider` column = provenance
+tag, `HistoryBackfill` task consumes the seam; the Franklin wire quirks
+(month-start `startDate`, `kwhSu/…`) live only in `FranklinWHService` + the
+proxy route.
 Deploy note flagged: existing `daemon-config.json` files pin
 `"retentionDays": 90` explicitly and need a hand edit. Full plan: **Step 8
 execution plan** above.
