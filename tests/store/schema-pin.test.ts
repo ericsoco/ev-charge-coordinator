@@ -33,6 +33,7 @@ import * as weatherHistory from '../../src/store/WeatherHistoryStore.js';
 import * as decisions from '../../src/store/DecisionStore.js';
 import * as notifications from '../../src/store/NotificationStore.js';
 import * as pushSubs from '../../src/store/PushSubscriptionStore.js';
+import * as rollups from '../../src/store/SeriesRollupStore.js';
 import type {
   DecisionRow,
   EventRow,
@@ -41,6 +42,7 @@ import type {
   HomeEnergyCountersRow,
   NotificationRow,
   PushSubscriptionRow,
+  SeriesRollupRow,
   SessionOwnerRow,
   SessionRow,
   WeatherForecastRow,
@@ -108,6 +110,10 @@ const notificationFixture: NotificationRow = {
 const pushSubscriptionFixture: PushSubscriptionRow = {
   id: 0, siteId: 'home', endpoint: '', p256dh: '', auth: '', createdTsMs: 0,
 };
+const seriesRollupFixture: SeriesRollupRow = {
+  id: 0, siteId: 'home', metric: 'solar', source: 'sample', provider: 'evcc',
+  bucketStartMs: 0, bucketMs: 3_600_000, value: 0, sampleCount: 0,
+};
 
 const FIXTURES: Record<string, readonly string[]> = {
   home_battery_samples: sortedKeys(homeSample),
@@ -121,6 +127,7 @@ const FIXTURES: Record<string, readonly string[]> = {
   decisions: sortedKeys(decisionFixture),
   notifications: sortedKeys(notificationFixture),
   push_subscriptions: sortedKeys(pushSubscriptionFixture),
+  series_rollups: sortedKeys(seriesRollupFixture),
 };
 
 let db: DatabaseSync;
@@ -171,6 +178,17 @@ describe('DDL pin (introspected vs the pinned manifest)', () => {
       db.prepare('UPDATE notifications SET type = ? WHERE id = ?').run('bogus', id)
     ).toThrow(/CHECK constraint failed/);
   });
+
+  it('series_rollups.source rejects a value outside the CHECK enum', () => {
+    rollups.upsertRollups(db, [{
+      metric: 'solar', source: 'sample', provider: 'evcc',
+      bucketStartMs: 1, bucketMs: 3_600_000, value: 1, sampleCount: 1,
+    }]);
+    const id = rollups.readRollups(db, 'solar', 1, 2)[0]!.id;
+    expect(() =>
+      db.prepare('UPDATE series_rollups SET source = ? WHERE id = ?').run('log', id)
+    ).toThrow(/CHECK constraint failed/);
+  });
 });
 
 describe('interface pin (DDL columns ↔ row-interface keys)', () => {
@@ -208,6 +226,10 @@ describe('read pin (repository SELECTs ↔ interface keys)', () => {
     pushSubs.upsertSubscription(db, {
       endpoint: 'https://push.example/pin', p256dh: 'k', auth: 'a', createdTsMs: 1,
     });
+    rollups.upsertRollups(db, [{
+      metric: 'solar', source: 'sample', provider: 'evcc',
+      bucketStartMs: 0, bucketMs: 3_600_000, value: 1, sampleCount: 1,
+    }]);
 
     const reads: [string, object | null][] = [
       ['home_battery_samples', homeBattery.latestSample(db)],
@@ -220,6 +242,7 @@ describe('read pin (repository SELECTs ↔ interface keys)', () => {
       ['decisions', decisions.decisionForSession(db, 1)],
       ['notifications', notifications.recentNotifications(db, { limit: 1 }).rows[0] ?? null],
       ['push_subscriptions', pushSubs.listSubscriptions(db)[0] ?? null],
+      ['series_rollups', rollups.readRollups(db, 'solar', 0, 1)[0] ?? null],
     ];
     for (const [table, row] of reads) {
       expect(row, table).not.toBeNull();

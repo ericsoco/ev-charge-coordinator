@@ -8,6 +8,9 @@
  * `null`. Insert inputs use optional fields (`?`) that map to NULL when
  * absent — never undefined-in, NULL-out ambiguity.
  */
+// Pure type-only import (api/types.ts deliberately has no imports) — the
+// rollup table is keyed by the API's metric registry.
+import type { SeriesMetricName } from '../api/types.js';
 
 /**
  * The site enum. Storage enforces the same set via CHECK (site_id = 'home');
@@ -338,4 +341,41 @@ export interface NewPushSubscription {
   p256dh: string;
   auth: string;
   createdTsMs: number;
+}
+
+/**
+ * Provenance class for a rollup row — mirrored by the series_rollups.source
+ * CHECK (migration 009). 'sample' = computed from our own sensor samples;
+ * 'backfill' = vendor cloud history. Query logic keys on this class only,
+ * never on the `provider` vendor tag.
+ */
+export type SeriesRollupSource = 'sample' | 'backfill';
+
+/**
+ * One pre-aggregated bucket of a series metric (hourly for sampled rollups,
+ * daily for backfill day rows). `value` is kWh for integrate metrics and
+ * percent for avg; `sampleCount` is the row weight for re-bucketing (samples
+ * behind an avg, pairs behind an integrate).
+ */
+export interface SeriesRollupRow {
+  id: number;
+  siteId: SiteId;
+  metric: SeriesMetricName;
+  source: SeriesRollupSource;
+  /** Producing system ('evcc' for sampled rows, the vendor adapter for backfill). */
+  provider: string;
+  bucketStartMs: number;
+  bucketMs: number;
+  value: number;
+  sampleCount: number;
+}
+
+export interface NewSeriesRollup {
+  metric: SeriesMetricName;
+  source: SeriesRollupSource;
+  provider: string;
+  bucketStartMs: number;
+  bucketMs: number;
+  value: number;
+  sampleCount: number;
 }
