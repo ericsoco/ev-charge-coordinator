@@ -125,6 +125,9 @@ indicator.
 ## GET /api/series
 
 Server-side downsampling — the charts never pull raw sample rows.
+Hour-aligned buckets ≥ 1 h are served from stored hourly rollups plus a raw
+tail for hours not yet rolled; finer buckets aggregate raw samples on the
+fly.
 
 | Param | Required | Meaning |
 |---|---|---|

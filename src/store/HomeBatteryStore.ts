@@ -7,6 +7,7 @@
  * counters. Session energy = last − first counter row across the session.
  */
 import type { DatabaseSync } from 'node:sqlite';
+import { lastRolledHourMs } from './SeriesRollupStore.js';
 import {
   HOME_SITE,
   type HomeBatterySampleRow,
@@ -132,6 +133,10 @@ export function latestCounters(
 /**
  * Delete raw rows older than the retention window from both tables
  * (sessions/events/decisions are never pruned). Returns rows deleted.
+ *
+ * Ordering safety: the cutoff is capped at the last rolled-up hour, so raw
+ * samples are never deleted before the rollup builder has covered them —
+ * with no rollups yet the plain retention cutoff applies.
  */
 export function prune(
   db: DatabaseSync,
@@ -142,7 +147,8 @@ export function prune(
   if (!Number.isFinite(retentionDays) || retentionDays < 0) {
     throw new Error(`retentionDays must be >= 0 (got ${retentionDays})`);
   }
-  const cutoff = nowMs - retentionDays * 86_400_000;
+  const retentionCutoff = nowMs - retentionDays * 86_400_000;
+  const cutoff = Math.min(retentionCutoff, lastRolledHourMs(db, siteId) ?? Infinity);
   const samples = db
     .prepare('DELETE FROM home_battery_samples WHERE site_id = ? AND ts_ms < ?')
     .run(siteId, cutoff);

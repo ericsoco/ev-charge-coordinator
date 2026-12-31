@@ -110,4 +110,15 @@ export const EXPECTED_SCHEMA: readonly ExpectedTable[] = [
     columns: ['id', 'site_id', 'endpoint', 'p256dh', 'auth', 'created_ts_ms'],
     notNull: ['site_id', 'endpoint', 'p256dh', 'auth', 'created_ts_ms'],
   },
+  {
+    table: 'series_rollups',
+    columns: [
+      'id', 'site_id', 'metric', 'source', 'provider', 'bucket_start_ms',
+      'bucket_ms', 'value', 'sample_count',
+    ],
+    notNull: [
+      'site_id', 'metric', 'source', 'provider', 'bucket_start_ms',
+      'bucket_ms', 'value', 'sample_count',
+    ],
+  },
 ];

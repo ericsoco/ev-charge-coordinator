@@ -40,6 +40,7 @@ import type { NamedNotifier, Notifier } from '../notifiers/types.js';
 import * as pushStore from '../store/PushSubscriptionStore.js';
 import { createWeatherSampler, type FetchForecast } from './WeatherSampler.js';
 import { createWeatherHistoryTask } from './WeatherHistory.js';
+import { createSeriesRollupTask } from './SeriesRollups.js';
 import { DEFAULT_WEATHER_POLICY } from '../utils/weather.js';
 import { clearRuntimeState, readRuntimeState, writeRuntimeState } from '../services/ProcessManager.js';
 import {
@@ -375,6 +376,17 @@ async function prepare(options: RunDaemonOptions): Promise<Prepared> {
     createWeatherHistoryTask({
       db,
       getHomeLocation: options.getHomeLocation ?? (() => credentialStore.getHomeLocation()),
+      log,
+      nowMs,
+    })
+  );
+
+  // Rollups BEFORE the prune: retention-prune never deletes raw samples
+  // newer than the last rolled-up hour, and the rollup pass runs first so a
+  // boot's backfill completes before any cutoff is considered.
+  tasks.push(
+    createSeriesRollupTask({
+      db,
       log,
       nowMs,
     })

@@ -8,9 +8,14 @@
  * columns), attributing each sample pair to the LATER sample's bucket. Pairs
  * further apart than MAX_GAP_MS are skipped — a daemon outage is an
  * unobserved window, not energy.
+ *
+ * Reads at hour-aligned buckets ≥ 1 h are served from hourly rollups plus a
+ * raw tail (queryRollupSeries); everything else reads the raw tables
+ * directly (queryRawSeries — also the rollup builder's engine).
  */
 import type { DatabaseSync } from 'node:sqlite';
 import { HOME_SITE, type SiteId } from '../store/types.js';
+import { lastRolledHourMs, readRollups } from '../store/SeriesRollupStore.js';
 import { ApiError } from './ApiError.js';
 import { intParam } from './params.js';
 import type {
@@ -156,25 +161,48 @@ interface BucketRow {
   bucket: number | bigint;
   v?: number | bigint | null;
   kwh?: number | bigint | null;
+  /** avg: samples averaged; integrate: pairs integrated (re-bucketing weight). */
+  n?: number | bigint;
 }
 
 /**
- * Run the validated query with server-side downsampling. Both statements are
+ * One aggregated bucket: epoch-aligned start, aggregated value, and the row
+ * weight behind it (samples for avg, pairs for integrate).
+ */
+export interface SeriesBucket {
+  bucket: number;
+  value: number;
+  sampleCount: number;
+}
+
+/** Rollups serve reads at whole-hour buckets or coarser (hour-aligned). */
+export const ROLLUP_MIN_BUCKET_MS = 3_600_000;
+
+/**
+ * Run the raw-table query with server-side downsampling. Both statements are
  * fully parameterized; table/column/expression fragments come only from
  * SERIES_METRICS (never request input). W·ms ÷ 3.6e9 = kWh.
+ *
+ * The ONE integration definition: /api/series serves it directly for
+ * sub-hour buckets and for the raw tail of deeper reads, and the rollup
+ * builder stores it at a 1 h bucket (src/daemon/SeriesRollups.ts) — gap cap,
+ * clamps, and sign rules cannot drift between the two.
  */
-export function querySeries(
+export function queryRawSeries(
   db: DatabaseSync,
-  params: SeriesParams,
+  metric: SeriesMetricName,
+  fromMs: number,
+  toMs: number,
+  bucketMs: number,
   siteId: SiteId = HOME_SITE
-): SeriesResult {
-  const def = SERIES_METRICS[params.metric];
-  const { fromMs, toMs, bucketMs } = params;
+): SeriesBucket[] {
+  const def = SERIES_METRICS[metric];
   const rows: BucketRow[] =
     def.aggregation === 'avg'
       ? (db
           .prepare(
-            `SELECT CAST(ts_ms / ? AS INTEGER) * ? AS bucket, AVG(${def.column}) AS v
+            `SELECT CAST(ts_ms / ? AS INTEGER) * ? AS bucket, AVG(${def.column}) AS v,
+                    COUNT(${def.column}) AS n
                FROM ${def.table}
               WHERE site_id = ? AND ts_ms >= ? AND ts_ms <= ? AND ${def.column} IS NOT NULL
               GROUP BY bucket
@@ -192,7 +220,8 @@ export function querySeries(
                 WHERE site_id = ? AND ts_ms >= ? AND ts_ms <= ? AND ${def.column} IS NOT NULL
              )
              SELECT CAST(ts_ms / ? AS INTEGER) * ? AS bucket,
-                    SUM((prev_w + w) / 2.0 * (ts_ms - prev_ts)) / 3600000000.0 AS kwh
+                    SUM((prev_w + w) / 2.0 * (ts_ms - prev_ts)) / 3600000000.0 AS kwh,
+                    COUNT(*) AS n
                FROM s
               WHERE prev_ts IS NOT NULL AND ts_ms - prev_ts <= ?
               GROUP BY bucket
@@ -201,18 +230,114 @@ export function querySeries(
           .all(siteId, fromMs, toMs, bucketMs, bucketMs, MAX_GAP_MS) as unknown as BucketRow[]);
 
   const valueKey = def.aggregation === 'avg' ? 'v' : 'kwh';
-  const points: Array<[number, number]> = rows.map((row) => [
-    Number(row.bucket),
-    Number(row[valueKey]),
-  ]);
+  return rows.map((row) => ({
+    bucket: Number(row.bucket),
+    value: Number(row[valueKey]),
+    sampleCount: row.n === undefined ? 0 : Number(row.n),
+  }));
+}
+
+/**
+ * Rollup-backed read for hour-aligned buckets ≥ 1 h: stored rollup rows
+ * overlapping the window, re-bucketed to the requested size (integrate rows
+ * SUM, avg rows merge sample-count-weighted), plus a raw tail for samples
+ * newer than the last completed rolled-up hour.
+ *
+ * Re-bucketing notes:
+ * - a source row coarser than the target bucket (backfill day rows) spreads
+ *   evenly across the target buckets it covers, preserving energy totals;
+ * - seam: the raw tail's window starts at the tail hour, so the one pair
+ *   straddling that boundary drops (LAG is window-local) — the documented
+ *   ±1-pair raw-vs-rollup boundary drift, below any bucket's materiality;
+ * - rows overlap the window, so a row straddling `fromMs` contributes
+ *   wholly (the sub-day backfill case); sampled hour rows can only start at
+ *   or after the hour containing `fromMs`, matching the raw path's first
+ *   bucket for every hour-aligned bucket size.
+ */
+function queryRollupSeries(
+  db: DatabaseSync,
+  params: SeriesParams,
+  siteId: SiteId
+): SeriesBucket[] {
+  const { metric, fromMs, toMs, bucketMs } = params;
+  const def = SERIES_METRICS[metric];
+  const merged = new Map<number, { value: number; weight: number }>();
+
+  const add = (bucket: number, value: number, weight: number): void => {
+    const existing = merged.get(bucket);
+    if (existing === undefined) {
+      merged.set(bucket, { value, weight });
+      return;
+    }
+    if (def.aggregation === 'avg') {
+      const total = existing.weight + weight;
+      existing.value =
+        total === 0 ? value : (existing.value * existing.weight + value * weight) / total;
+      existing.weight = total;
+    } else {
+      existing.value += value;
+      existing.weight += weight;
+    }
+  };
+
+  for (const row of readRollups(db, metric, fromMs, toMs, siteId)) {
+    const target = Math.floor(row.bucketStartMs / bucketMs) * bucketMs;
+    const lastTarget =
+      Math.floor((row.bucketStartMs + row.bucketMs - 1) / bucketMs) * bucketMs;
+    const covers = (lastTarget - target) / bucketMs + 1;
+    if (covers === 1) {
+      add(target, row.value, row.sampleCount);
+      continue;
+    }
+    // Coarser-than-target source row (backfill day rows at a sub-day bucket).
+    const weight = row.sampleCount / covers;
+    const share = def.aggregation === 'avg' ? row.value : row.value / covers;
+    for (let i = 0; i < covers; i += 1) {
+      add(target + i * bucketMs, share, weight);
+    }
+  }
+
+  // Raw tail: samples newer than the last completed rolled-up hour, computed
+  // on the fly at the requested bucket. No rollups yet → the whole window.
+  const lastRolled = lastRolledHourMs(db, siteId, metric);
+  const tailFrom =
+    lastRolled === null ? fromMs : Math.max(fromMs, lastRolled + ROLLUP_MIN_BUCKET_MS);
+  if (tailFrom <= toMs) {
+    for (const bucket of queryRawSeries(db, metric, tailFrom, toMs, bucketMs, siteId)) {
+      add(bucket.bucket, bucket.value, bucket.sampleCount);
+    }
+  }
+
+  return [...merged.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([bucket, { value, weight }]) => ({ bucket, value, sampleCount: weight }));
+}
+
+/**
+ * Run the validated query with server-side downsampling. Sub-hour buckets
+ * read the raw tables directly; hour-aligned buckets ≥ 1 h read hourly
+ * rollups plus a raw tail (see queryRollupSeries). Empty buckets are omitted
+ * in both paths.
+ */
+export function querySeries(
+  db: DatabaseSync,
+  params: SeriesParams,
+  siteId: SiteId = HOME_SITE
+): SeriesResult {
+  const def = SERIES_METRICS[params.metric];
+  const { metric, fromMs, toMs, bucketMs } = params;
+  const buckets =
+    bucketMs >= ROLLUP_MIN_BUCKET_MS && bucketMs % ROLLUP_MIN_BUCKET_MS === 0
+      ? queryRollupSeries(db, params, siteId)
+      : queryRawSeries(db, metric, fromMs, toMs, bucketMs, siteId);
   return {
-    metric: params.metric,
+    metric,
     unit: def.unit,
     aggregation: def.aggregation,
     from: fromMs,
     to: toMs,
     bucketMs,
-    points,
+    points: buckets.map((bucket) => [bucket.bucket, bucket.value]),
   };
 }
 

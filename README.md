@@ -495,7 +495,7 @@ loudly), and secrets (home location, notifier topics/webhook URLs) never live he
 | `weatherFetchSec` | `86400` | Weather forecast fetch cadence, seconds (integer 60–604800) |
 | `weatherBufferAdjPercent` | `0` | Extra house-battery reserve added to the charge-limit buffer on a low-solar outlook, percent (integer 0–30); `0` = off |
 | `weatherSolarThresholdWhM2` | `2000` | Next-24h daylight integral (Wh/m²) below which the outlook counts as low (integer 1–100000) |
-| `retentionDays` | `90` | Raw-sample retention window; the daemon prunes daily (integer 1–3650) |
+| `retentionDays` | `400` | Raw-sample retention window; the daemon prunes daily and never before a sample's hour is rolled up (integer 1–3650). Config files written before the 2026-12 default raise carry `90` explicitly — hand-edit to adopt 400 |
 | `autoStart.enabled` | `false` | Master actuation switch: `false` evaluates and records decisions but charges nothing (see [Auto-start decisions](#auto-start-decisions-on-vehicle-plug-in)) |
 | `autoStart.filters` | `[{"type": "always"}]` | Ordered filter chain; all must pass (`AND`). Entries are `{"type": "always"}` or `{"type": "geofence", "radiusM": <meters>}`; an empty chain admits every plug-in |
 | `scheduledCharging.prioritize` | `true` | Yield to the car's OEM charging schedule: decline plug-ins inside schedule windows and hand managed sessions over when a window opens |

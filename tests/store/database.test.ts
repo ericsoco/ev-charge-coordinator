@@ -74,6 +74,7 @@ describe('openStore', () => {
           'push_subscriptions',
           'session_owners',
           'sessions',
+          'series_rollups',
           'weather_forecasts',
           'weather_history',
         ].sort()

@@ -105,7 +105,7 @@ export const DEFAULT_DAEMON_CONFIG: Readonly<DaemonConfig> = Object.freeze<Daemo
   weatherFetchSec: 86_400,
   weatherBufferAdjPercent: 0,
   weatherSolarThresholdWhM2: 2_000,
-  retentionDays: 90,
+  retentionDays: 400,
   autoStart: {
     enabled: false,
     filters: [{ type: 'always' }],

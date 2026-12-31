@@ -5,6 +5,7 @@
  * time by the geofence against the secret home location.
  */
 import type { DatabaseSync } from 'node:sqlite';
+import { lastRolledHourMs } from './SeriesRollupStore.js';
 import {
   HOME_SITE,
   type EvSampleRow,
@@ -82,6 +83,10 @@ export function latestSample(
  * Delete raw rows older than the retention window. Returns rows deleted.
  * (Both raw-sample tables share the retention policy; HomeBatteryStore.prune
  * covers the battery side.)
+ *
+ * Ordering safety: the cutoff is capped at the last rolled-up hour, so raw
+ * samples are never deleted before the rollup builder has covered them —
+ * with no rollups yet the plain retention cutoff applies.
  */
 export function prune(
   db: DatabaseSync,
@@ -92,7 +97,8 @@ export function prune(
   if (!Number.isFinite(retentionDays) || retentionDays < 0) {
     throw new Error(`retentionDays must be >= 0 (got ${retentionDays})`);
   }
-  const cutoff = nowMs - retentionDays * 86_400_000;
+  const retentionCutoff = nowMs - retentionDays * 86_400_000;
+  const cutoff = Math.min(retentionCutoff, lastRolledHourMs(db, siteId) ?? Infinity);
   const result = db
     .prepare('DELETE FROM ev_samples WHERE site_id = ? AND ts_ms < ?')
     .run(siteId, cutoff);
