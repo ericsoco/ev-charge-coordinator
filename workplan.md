@@ -107,7 +107,8 @@
    direction/cause.
 5. **Franklin cloud-history backfill** — 1–2 Flask proxy methods + baseline ingestion
    (design §6; spike-verified 2026-11-06, 10/10 probes). **Absorbed into P2 step 8**
-   (home-side history feeding the 1-year chart) — no separate implementation.
+   (home-side history feeding the 1-year chart) — **closed 2026-12-31 (step 8b,
+   Log 34).**
 
 ## P2 — graphical UX (active plan)
 
@@ -117,9 +118,10 @@
 > 6c weather bar overlay on 2026-12-03/04). Step 7 plan recorded 2026-12-11 —
 > **7a COMPLETE (Messages history + session test messages, 2026-12-11);
 > 7b COMPLETE (Web Push, 2026-12-20; live QA found + fixed APNs
-> BadJwtToken on 2026-12-30 — Log 31, device retest pending); 8a COMPLETE
-> (hourly rollups + 400-day raw retention, 2026-12-31 — Log 33); next:
-> step 8b (history backfill). See "Step 8 execution plan" below.**
+> BadJwtToken on 2026-12-30 — Log 31, device retest pending); step 8
+> COMPLETE (8a hourly rollups + 400-day retention and 8b history backfill,
+> 2026-12-31 — Logs 33/34, live backfill probe pending); next:
+> step 9 (live validation + docs). See "Step 8 execution plan" below.**
 > Design basis:
 > [requirements.md](./docs/requirements.md) 2026.Nov.07 entry, [design.md](./docs/design.md)
 > §3.9/§7 seams + §8, [charts-research.md](./docs/charts-research.md). Same discipline as
@@ -235,7 +237,8 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
    1-year zoom (the EV BSoC line starts at our own sampling — "if available" per the
    requirement). Absorbs Open item 5.
    *(Execution plan recorded 2026-12-30 — sub-steps 8a/8b; see "Step 8 execution
-   plan" below. **8a complete 2026-12-31 — Log 33; next 8b.**)*
+   plan" below. **COMPLETE 2026-12-31 — 8a Log 33, 8b Log 34; live backfill
+   probe queued for step 9.**)*
 9. **Live validation + docs** — cross-device QA (portrait/landscape/desktop,
    gestures), load/interaction perf budget (requirements 1b priorities), README
    "Graphical UX" section, closing Log entry.
@@ -1285,6 +1288,58 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 ## Log
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
+
+### 2026-12-31 (34) — P2 step 8b complete: history backfill seam + Franklin adapter → **step 8 DONE** (branch `p2/step8b-history-backfill`, stacked on 8a)
+
+Executed the recorded 8b plan; gate green — root **1307 passed / 2 skipped**,
+web **358/358**, e2e **3/3**, proxy-smoke **13/13**, `py_compile` clean.
+Commit `feat(api): vendor-neutral home-side energy backfill for deep
+history`. What landed:
+
+- **Proxy route:** `GET /history/electric?startDate=YYYY-MM-DD` in
+  `franklin_proxy.py` — rides `_client._get` on
+  `api-energy/electric/getFhpElectricData` with `type=3` through `run_read`
+  (retries), returns the envelope's `result` unwrapped (day arrays as-is;
+  `result: null` → JSON null body), 400s a malformed `startDate`, and raises
+  loudly on a non-200 envelope code (500 with details) instead of silently
+  reading an error as "no data". The month-start quirk stays in the service
+  (route only validates + passes through).
+- **Seam:** `DailyEnergyRow` (six energy metrics + local-midnight
+  `dayStartTsMs`, kWh — energy only, never SoC per decision 7) and optional
+  `BatteryService.getDailyEnergyHistory?(fromDate, toDate)` — date-range
+  shaped so no Franklin wire detail leaks upward (the
+  `EVService.getChargingSchedule?()` pattern).
+- **Adapter:** `FranklinWHService.getDailyEnergyHistory` month-chunks
+  internally (one GET per month, ~14 for the horizon), filters to the
+  requested inclusive range; pure exported `parseHistoryDay` (YYYY-MM-DD →
+  local midnight; epoch/ISO accepted defensively) and `mapHistoryMonth`
+  (parallel arrays → DTO; all-null days dropped, partial days 0-filled).
+- **`HistoryBackfill` task** (`src/daemon/HistoryBackfill.ts`): boot + 24 h
+  (fixed constant), range `[now−400d, now−1d]` as local dates, six
+  `source='backfill'` rows per day (`bucket_ms` 1 d, `provider =
+  adapter.getName()`), idempotent upserts; consumes the **seam only** —
+  skip with one-time notice when the battery service is absent, seam-less,
+  or unauthenticated (sampler pattern).
+- **Query precedence (decision 5)** landed here as planned: the read path
+  keeps a per-provenance-class map — `sample` rows + raw tail win per output
+  bucket; backfill fills only buckets sampling never touched (pre-sampling
+  era **and** intra-day gaps). (Sub-native split had already landed in 8a.)
+- **Tests:** seam/mapping/range/chunking (`franklin-history.test.ts`),
+  task idempotence + range shape + skip matrix (`history-backfill.test.ts`),
+  precedence + split (`series-rollups.test.ts`), proxy token/envelope/400/500
+  contract via Flask test client + no-token fetch (`proxy-smoke.test.ts`,
+  11 → 13), run-daemon task count 6 → 7.
+- **Interpretation flagged:** the plan's "no-home" skip condition — home
+  location is not a dependency of Franklin cloud energy history (unlike the
+  weather fetcher), so the implemented skip set is *no service / no seam /
+  no auth*; no home-location gate added.
+- **Open item 5 (Phase-1 carryover) is now fully absorbed and closed.**
+- **For step 9 QA:** first live run happens at the next daemon boot — expect
+  `[daemon] history-backfill upserted N daily rows (…)` in daemon.log and
+  backfill-tinted deep history on the Then chart; a live route probe against
+  the real account is the remaining verification.
+
+Next: step 9 — live validation + docs.
 
 ### 2026-12-31 (33) — P2 step 8a complete: hourly rollups + 400-day raw retention (branch `p2/step8a-history-rollups`)
 
