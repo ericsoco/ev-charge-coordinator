@@ -17,7 +17,8 @@ import type {
   BatteryCredentials,
   BatteryFullStats,
   BatteryCurrentStats,
-  BatteryTotals
+  BatteryTotals,
+  DailyEnergyRow,
 } from '../types/battery.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -235,6 +236,89 @@ interface FranklinStatsResponse {
     v2l_export: number;
     v2l_import: number;
   };
+}
+
+/** Wire shape of /history/electric's UNWRAPPED result (Franklin type=3): parallel per-day arrays. */
+interface FranklinHistoryMonth {
+  deviceTimeArray?: unknown;
+  kwhSu?: unknown;
+  kwhUtiIn?: unknown;
+  kwhUtiOut?: unknown;
+  kwhFhpChg?: unknown;
+  kwhFhpDi?: unknown;
+  kwhLoad?: unknown;
+}
+
+/**
+ * Parse one deviceTimeArray entry to the day's start, epoch ms. Franklin
+ * sends `YYYY-MM-DD` date strings for day buckets (type=3) — those become
+ * LOCAL midnight, matching the rollup table's day-row semantics. Epoch
+ * seconds/ms and full ISO strings are accepted defensively. Null when the
+ * entry cannot be read.
+ */
+export function parseHistoryDay(entry: unknown): number | null {
+  if (typeof entry === 'number' && Number.isFinite(entry)) {
+    return entry > 1e11 ? entry : entry * 1000; // ms beyond 1973 / s beyond 1970
+  }
+  if (typeof entry !== 'string') return null;
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(entry.trim());
+  if (dateOnly) {
+    return new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3])).getTime();
+  }
+  const parsed = Date.parse(entry);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+function finite(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * Map one month's payload to day rows. Days whose six metric arrays are all
+ * null/absent are dropped (the vendor's empty-history signature); a day with
+ * SOME values treats the missing ones as 0. Pure — unit-tested directly.
+ */
+export function mapHistoryMonth(payload: FranklinHistoryMonth | null | undefined): DailyEnergyRow[] {
+  if (!payload || !Array.isArray(payload.deviceTimeArray)) return [];
+  const column = (values: unknown): unknown[] => (Array.isArray(values) ? values : []);
+  const solar = column(payload.kwhSu);
+  const gridImport = column(payload.kwhUtiIn);
+  const gridExport = column(payload.kwhUtiOut);
+  const batteryCharge = column(payload.kwhFhpChg);
+  const batteryDischarge = column(payload.kwhFhpDi);
+  const homeLoad = column(payload.kwhLoad);
+
+  const rows: DailyEnergyRow[] = [];
+  payload.deviceTimeArray.forEach((entry, index) => {
+    const dayStartTsMs = parseHistoryDay(entry);
+    if (dayStartTsMs === null) return;
+    const values = [
+      solar[index],
+      gridImport[index],
+      gridExport[index],
+      batteryCharge[index],
+      batteryDischarge[index],
+      homeLoad[index],
+    ];
+    if (values.every((value) => value === null || value === undefined)) return; // null-array day
+    rows.push({
+      dayStartTsMs,
+      solar: finite(solar[index]) ?? 0,
+      gridImport: finite(gridImport[index]) ?? 0,
+      gridExport: finite(gridExport[index]) ?? 0,
+      batteryCharge: finite(batteryCharge[index]) ?? 0,
+      batteryDischarge: finite(batteryDischarge[index]) ?? 0,
+      homeLoad: finite(homeLoad[index]) ?? 0,
+    });
+  });
+  return rows;
+}
+
+/** `YYYY-MM-DD` for the LOCAL calendar day containing ts. */
+function localIsoDate(ts: number): string {
+  const date = new Date(ts);
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 export class FranklinWHService implements BatteryService {
@@ -643,6 +727,41 @@ export class FranklinWHService implements BatteryService {
     };
 
     return { current, totals };
+  }
+
+  /**
+   * Vendor-neutral seam: day-grained kWh history for [fromDate, toDate]
+   * (YYYY-MM-DD, inclusive). Franklin's wire quirk lives here — type=3
+   * requires `startDate` = the 1st of a month — so the range is chunked
+   * internally, one proxy GET per month (~14 GETs for the 400-day horizon).
+   */
+  async getDailyEnergyHistory(fromDate: string, toDate: string): Promise<DailyEnergyRow[]> {
+    if (!this.authenticated) {
+      throw new Error('Not authenticated with FranklinWH');
+    }
+    const fromTs = parseHistoryDay(fromDate);
+    const toTs = parseHistoryDay(toDate);
+    if (fromTs === null || toTs === null) {
+      throw new Error('fromDate/toDate must be YYYY-MM-DD');
+    }
+    if (toTs < fromTs) return [];
+
+    const rows: DailyEnergyRow[] = [];
+    const cursor = new Date(fromTs);
+    cursor.setDate(1); // first month chunk starts on the 1st
+    while (cursor.getTime() <= toTs) {
+      const monthStart = localIsoDate(cursor.getTime());
+      const payload = await this.getProxy<FranklinHistoryMonth | null>(
+        `/history/electric?startDate=${monthStart}`
+      );
+      rows.push(
+        ...mapHistoryMonth(payload).filter(
+          (row) => row.dayStartTsMs >= fromTs && row.dayStartTsMs <= toTs
+        )
+      );
+      cursor.setMonth(cursor.getMonth() + 1);
+    }
+    return rows;
   }
 
   async disconnect(): Promise<void> {

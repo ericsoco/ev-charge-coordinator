@@ -149,6 +149,38 @@ describe('rollup path: raw parity', () => {
       fs.rmSync(dirB, { recursive: true, force: true });
     }
   });
+
+  it('gives sample rows precedence over backfill rows in the same bucket', () => {
+    const dirB = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-precedence-'));
+    const dbB = openStore(path.join(dirB, 'data.sqlite'));
+    try {
+      // Day D: one sampled hour (4 kWh) AND a backfill day row (24 kWh).
+      rollups.upsertRollups(dbB, [
+        { metric: 'solar', source: 'sample', provider: 'evcc', bucketStartMs: T0 + 5 * HOUR, bucketMs: HOUR, value: 4, sampleCount: 60 },
+        { metric: 'solar', source: 'backfill', provider: 'franklinwh', bucketStartMs: T0, bucketMs: 86_400_000, value: 24, sampleCount: 24 },
+        // Day D+1: backfill only — no sampling ever touched it.
+        { metric: 'solar', source: 'backfill', provider: 'franklinwh', bucketStartMs: T0 + 86_400_000, bucketMs: 86_400_000, value: 12, sampleCount: 24 },
+      ]);
+      const daily = querySeries(
+        dbB,
+        params({ metric: 'solar', from: String(T0), to: String(T0 + 2 * 86_400_000), bucket: '86400000' })
+      ).points;
+      // Day D: sample wins (4, not 4+24). Day D+1: backfill fills the gap.
+      expect(daily).toEqual([[T0, 4], [T0 + 86_400_000, 12]]);
+      // Hourly: the sampled hour keeps its value; unsampled hours of day D
+      // fill in from the split backfill row (per-bucket precedence).
+      const hourly = querySeries(
+        dbB,
+        params({ metric: 'solar', from: String(T0), to: String(T0 + 86_400_000), bucket: String(HOUR) })
+      ).points;
+      expect(hourly[5]).toEqual([T0 + 5 * HOUR, 4]); // sample beats backfill's 1
+      expect(hourly[0]).toEqual([T0, 1]); // backfill fills hour 0
+      expect(hourly).toHaveLength(24);
+    } finally {
+      dbB.close();
+      fs.rmSync(dirB, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('the hour-aligned gate', () => {

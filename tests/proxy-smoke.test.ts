@@ -184,6 +184,13 @@ suite('proxy security smoke', () => {
     expect(body.error).toContain('X-Proxy-Token');
   }, 15_000);
 
+  it('rejects GET /history/electric with no token', async () => {
+    const res = await fetch(`${BASE}/history/electric?startDate=2026-01-01`);
+    expect(res.status).toBe(401);
+    const body = (await res.json()) as { error?: string };
+    expect(body.error).toContain('X-Proxy-Token');
+  }, 15_000);
+
   it('rejects POST /shutdown with no token, leaving the proxy running', async () => {
     const res = await fetch(`${BASE}/shutdown`, { method: 'POST' });
     expect(res.status).toBe(401);
@@ -299,6 +306,56 @@ suite('proxy security smoke', () => {
       ['-c', script],
       { encoding: 'utf8', cwd: PROJECT_ROOT, env: { ...process.env, FRANKLIN_PROXY_TOKEN: 'import-only' } }
     );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('ok');
+  });
+
+  it('serves /history/electric with an unwrapped envelope and validates startDate', () => {
+    // In-process (Flask test client): fake the authenticated client so the
+    // route's own contract is pinned — token gate, type=3 + startDate passthrough,
+    // result unwrapped as-is, format 400s, and a vendor error code surfaced
+    // loudly instead of as a silent empty month.
+    const script = [
+      "import sys; sys.path.insert(0, 'python')",
+      'import franklin_proxy as m',
+      'class FakeClient:',
+      "    url_base = 'https://example.invalid/'",
+      '    def __init__(self): self.calls = []',
+      '    async def _get(self, url, params=None):',
+      '        self.calls.append((url, params))',
+      "        return {'code': 200, 'message': None, 'result': {",
+      "            'deviceTimeArray': ['2026-01-01', '2026-01-02'],",
+      "            'kwhSu': [1.5, None], 'kwhUtiIn': [2.5, None], 'kwhUtiOut': [3.5, None],",
+      "            'kwhFhpChg': [4.5, None], 'kwhFhpDi': [5.5, None], 'kwhLoad': [6.5, None]}}",
+      'class BadClient(FakeClient):',
+      "    async def _get(self, url, params=None):",
+      "        return {'code': 500, 'message': 'busy'}",
+      'fake = FakeClient()',
+      'm._client = fake',
+      'c = m.app.test_client()',
+      "hdr = {'X-Proxy-Token': m._PROXY_TOKEN}",
+      "r0 = c.get('/history/electric?startDate=2026-01-01')",
+      'assert r0.status_code == 401, r0.status_code',
+      "r1 = c.get('/history/electric?startDate=2026-01-01', headers=hdr)",
+      'assert r1.status_code == 200, r1.status_code',
+      'body = r1.get_json()',
+      "assert body['deviceTimeArray'] == ['2026-01-01', '2026-01-02'], body",
+      "assert fake.calls[-1][1] == {'type': '3', 'startDate': '2026-01-01'}, fake.calls",
+      "r2 = c.get('/history/electric?startDate=01-01-2026', headers=hdr)",
+      'assert r2.status_code == 400, r2.status_code',
+      "r3 = c.get('/history/electric', headers=hdr)",
+      'assert r3.status_code == 400, r3.status_code',
+      'm._client = BadClient()',
+      "r4 = c.get('/history/electric?startDate=2026-01-01', headers=hdr)",
+      'assert r4.status_code == 500, r4.status_code',
+      "\"assert 'electric history failed' in r4.get_json()['details'], r4.get_json()\"",
+      "print('ok')",
+    ].join('\n');
+    const result = spawnSync(VENV_PYTHON, ['-c', script], {
+      encoding: 'utf8',
+      cwd: PROJECT_ROOT,
+      env: { ...process.env, FRANKLIN_PROXY_TOKEN: 'import-only' },
+    });
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain('ok');
   });

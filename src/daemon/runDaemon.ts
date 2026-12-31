@@ -41,6 +41,7 @@ import * as pushStore from '../store/PushSubscriptionStore.js';
 import { createWeatherSampler, type FetchForecast } from './WeatherSampler.js';
 import { createWeatherHistoryTask } from './WeatherHistory.js';
 import { createSeriesRollupTask } from './SeriesRollups.js';
+import { createHistoryBackfillTask } from './HistoryBackfill.js';
 import { DEFAULT_WEATHER_POLICY } from '../utils/weather.js';
 import { clearRuntimeState, readRuntimeState, writeRuntimeState } from '../services/ProcessManager.js';
 import {
@@ -380,6 +381,10 @@ async function prepare(options: RunDaemonOptions): Promise<Prepared> {
       nowMs,
     })
   );
+
+  // Vendor cloud-history backfill (battery side): consumes the BatteryService
+  // seam only; skips with a one-time notice when the seam/service/auth is absent.
+  tasks.push(createHistoryBackfillTask({ db, battery: franklin, log, nowMs }));
 
   // Rollups BEFORE the prune: retention-prune never deletes raw samples
   // newer than the last rolled-up hour, and the rollup pass runs first so a
