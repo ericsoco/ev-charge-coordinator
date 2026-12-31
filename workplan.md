@@ -117,8 +117,9 @@
 > 6c weather bar overlay on 2026-12-03/04). Step 7 plan recorded 2026-12-11 —
 > **7a COMPLETE (Messages history + session test messages, 2026-12-11);
 > 7b COMPLETE (Web Push, 2026-12-20; live QA found + fixed APNs
-> BadJwtToken on 2026-12-30 — Log 31, device retest pending); next:
-> step 8 (history depth). See "Step 7 execution plan" below.**
+> BadJwtToken on 2026-12-30 — Log 31, device retest pending); 8a COMPLETE
+> (hourly rollups + 400-day raw retention, 2026-12-31 — Log 33); next:
+> step 8b (history backfill). See "Step 8 execution plan" below.**
 > Design basis:
 > [requirements.md](./docs/requirements.md) 2026.Nov.07 entry, [design.md](./docs/design.md)
 > §3.9/§7 seams + §8, [charts-research.md](./docs/charts-research.md). Same discipline as
@@ -234,7 +235,7 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
    1-year zoom (the EV BSoC line starts at our own sampling — "if available" per the
    requirement). Absorbs Open item 5.
    *(Execution plan recorded 2026-12-30 — sub-steps 8a/8b; see "Step 8 execution
-   plan" below.)*
+   plan" below. **8a complete 2026-12-31 — Log 33; next 8b.**)*
 9. **Live validation + docs** — cross-device QA (portrait/landscape/desktop,
    gestures), load/interaction perf budget (requirements 1b priorities), README
    "Graphical UX" section, closing Log entry.
@@ -1284,6 +1285,59 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 ## Log
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
+
+### 2026-12-31 (33) — P2 step 8a complete: hourly rollups + 400-day raw retention (branch `p2/step8a-history-rollups`)
+
+Executed the recorded 8a plan; gate green — root **1290 passed / 2 skipped**,
+web **358/358**, e2e **3/3**. Commit `feat(store): hourly series rollups +
+400-day raw retention`. What landed, and the implementation calls the plan
+left open:
+
+- **Store:** migration `009-series-rollups.ts` (long-format table + range
+  index; `source` CHECK pins the provenance classes), `SeriesRollupStore`
+  (`upsertRollups` / `readRollups` overlap-scan / `lastRolledHourMs`), the
+  manifest-package deal (schema pin fixtures + read pin + source CHECK pin +
+  `database.test` table list). `upsertRollups` joins an outer transaction via
+  `db.isTransaction`, so the builder's whole pass commits atomically — no
+  per-metric partial state is ever observable.
+- **Read path:** `queryRawSeries` extracted (now returns bucket + value +
+  row weight; avg/integrate both `COUNT`); `querySeries` gates on
+  `bucketMs ≥ 1 h AND bucketMs % 1 h == 0` → `queryRollupSeries` (overlap
+  scan → re-bucket: integrate SUM, avg sample-count-weighted, coarser rows
+  split evenly across covered buckets — decision 6 landed here since its
+  test called for it) + raw tail from `lastRolled + 1 h`; everything else
+  (sub-hour, non-hour-aligned explicit buckets like 90 m) stays raw.
+  Precedence (decision 5) stays with 8b as planned. No rollups yet → the
+  ≥ 1 h path degrades to the raw tail over the whole window (existing
+  series tests pass unchanged).
+- **Builder (`src/daemon/SeriesRollups.ts`):** one transaction per pass,
+  per-metric resume from that metric's newest rolled hour (or first raw
+  sample), fast-path skip when current, `series-rollup` task pushed
+  **before** `retention-prune`. **Deviation, flagged:** resume windows start
+  `MAX_GAP_MS` (15 min) EARLIER than the first new hour with already-rolled
+  rows filtered out — `LAG` is window-local, so a window beginning exactly
+  at the new hour drops the pair straddling it, a ~one-sample-interval energy
+  hole (~3 % at the 120-s cadence) in *every* created hour. The lookback
+  covers every pair the gap cap could still admit; filtering keeps re-rolls
+  of already-committed (correct) hours out.
+- **Prune ordering safety:** both `prune()`s now cap the cutoff at
+  `min(retentionCutoff, lastRolledHourMs ?? ∞)` — raw is never deleted
+  un-rolled; with no rollups the plain retention cutoff applies (existing
+  prune tests untouched and green).
+- **Retention:** default 90 → 400 (`DEFAULT_DAEMON_CONFIG`, README row with
+  the deploy note). `tests/daemon/run-daemon.test.ts` task count 5 → 6.
+- **Provenance call:** sampled rows carry `provider = 'evcc'` (the adapter's
+  `getName()` is 8b's backfill tag); the read path keys on `source` only, so
+  no vendor name enters query logic.
+- **Storage measured at the gate (risk item):** 77k rollup rows + index ≈
+  **9.2 MiB (~126 B/row)** → ~9 MiB/year of rollups; raw-row growth at 400 d
+  remains within the charts-research budget (live measurement is a step-9
+  QA item).
+- Deviations from plan wording: none others; migration 009 stayed free
+  (no other branch stamped it).
+
+Next: sub-step 8b (Franklin history route → `DailyEnergyRow` seam →
+`HistoryBackfill` task → query precedence).
 
 ### 2026-12-30 (32) — P2 step 8 execution plan recorded (sub-steps 8a → 8b)
 
