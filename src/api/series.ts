@@ -243,6 +243,11 @@ export function queryRawSeries(
  * SUM, avg rows merge sample-count-weighted), plus a raw tail for samples
  * newer than the last completed rolled-up hour.
  *
+ * Precedence (decision): per output bucket, `sample` rows win over
+ * `backfill` rows when both land in it (the boundary-day overlap); within a
+ * provenance class, rows sum/weight normally. Precedence keys on the class,
+ * never a vendor name, so a second vendor's backfill needs no query change.
+ *
  * Re-bucketing notes:
  * - a source row coarser than the target bucket (backfill day rows) spreads
  *   evenly across the target buckets it covers, preserving energy totals;
@@ -261,12 +266,18 @@ function queryRollupSeries(
 ): SeriesBucket[] {
   const { metric, fromMs, toMs, bucketMs } = params;
   const def = SERIES_METRICS[metric];
-  const merged = new Map<number, { value: number; weight: number }>();
+  const sampleMerged = new Map<number, { value: number; weight: number }>();
+  const backfillMerged = new Map<number, { value: number; weight: number }>();
 
-  const add = (bucket: number, value: number, weight: number): void => {
-    const existing = merged.get(bucket);
+  const add = (
+    map: Map<number, { value: number; weight: number }>,
+    bucket: number,
+    value: number,
+    weight: number
+  ): void => {
+    const existing = map.get(bucket);
     if (existing === undefined) {
-      merged.set(bucket, { value, weight });
+      map.set(bucket, { value, weight });
       return;
     }
     if (def.aggregation === 'avg') {
@@ -285,15 +296,16 @@ function queryRollupSeries(
     const lastTarget =
       Math.floor((row.bucketStartMs + row.bucketMs - 1) / bucketMs) * bucketMs;
     const covers = (lastTarget - target) / bucketMs + 1;
+    const map = row.source === 'backfill' ? backfillMerged : sampleMerged;
     if (covers === 1) {
-      add(target, row.value, row.sampleCount);
+      add(map, target, row.value, row.sampleCount);
       continue;
     }
     // Coarser-than-target source row (backfill day rows at a sub-day bucket).
     const weight = row.sampleCount / covers;
     const share = def.aggregation === 'avg' ? row.value : row.value / covers;
     for (let i = 0; i < covers; i += 1) {
-      add(target + i * bucketMs, share, weight);
+      add(map, target + i * bucketMs, share, weight);
     }
   }
 
@@ -304,8 +316,15 @@ function queryRollupSeries(
     lastRolled === null ? fromMs : Math.max(fromMs, lastRolled + ROLLUP_MIN_BUCKET_MS);
   if (tailFrom <= toMs) {
     for (const bucket of queryRawSeries(db, metric, tailFrom, toMs, bucketMs, siteId)) {
-      add(bucket.bucket, bucket.value, bucket.sampleCount);
+      add(sampleMerged, bucket.bucket, bucket.value, bucket.sampleCount);
     }
+  }
+
+  // sample wins per output bucket; backfill fills only the buckets sampling
+  // never touched (the pre-sampling era, and gaps inside a sampled day).
+  const merged = new Map(sampleMerged);
+  for (const [bucket, entry] of backfillMerged) {
+    if (!merged.has(bucket)) merged.set(bucket, entry);
   }
 
   return [...merged.entries()]

@@ -155,6 +155,7 @@ describe('runDaemonOnce', () => {
       null,
       null,
       null,
+      null,
     ]);
 
     const state = inspect();

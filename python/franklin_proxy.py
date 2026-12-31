@@ -11,6 +11,7 @@ import hmac
 import httpx
 import json
 import os
+import re
 import signal
 import sys
 import threading
@@ -440,6 +441,41 @@ def get_gateways():
     """Get list of home gateways associated with the account."""
     gateways = run_read(_client.get_home_gateway_list)
     return jsonify({"gateways": gateways})
+
+
+@app.route("/history/electric", methods=["GET"])
+@require_token
+@require_client
+@handle_franklin_errors
+def history_electric():
+    """Daily kWh arrays for one month of electric history (type=3).
+
+    Query: startDate=YYYY-MM-DD. Franklin's wire quirk — type=3 wants the
+    1st of the month — belongs to the caller (FranklinWHService month-chunks
+    its range and always sends a month start), so this route only validates
+    the format and passes it through. Returns the envelope's `result`
+    unwrapped, exactly like the other routes consume it: parallel arrays
+    keyed by deviceTimeArray (one entry per day). A month with no data
+    answers result: null, which unwraps to a JSON null body.
+    """
+    start_date = request.args.get("startDate", "")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", start_date):
+        return jsonify({"error": "startDate must be YYYY-MM-DD"}), 400
+    url = _client.url_base + "api-energy/electric/getFhpElectricData"
+    data = run_read(
+        lambda: _client._get(url, params={"type": "3", "startDate": start_date})
+    )
+    if not isinstance(data, dict):
+        raise ValueError(f"unexpected electric history body: {type(data).__name__}")
+    code = data.get("code")
+    if code not in (200, "200"):
+        # Loud, not a silent empty month: the handler turns this into a 500
+        # with details, and Node's task error path reports it.
+        raise ValueError(
+            f"electric history failed (code={code!r}, "
+            f"message={data.get('message') or data.get('msg')})"
+        )
+    return jsonify(data.get("result"))
 
 
 @app.route("/shutdown", methods=["POST"])

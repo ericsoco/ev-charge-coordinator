@@ -50,6 +50,23 @@ export interface BatteryCredentials {
   gatewayId: string;
 }
 
+/**
+ * One day of vendor-neutral home-side energy history — the DTO behind the
+ * HistoryBackfill task and the deep tail of the 1-year chart. All values are
+ * kWh for the day; `dayStartTsMs` is the local midnight starting the day.
+ * Only the six integrate series metrics (energy), never SoC: SoC lines start
+ * at our own sampling ("if available" per the requirement).
+ */
+export interface DailyEnergyRow {
+  dayStartTsMs: number;
+  solar: number;
+  gridImport: number;
+  gridExport: number;
+  batteryCharge: number;
+  batteryDischarge: number;
+  homeLoad: number;
+}
+
 export interface BatteryService {
   /**
    * Initialize the battery service with credentials.
@@ -75,6 +92,15 @@ export interface BatteryService {
    * Get the service name/type.
    */
   getName(): string;
+
+  /**
+   * Optional cloud-history seam: day-grained energy history for
+   * [fromDate, toDate] (YYYY-MM-DD, inclusive). Date-range shaped on
+   * purpose — no vendor wire quirk (parameter names, chunk boundaries)
+   * leaks upward, so the backfill task consumes this seam, not a vendor.
+   * A service without cloud history simply doesn't implement it.
+   */
+  getDailyEnergyHistory?(fromDate: string, toDate: string): Promise<DailyEnergyRow[]>;
 
   /**
    * Disconnect and cleanup.
