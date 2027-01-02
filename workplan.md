@@ -1293,6 +1293,40 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
 
+### 2027-01-01 (36) — sys chart: y-domain pinned by stale coarse-bucket peaks → slim band on zoom (branch `fix/sys-chart-y-domain-visible`)
+
+User report: zooming the system chart often left the marks rendered in a
+slim band around the zero line instead of filling the plot (repros: session
+10-30 20:02 → 10-30 09:24 selection; repeated pinch-zoom at Dec 21 while the
+y axis stayed at ±1.5 kWh) — the same symptom as TODO's "zooming in causes
+domain to grow" note. Gate green (root **1308 passed / 2 skipped**, web
+**359/359**, svelte-check 0/0, e2e **3/3**). Commit `sys chart: derive
+y-domain from the visible window, not the whole cache`.
+
+- **Root cause:** `buildSysSpec` accumulated `maxAbs` (the bipolar
+  `yDomain`) over **every point in the merged session cache**. The six
+  series are `integrate` metrics — kWh **per bucket** — and `Then.svelte`
+  pins the bucket to the visible span's rung (`autoBucketMs`), so zooming
+  in refetches finer buckets with proportionally smaller values. The cache
+  punches only the fresh ±3-span window through older chunks
+  (`dataCache.push`), so coarse peaks from earlier wide fetches stay loaded
+  forever and pin the axis: after a zoom the drawn fine-bucket points are
+  2–5× smaller than the stale domain → slim band; each pinch shrinks them
+  again while the labels never move.
+- **Fix** (`web/src/pages/sysChart.ts`): accumulate `maxAbs` only over
+  points inside the `visible` window — exactly what the x clip can render
+  (the clip bounds map 1:1 to `[win.from, win.to]`), so domain and marks
+  always come from the same points at the same resolution and the chart
+  fills the plot height at every rung (including mid-transition and after a
+  failed refetch).
+- **Trade-off:** y-axis labels now re-scale with the visible data (300 ms
+  spec debounce) instead of staying frozen at the cache-global max — a
+  truly constant domain needs rung-independent units (the open kW-vs-kWh
+  question in TODO), deliberately left out of scope here.
+- **Tests:** web **359** (+1: a stale 50-unit peak outside the view must
+  not pin the domain; the visible peak governs; an empty window falls back
+  to ±1).
+
 ### 2027-01-01 (35) — step 8b live bug: Franklin history field names carry an `Array` suffix (branch `p2/step8b-history-backfill`)
 
 First live run of the 8b backfill came back empty — diagnosed against the
