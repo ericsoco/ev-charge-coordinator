@@ -148,9 +148,10 @@ function brokenPoints(result: SeriesResult, thresholdMs: number): Array<SysPoint
 }
 
 /**
- * Symmetric bipolar domain: ± the largest |value| across the shown series,
- * nice-rounded so ticks land on readable steps and the zero line sits dead
- * center. Empty input → a small fallback so ticks still render.
+ * Symmetric bipolar domain: ± the largest |value| among the shown series'
+ * points inside the visible window, nice-rounded so ticks land on readable
+ * steps and the zero line sits dead center. Empty input (nothing visible) →
+ * a small fallback so ticks still render.
  */
 function niceDomain(maxAbs: number): { min: number; max: number } {
   const m = maxAbs > 0 ? maxAbs : 1;
@@ -173,7 +174,7 @@ export interface SysSpec {
   xTicks: Array<{ ts: number; label: string; bold: boolean }>;
   /** `unit` (outermost ticks only) renders as a second line under `label`. */
   yTicks: Array<{ value: number; label: string; unit?: string }>;
-  /** Bipolar domain: min < 0 < max (symmetric — the zero line's home). */
+  /** Bipolar domain: min < 0 < max (symmetric — the zero line's home), from the visible window's points. */
   yDomain: { min: number; max: number };
   series: Record<SysSeriesKey, Array<SysPoint | null>>;
   shown: SysVisibility;
@@ -211,7 +212,15 @@ export function buildSysSpec(
         ? source.map((point): SysPoint | null => (point === null ? null : [point[0], -point[1]]))
         : source;
     for (const point of source) {
-      if (point !== null) maxAbs = Math.max(maxAbs, Math.abs(point[1]));
+      if (point === null) continue;
+      // The domain tracks the VISIBLE window only: the cache mixes bucket
+      // resolutions (zooming refetches at a finer rung, per-bucket kWh
+      // shrinks with it, and coarser chunks outside the fresh fetch stay
+      // loaded), so out-of-view peaks would pin the axis while the drawn
+      // data is far smaller — a slim band around the zero line instead of
+      // a full-height scale. Only what the clip can render may set the scale.
+      if (point[0] < visible.from || point[0] > visible.to) continue;
+      maxAbs = Math.max(maxAbs, Math.abs(point[1]));
     }
   }
   const yDomain = niceDomain(maxAbs);

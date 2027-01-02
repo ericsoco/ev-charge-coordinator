@@ -1,7 +1,7 @@
 /**
  * System-monitor spec: symmetric bipolar domain over shown
- * series, gap breaks, visibility, adaptive kWh labels, shared x ticks, and
- * the readout helpers. Pure — no DOM.
+ * series' visible points, gap breaks, visibility, adaptive kWh labels, shared x ticks,
+ * and the readout helpers. Pure — no DOM.
  */
 import { describe, expect, it } from 'vitest';
 import type { SeriesResult, WeatherHour } from '../../src/api/types';
@@ -127,6 +127,28 @@ describe('buildSysSpec', () => {
     expect(spec.yDomain.min).toBe(-Math.abs(spec.yDomain.max));
     expect(spec.yTicks.some((t) => t.value === 0 && t.label === '0')).toBe(true);
     expect(spec.yTicks.every((t) => t.label !== '')).toBe(true);
+  });
+
+  it('derives the domain from the visible window, not stale cached peaks', () => {
+    // The session cache mixes bucket resolutions: a zoom-in refetches finer
+    // buckets (smaller per-bucket kWh) while coarse peaks from an earlier
+    // wide fetch stay loaded outside the fresh window. Only what the clip
+    // can render may set the scale, or the axis pins to the stale peak and
+    // the drawn data collapses into a slim band around the zero line.
+    const visible: TimeWindow = { from: T0, to: T0 + 4 * HOUR };
+    const mixed = data({
+      solar: series([
+        [T0 + HOUR, 3], // in view
+        [T0 + 20 * HOUR, 50], // stale coarse peak, outside the view
+      ]),
+    });
+    // Loaded bounds still see the peak — the domain is a visible-window property.
+    expect(buildSysSpec(mixed, BOUNDS, BOUNDS, WIDTH).yDomain.max).toBeGreaterThanOrEqual(50);
+    const spec = buildSysSpec(mixed, visible, BOUNDS, WIDTH);
+    expect(spec.yDomain).toEqual({ min: -3, max: 3 });
+    // Nothing in the window → the small symmetric fallback (same as empty data).
+    const panned: TimeWindow = { from: T0 + 12 * HOUR, to: T0 + 16 * HOUR };
+    expect(buildSysSpec(mixed, panned, BOUNDS, WIDTH).yDomain).toEqual({ min: -1, max: 1 });
   });
 
   it('renders into-system series above the zero line and out-of-system below', () => {
