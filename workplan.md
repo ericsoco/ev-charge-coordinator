@@ -120,7 +120,8 @@
 > 7b COMPLETE (Web Push, 2026-12-20; live QA found + fixed APNs
 > BadJwtToken on 2026-12-30 — Log 31, device retest pending); step 8
 > COMPLETE (8a hourly rollups + 400-day retention and 8b history backfill,
-> 2026-12-31 — Logs 33/34, live backfill probe pending); next:
+> 2026-12-31 — Logs 33/34; live backfill verified 2027-01-01 — Log 35,
+> wire-name bug found + fixed); next:
 > step 9 (live validation + docs). See "Step 8 execution plan" below.**
 > Design basis:
 > [requirements.md](./docs/requirements.md) 2026.Nov.07 entry, [design.md](./docs/design.md)
@@ -237,8 +238,8 @@ Display-only in v1. Out of scope: actuation (fast-follow), multi-user, native ap
    1-year zoom (the EV BSoC line starts at our own sampling — "if available" per the
    requirement). Absorbs Open item 5.
    *(Execution plan recorded 2026-12-30 — sub-steps 8a/8b; see "Step 8 execution
-   plan" below. **COMPLETE 2026-12-31 — 8a Log 33, 8b Log 34; live backfill
-   probe queued for step 9.**)*
+   plan" below. **COMPLETE 2026-12-31 — 8a Log 33, 8b Log 34; live-verified
+   2027-01-01 (Log 35, wire-name fix).**)*
 9. **Live validation + docs** — cross-device QA (portrait/landscape/desktop,
    gestures), load/interaction perf budget (requirements 1b priorities), README
    "Graphical UX" section, closing Log entry.
@@ -740,8 +741,11 @@ step is store + daemon + API.
   arrays keyed by `deviceTimeArray` — `kwhSu` (solar), `kwhUtiIn`/`kwhUtiOut`
   (grid import/export), `kwhFhpChg`/`kwhFhpDi` (battery charge/discharge),
   `kwhLoad` (home load) — a 1:1 map onto the six integrate metrics, back to
-  commissioning (~2025). ≈ 1 GET per month of history. 5-min SoC detail exists
-  (`getFhpPowerByDay` `socArray`, 1 GET/day) — not needed for energy backfill.
+  commissioning (~2025). **Correction (2027-01-01, Log 35): the real keys
+  carry an `Array` suffix (`kwhSuArray`, …) — this list was the spike log's
+  abbreviation and shipped as a bug once.** ≈ 1 GET per month of history.
+  5-min SoC detail exists (`getFhpPowerByDay` `socArray`, 1 GET/day) — not
+  needed for energy backfill.
 - **Migration numbers 001–008 taken** → the rollup table takes **009**
   provisionally (allocated at merge time per AGENTS).
 
@@ -1288,6 +1292,44 @@ ECharts-preserving and independently shippable). Phases C→E are strictly seque
 ## Log
 
 <!-- Append dated entries below after each Act response, per AGENTS.md. -->
+
+### 2027-01-01 (35) — step 8b live bug: Franklin history field names carry an `Array` suffix (branch `p2/step8b-history-backfill`)
+
+First live run of the 8b backfill came back empty — diagnosed against the
+user's running system and fixed; gate green (root **1308 passed / 2
+skipped**, web **358/358**, e2e **3/3**). Commit `fix(services): use
+Franklin's real Array-suffixed history field names`.
+
+- **Symptom:** boot ran `series-rollup` fine (9591 hourly rows) but the
+  store got **0** `backfill` rows and **no log line** at all — while
+  `daemon.log` showed 14 × `GET /history/electric` answering 200 in ~1 s.
+- **Root cause:** the real payload keys are `kwhSuArray`, `kwhUtiInArray`,
+  `kwhUtiOutArray`, `kwhFhpChgArray`, `kwhFhpDiArray`, `kwhLoadArray` —
+  every metric column carries an **`Array` suffix**. The 2026-11-06 spike
+  log (workplan-history) recorded them without it, the step-8 plan copied
+  that, the adapter + its tests encoded the same wrong names (tests written
+  from the plan can't catch a wrong plan), and `payload.kwhSu` was
+  `undefined` → every day classified as an "all-null day" → seam returned
+  `[]` → a bare `if (days.length === 0) return;` swallowed it.
+- **Fix:** six field names corrected (comment pins the live verification
+  date); **shape guard** in `mapHistoryMonth` — a payload with days but
+  none of the six arrays now THROWS (keys listed) instead of degrading to
+  zero rows; **loud empty fetch** — `history-backfill: no days returned for
+  … — check Franklin history` always logs; test fixtures moved to the real
+  names (incl. the proxy-smoke fake), + shape-mismatch and empty-log tests.
+- **Live verification after `daemon restart` (19:13):**
+  `history-backfill upserted 2400 daily rows (2025-11-27 → 2026-12-31,
+  provider FranklinWH aPower)` = 400 d × 6 metrics (Franklin data reaches
+  the full horizon — commissioning predates it); store shows `backfill`
+  daily rows alongside the 9591 `sample` hourly rows.
+  `/api/series?metric=solar` over 1 y @ 1 d → **367 points**, deep
+  pre-sampling day 2026-03-15 = **29.1 kWh backfill-served**, last 75 d all
+  present (sample-served); `battery_soc` over 1 y → 64 points starting
+  **2026-10-21** (SoC depth unchanged, decision 7). App check queued for the
+  user (Then tab at max zoom).
+- **Lesson recorded:** a plan-recon field list is a claim, not ground truth
+  — the fixture that pins a vendor wire shape must be captured from the
+  live response (now done via the shape guard + verified names).
 
 ### 2026-12-31 (34) — P2 step 8b complete: history backfill seam + Franklin adapter → **step 8 DONE** (branch `p2/step8b-history-backfill`, stacked on 8a)
 
