@@ -164,10 +164,19 @@ describe('createHistoryBackfillTask', () => {
     expect(rollups.readRollups(db, 'solar', 0, Number.MAX_SAFE_INTEGER)).toEqual([]);
   });
 
-  it('stores nothing when the seam reports no days', async () => {
+  it('logs loudly and stores nothing when the seam reports no days', async () => {
     const { battery } = fakeBattery({ days: [] });
-    const task = createHistoryBackfillTask({ db, battery, nowMs: () => NOW });
+    const logs: string[] = [];
+    const task = createHistoryBackfillTask({
+      db,
+      battery,
+      log: (message) => logs.push(message),
+      nowMs: () => NOW,
+    });
     await task.run();
     expect(rollups.readRollups(db, 'solar', 0, Number.MAX_SAFE_INTEGER)).toEqual([]);
+    // An empty 400-day fetch is a symptom (it hid the wrong-wire-name bug),
+    // so it must leave a trace instead of returning silently.
+    expect(logs.join('\n')).toMatch(/no days returned for .* — check Franklin history/);
   });
 });
