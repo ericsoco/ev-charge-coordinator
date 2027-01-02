@@ -37,15 +37,18 @@ describe('parseHistoryDay', () => {
 });
 
 describe('mapHistoryMonth', () => {
+  // Key names are the REAL wire shape (verified live 2027-01-01): every
+  // metric column carries an `Array` suffix — the 2026-11-06 spike log's
+  // suffix-less names silently emptied the backfill once.
   it('maps the six parallel arrays onto DailyEnergyRow fields', () => {
     const rows = mapHistoryMonth({
       deviceTimeArray: ['2026-01-01', '2026-01-02'],
-      kwhSu: [1.5, 2.5],
-      kwhUtiIn: [3.5, 4.5],
-      kwhUtiOut: [5.5, 6.5],
-      kwhFhpChg: [7.5, 8.5],
-      kwhFhpDi: [9.5, 10.5],
-      kwhLoad: [11.5, 12.5],
+      kwhSuArray: [1.5, 2.5],
+      kwhUtiInArray: [3.5, 4.5],
+      kwhUtiOutArray: [5.5, 6.5],
+      kwhFhpChgArray: [7.5, 8.5],
+      kwhFhpDiArray: [9.5, 10.5],
+      kwhLoadArray: [11.5, 12.5],
     });
     expect(rows).toHaveLength(2);
     expect(rows[0]).toEqual({
@@ -63,12 +66,12 @@ describe('mapHistoryMonth', () => {
   it('drops null-array days (the vendor empty-history signature)', () => {
     const rows = mapHistoryMonth({
       deviceTimeArray: ['2026-01-01', '2026-01-02', '2026-01-03'],
-      kwhSu: [1, null, null],
-      kwhUtiIn: [2, null, null],
-      kwhUtiOut: [3, null, null],
-      kwhFhpChg: [4, null, null],
-      kwhFhpDi: [5, null, null],
-      kwhLoad: [6, null, null],
+      kwhSuArray: [1, null, null],
+      kwhUtiInArray: [2, null, null],
+      kwhUtiOutArray: [3, null, null],
+      kwhFhpChgArray: [4, null, null],
+      kwhFhpDiArray: [5, null, null],
+      kwhLoadArray: [6, null, null],
     });
     expect(rows).toHaveLength(1);
     expect(rows[0].solar).toBe(1);
@@ -77,12 +80,12 @@ describe('mapHistoryMonth', () => {
   it('treats partially-null days as 0 on the missing metrics', () => {
     const rows = mapHistoryMonth({
       deviceTimeArray: ['2026-01-01'],
-      kwhSu: [2],
-      kwhUtiIn: [null],
-      kwhUtiOut: [3],
-      kwhFhpChg: [null],
-      kwhFhpDi: [4],
-      kwhLoad: [null],
+      kwhSuArray: [2],
+      kwhUtiInArray: [null],
+      kwhUtiOutArray: [3],
+      kwhFhpChgArray: [null],
+      kwhFhpDiArray: [4],
+      kwhLoadArray: [null],
     });
     expect(rows).toEqual([
       {
@@ -97,11 +100,28 @@ describe('mapHistoryMonth', () => {
     ]);
   });
 
-  it('returns [] for null payloads and shape mismatches', () => {
+  it('returns [] for null payloads and non-array day columns', () => {
     expect(mapHistoryMonth(null)).toEqual([]);
     expect(mapHistoryMonth(undefined)).toEqual([]);
     expect(mapHistoryMonth({})).toEqual([]);
     expect(mapHistoryMonth({ deviceTimeArray: 'nope' })).toEqual([]);
+    expect(mapHistoryMonth({ deviceTimeArray: [] })).toEqual([]);
+  });
+
+  it('throws on a shape mismatch instead of silently yielding zero rows', () => {
+    // The exact failure that hid the wrong-wire-name bug: days present, but
+    // none of the six metric arrays under their expected (Array-suffixed)
+    // names — including a payload that uses the old suffix-less spellings.
+    expect(() => mapHistoryMonth({ deviceTimeArray: ['2026-01-01'] })).toThrow(
+      /none of the six metric arrays/
+    );
+    expect(() =>
+      mapHistoryMonth({
+        deviceTimeArray: ['2026-01-01'],
+        kwhSu: [1],
+        kwhLoad: [2],
+      } as unknown as Parameters<typeof mapHistoryMonth>[0])
+    ).toThrow(/kwhSu/);
   });
 });
 
@@ -133,12 +153,12 @@ describe('getDailyEnergyHistory', () => {
         (_unused, index) =>
           `${year}-${String(month).padStart(2, '0')}-${String(index + 1).padStart(2, '0')}`
       ),
-      kwhSu: Array.from({ length: days }, (_unused, index) => index + 1),
-      kwhUtiIn: Array.from({ length: days }, () => 10),
-      kwhUtiOut: Array.from({ length: days }, () => 20),
-      kwhFhpChg: Array.from({ length: days }, () => 30),
-      kwhFhpDi: Array.from({ length: days }, () => 40),
-      kwhLoad: Array.from({ length: days }, () => 50),
+      kwhSuArray: Array.from({ length: days }, (_unused, index) => index + 1),
+      kwhUtiInArray: Array.from({ length: days }, () => 10),
+      kwhUtiOutArray: Array.from({ length: days }, () => 20),
+      kwhFhpChgArray: Array.from({ length: days }, () => 30),
+      kwhFhpDiArray: Array.from({ length: days }, () => 40),
+      kwhLoadArray: Array.from({ length: days }, () => 50),
     };
   }
 

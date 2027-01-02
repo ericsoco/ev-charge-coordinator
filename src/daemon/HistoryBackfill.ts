@@ -103,7 +103,13 @@ export function createHistoryBackfillTask(deps: HistoryBackfillDeps): ScheduledT
       const fromDate = localIsoDate(now - BACKFILL_DAYS * DAY_MS);
       const toDate = localIsoDate(now - BACKFILL_LAG_DAYS * DAY_MS);
       const days = await battery.getDailyEnergyHistory(fromDate, toDate);
-      if (days.length === 0) return;
+      if (days.length === 0) {
+        // Suspicious, not routine: 400 days of a commissioned gateway should
+        // never come back empty. A silent return here hid the wrong-wire-name
+        // bug — always leave a trace.
+        log(`history-backfill: no days returned for ${fromDate} → ${toDate} — check Franklin history`);
+        return;
+      }
       const rows = toBackfillRows(days, battery.getName());
       rollupStore.upsertRollups(deps.db, rows);
       log(

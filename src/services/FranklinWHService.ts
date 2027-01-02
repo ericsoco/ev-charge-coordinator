@@ -238,15 +238,20 @@ interface FranklinStatsResponse {
   };
 }
 
-/** Wire shape of /history/electric's UNWRAPPED result (Franklin type=3): parallel per-day arrays. */
+/**
+ * Wire shape of /history/electric's UNWRAPPED result (Franklin type=3):
+ * parallel per-day arrays. Field names carry the `Array` suffix on the real
+ * wire — verified live 2027-01-01 (the 2026-11-06 spike log recorded them
+ * without it; that typo silently emptied the backfill until caught).
+ */
 interface FranklinHistoryMonth {
   deviceTimeArray?: unknown;
-  kwhSu?: unknown;
-  kwhUtiIn?: unknown;
-  kwhUtiOut?: unknown;
-  kwhFhpChg?: unknown;
-  kwhFhpDi?: unknown;
-  kwhLoad?: unknown;
+  kwhSuArray?: unknown;
+  kwhUtiInArray?: unknown;
+  kwhUtiOutArray?: unknown;
+  kwhFhpChgArray?: unknown;
+  kwhFhpDiArray?: unknown;
+  kwhLoadArray?: unknown;
 }
 
 /**
@@ -277,16 +282,31 @@ function finite(value: unknown): number | null {
  * Map one month's payload to day rows. Days whose six metric arrays are all
  * null/absent are dropped (the vendor's empty-history signature); a day with
  * SOME values treats the missing ones as 0. Pure — unit-tested directly.
+ *
+ * Throws on a shape mismatch instead of degrading to zero rows: a payload
+ * with days but NONE of the six metric arrays means the wire names moved
+ * again, and silently returning [] hid exactly that once already.
  */
 export function mapHistoryMonth(payload: FranklinHistoryMonth | null | undefined): DailyEnergyRow[] {
   if (!payload || !Array.isArray(payload.deviceTimeArray)) return [];
   const column = (values: unknown): unknown[] => (Array.isArray(values) ? values : []);
-  const solar = column(payload.kwhSu);
-  const gridImport = column(payload.kwhUtiIn);
-  const gridExport = column(payload.kwhUtiOut);
-  const batteryCharge = column(payload.kwhFhpChg);
-  const batteryDischarge = column(payload.kwhFhpDi);
-  const homeLoad = column(payload.kwhLoad);
+  const solar = column(payload.kwhSuArray);
+  const gridImport = column(payload.kwhUtiInArray);
+  const gridExport = column(payload.kwhUtiOutArray);
+  const batteryCharge = column(payload.kwhFhpChgArray);
+  const batteryDischarge = column(payload.kwhFhpDiArray);
+  const homeLoad = column(payload.kwhLoadArray);
+  if (
+    payload.deviceTimeArray.length > 0 &&
+    [solar, gridImport, gridExport, batteryCharge, batteryDischarge, homeLoad].every(
+      (values) => values.length === 0
+    )
+  ) {
+    throw new Error(
+      'electric history payload has days but none of the six metric arrays ' +
+        `(keys seen: ${Object.keys(payload).join(', ')})`
+    );
+  }
 
   const rows: DailyEnergyRow[] = [];
   payload.deviceTimeArray.forEach((entry, index) => {
